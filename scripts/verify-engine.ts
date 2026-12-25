@@ -329,10 +329,14 @@ async function run(): Promise<void> {
     const inited = await git.initRepo(join(TEST_EXTRA, 'fresh-init'), 'main')
     assert.equal(inited.exists, true)
 
-    // 15. Integrated Terminal (real ConPTY + profile detection)
+    // 15. Integrated Terminal (real PTY + profile detection)
     const term = new IntegratedTerminalManager()
     const profiles = term.listProfiles()
-    assert.ok(profiles.length >= 2, `Expected >=2 detected shell profiles, got ${profiles.length}`)
+    const minProfiles = process.platform === 'win32' ? 2 : 1
+    assert.ok(
+      profiles.length >= minProfiles,
+      `Expected >=${minProfiles} detected shell profiles, got ${profiles.length}`
+    )
     let termOut = ''
     term.subscribe((ev) => {
       if (ev.kind === 'data') termOut += ev.data
