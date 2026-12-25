@@ -132,7 +132,7 @@ export function TopToolbar() {
   return (
     <header
       className={cn(
-        'app-drag flex h-[44px] shrink-0 items-center justify-between pl-3 select-none',
+        'app-drag flex h-[44px] shrink-0 items-center pl-3 select-none',
         showCustomWindowControls ? 'pr-0' : 'pr-3',
         isIslands ? 'bg-transparent' : 'border-b border-border-subtle bg-bg-app'
       )}
@@ -215,9 +215,12 @@ export function TopToolbar() {
         )}
       </div>
 
+      {/* Left explicit drag spacer (forces Chromium to recompute hit-test rect on resize/toolbar changes) */}
+      <div className="app-drag h-full flex-1 min-w-[12px]" />
+
       {/* Center: Semantic grouped primary Git actions */}
       {repoPath && (showWorkflowGroup || showSyncGroup) && (
-        <div className="app-no-drag flex items-center gap-1">
+        <div className="app-no-drag flex items-center gap-1 shrink-0">
           {/* Workflow group */}
           {showWorkflowGroup && (
             <div className="flex items-center gap-0.5 rounded-lg bg-bg-sidebar/70 px-1 py-0.5 border border-border-subtle">
@@ -369,8 +372,11 @@ export function TopToolbar() {
         </div>
       )}
 
+      {/* Right explicit drag spacer */}
+      <div className="app-drag h-full flex-1 min-w-[12px]" />
+
       {/* Right: Utility tools */}
-      <div className="app-no-drag flex items-center gap-1">
+      <div className="app-no-drag flex items-center gap-1 shrink-0">
         {showRepoUtilityGroup && repoPath && (
           <>
             {toolbar.refresh && (
