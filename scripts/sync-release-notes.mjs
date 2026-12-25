@@ -120,18 +120,28 @@ async function githubApi(endpoint, { method = 'GET', token, body } = {}) {
     const text = await res.text()
     throw new Error(`GitHub API ${method} ${endpoint} failed (${res.status}): ${text}`)
   }
+  if (res.status === 204) return null
   return res.json()
 }
 
-async function findReleaseByTag(repo, tag, token) {
+async function findAllReleasesByTag(repo, tag, token) {
+  const matches = []
   for (let page = 1; page <= 5; page += 1) {
     const releases = await githubApi(`/repos/${repo}/releases?per_page=100&page=${page}`, { token })
-    if (!Array.isArray(releases) || releases.length === 0) return null
-    const match = releases.find((r) => r.tag_name === tag)
-    if (match) return match
-    if (releases.length < 100) return null
+    if (!Array.isArray(releases) || releases.length === 0) break
+    for (const r of releases) {
+      if (r.tag_name === tag) matches.push(r)
+    }
+    if (releases.length < 100) break
   }
-  return null
+  return matches
+}
+
+async function findCanonicalRelease(repo, tag, token) {
+  const matches = await findAllReleasesByTag(repo, tag, token)
+  if (matches.length === 0) return null
+  // Prefer an already-published release over stray drafts with the same tag_name
+  return matches.find((r) => !r.draft) || matches[0]
 }
 
 async function main() {
@@ -173,12 +183,27 @@ async function main() {
       console.log('No local release notes found; falling back to GitHub auto-generated notes.')
     }
 
-    const existing = await findReleaseByTag(repo, tag, token)
+    const matches = await findAllReleasesByTag(repo, tag, token)
+    const existing = matches.find((r) => !r.draft) || matches[0] || null
     const releaseTitle = `ClearGit ${tag}`
+
+    // Clean up any duplicate draft releases sharing the same tag_name (prevents 422 already_exists)
+    if (existing && matches.length > 1) {
+      for (const extra of matches) {
+        if (extra.id !== existing.id && extra.draft) {
+          console.log(`Removing duplicate draft release for ${tag} (id=${extra.id})...`)
+          await githubApi(`/repos/${repo}/releases/${extra.id}`, {
+            method: 'DELETE',
+            token
+          })
+        }
+      }
+    }
 
     if (existing) {
       const payload = {
         name: releaseTitle,
+        draft: existing.draft,
         prerelease,
         ...(body ? { body } : {})
       }
@@ -210,7 +235,7 @@ async function main() {
   }
 
   if (mode === 'publish') {
-    const existing = await findReleaseByTag(repo, tag, token)
+    const existing = await findCanonicalRelease(repo, tag, token)
     if (!existing) {
       throw new Error(`Could not find GitHub Release for tag "${tag}" to publish.`)
     }
@@ -235,7 +260,7 @@ async function main() {
     if (fileArgs.length === 0) {
       throw new Error('Expected one or more file paths to upload.')
     }
-    const existing = await findReleaseByTag(repo, tag, token)
+    const existing = await findCanonicalRelease(repo, tag, token)
     if (!existing) {
       throw new Error(`Could not find GitHub Release for tag "${tag}" to upload assets.`)
     }
