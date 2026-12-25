@@ -152,7 +152,10 @@ interface AppState {
   toggleRepoFolder: (folderPath: string) => Promise<void>
   rescanRepoFolder: (folderPath: string) => Promise<void>
   removeRepoFolder: (folderPath: string) => Promise<void>
-  selectRepository: (repoPath: string) => Promise<void>
+  selectRepository: (
+    repoPath: string,
+    options?: { openSidebar?: boolean; immediate?: boolean }
+  ) => Promise<void>
   refreshRepoSummaries: () => Promise<void>
   refreshActiveRepo: (scopes?: RefreshScope[]) => Promise<void>
 
@@ -220,6 +223,65 @@ function formatErrorForLocale(err: FriendlyGitError, locale: LocaleCode): { titl
   return locale === 'zh-CN'
     ? { title: err.titleZh, detail: err.hintZh }
     : { title: err.titleEn, detail: err.hintEn }
+}
+
+const APPEARANCE_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = [
+  'theme',
+  'accentColor',
+  'layoutMode',
+  'islandRadius',
+  'glassEnabled',
+  'glassIntensity',
+  'uiFontPreset',
+  'uiCustomFont',
+  'uiFontSize',
+  'monoFontPreset',
+  'monoCustomFont',
+  'codeFontSize',
+  'tabSize'
+]
+
+function hasAppearanceChange(partial: Partial<AppSettings>): boolean {
+  return APPEARANCE_SETTING_KEYS.some((key) => key in partial)
+}
+
+interface RepoSnapshotCacheEntry {
+  status: RepoStatus | null
+  refs: RepoRefs | null
+  forgeTarget: ForgeRepoTarget | null
+  commits: CommitNode[]
+  commitsLoaded: boolean
+  hasMoreCommits: boolean
+  commitLoadedLimit: number
+}
+
+const MAX_REPO_CACHE_SIZE = 20
+const repoSnapshotCache = new Map<string, RepoSnapshotCacheEntry>()
+let repoSwitchSeq = 0
+let repoSwitchTimer: ReturnType<typeof setTimeout> | null = null
+let persistSwitchTimer: ReturnType<typeof setTimeout> | null = null
+let commitsLoadedForRepo: string | null = null
+
+function normRepoKey(repoPath: string): string {
+  return repoPath.toLowerCase()
+}
+
+function saveRepoSnapshot(repoPath: string, entry: RepoSnapshotCacheEntry): void {
+  const key = normRepoKey(repoPath)
+  if (repoSnapshotCache.has(key)) {
+    repoSnapshotCache.delete(key)
+  }
+  repoSnapshotCache.set(key, entry)
+  if (repoSnapshotCache.size > MAX_REPO_CACHE_SIZE) {
+    const oldestKey = repoSnapshotCache.keys().next().value
+    if (oldestKey !== undefined) {
+      repoSnapshotCache.delete(oldestKey)
+    }
+  }
+}
+
+function isSameRepo(a: string | null | undefined, b: string | null | undefined): boolean {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase())
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -303,14 +365,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
     await get().refreshRepoSummaries()
     if (settings.activeRepoPath) {
-      await get().selectRepository(settings.activeRepoPath)
+      await get().selectRepository(settings.activeRepoPath, { immediate: true })
     }
   },
 
   updateSettings: async (partial) => {
+    const shouldApplyAppearance = hasAppearanceChange(partial)
+    set((state) => ({ settings: { ...state.settings, ...partial } }))
+    if (shouldApplyAppearance) {
+      applyAppearanceToDocument(get().settings)
+    }
+    const seqAtCall = repoSwitchSeq
     const next = await window.gitDesktop.updateSettings(partial)
-    applyAppearanceToDocument(next)
-    set({ settings: next })
+    if (shouldApplyAppearance) {
+      applyAppearanceToDocument(next)
+    }
+    set((state) => ({
+      settings:
+        seqAtCall !== repoSwitchSeq && !('activeRepoPath' in partial)
+          ? { ...next, activeRepoPath: state.settings.activeRepoPath }
+          : next
+    }))
   },
 
   setTheme: async (theme) => {
@@ -372,7 +447,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : [...currentOpen, rootPath]
       await get().updateSettings({ openRepos: nextRepos, activeRepoPath: rootPath })
       await get().refreshRepoSummaries()
-      await get().selectRepository(rootPath)
+      await get().selectRepository(rootPath, { immediate: true })
       return
     }
 
@@ -407,7 +482,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : `已添加目录 ${resolution.rootName}，发现 ${repoPaths.length} 个 Git 仓库`
     })
     if (firstRepo) {
-      await get().selectRepository(firstRepo)
+      await get().selectRepository(firstRepo, { immediate: true })
     }
   },
 
@@ -425,8 +500,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().updateSettings({ openRepos: nextRepos, activeRepoPath: nextActive })
     await get().refreshRepoSummaries()
     if (nextActive && nextActive !== activeRepoPath) {
-      await get().selectRepository(nextActive)
+      await get().selectRepository(nextActive, { immediate: true })
     } else if (!nextActive) {
+      repoSwitchSeq += 1
+      if (repoSwitchTimer) {
+        clearTimeout(repoSwitchTimer)
+        repoSwitchTimer = null
+      }
+      commitsLoadedForRepo = null
       await window.gitDesktop.watchRepo(null)
       set({
         status: null,
@@ -439,6 +520,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         commitFileDiff: null
       })
     }
+    repoSnapshotCache.delete(normRepoKey(repoPath))
   },
 
   toggleRepoFolder: async (folderPath) => {
@@ -483,6 +565,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   removeRepoFolder: async (folderPath) => {
     const { openRepos, repoFolders = [], activeRepoPath } = get().settings
+    const removedFolder = repoFolders.find(
+      (f) => f.path.toLowerCase() === folderPath.toLowerCase()
+    )
     const nextFolders = repoFolders.filter(
       (f) => f.path.toLowerCase() !== folderPath.toLowerCase()
     )
@@ -494,8 +579,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().updateSettings({ repoFolders: nextFolders, activeRepoPath: nextActive })
     await get().refreshRepoSummaries()
     if (nextActive && nextActive !== activeRepoPath) {
-      await get().selectRepository(nextActive)
+      await get().selectRepository(nextActive, { immediate: true })
     } else if (!nextActive) {
+      repoSwitchSeq += 1
+      if (repoSwitchTimer) {
+        clearTimeout(repoSwitchTimer)
+        repoSwitchTimer = null
+      }
+      commitsLoadedForRepo = null
       await window.gitDesktop.watchRepo(null)
       set({
         status: null,
@@ -508,31 +599,114 @@ export const useAppStore = create<AppState>((set, get) => ({
         commitFileDiff: null
       })
     }
+    for (const childRepo of removedFolder?.repos ?? []) {
+      repoSnapshotCache.delete(normRepoKey(childRepo))
+    }
   },
 
-  selectRepository: async (repoPath) => {
-    await get().updateSettings({ activeRepoPath: repoPath })
-    const configured = get().settings.historyLimit
-    set({
-      loadingRepo: true,
-      forgeTarget: null,
-      commitLoadedLimit: configured === 0 ? 0 : configured || 400,
-      hasMoreCommits: false,
+  selectRepository: async (repoPath, options) => {
+    const prevState = get()
+    const prevRepoPath = prevState.settings.activeRepoPath
+    if (prevRepoPath && !isSameRepo(prevRepoPath, repoPath)) {
+      saveRepoSnapshot(prevRepoPath, {
+        status: prevState.status,
+        refs: prevState.refs,
+        forgeTarget: prevState.forgeTarget,
+        commits: prevState.commits,
+        commitsLoaded: commitsLoadedForRepo === normRepoKey(prevRepoPath),
+        hasMoreCommits: prevState.hasMoreCommits,
+        commitLoadedLimit: prevState.commitLoadedLimit
+      })
+    }
+
+    const seq = ++repoSwitchSeq
+    if (repoSwitchTimer) {
+      clearTimeout(repoSwitchTimer)
+      repoSwitchTimer = null
+    }
+    if (persistSwitchTimer) {
+      clearTimeout(persistSwitchTimer)
+      persistSwitchTimer = null
+    }
+
+    const cached = repoSnapshotCache.get(normRepoKey(repoPath))
+    const configured = prevState.settings.historyLimit
+    const defaultLimit = configured === 0 ? 0 : configured || 400
+    const nextSidebarCollapsed = options?.openSidebar
+      ? false
+      : prevState.settings.sidebarCollapsed
+
+    commitsLoadedForRepo = cached?.commitsLoaded ? normRepoKey(repoPath) : null
+
+    // Instant optimistic UI switch (zero await before highlighting or restoring cached snapshot)
+    set((state) => ({
+      settings: {
+        ...state.settings,
+        activeRepoPath: repoPath,
+        sidebarCollapsed: nextSidebarCollapsed
+      },
+      loadingRepo: !cached,
+      status: cached ? cached.status : null,
+      refs: cached ? cached.refs : null,
+      forgeTarget: cached ? cached.forgeTarget : null,
+      commits: cached ? cached.commits : [],
+      commitsLoading: false,
+      commitLoadedLimit: cached ? cached.commitLoadedLimit : defaultLimit,
+      hasMoreCommits: cached ? cached.hasMoreCommits : false,
       selectedChange: null,
       activeDiff: null,
+      diffLoading: false,
       selectedLineIds: [],
       selectedCommitHash: null,
       selectedCommitDetail: null,
       selectedCommitFile: null,
       commitFileDiff: null,
+      commitDiffLoading: false,
       selectedStashRef: null,
       selectedStashDetail: null,
       selectedStashFile: null,
       stashFileDiff: null
+    }))
+
+    // Debounce persisting activeRepoPath (and sidebar state) to disk so rapid clicks only write once
+    const persistPartial: Partial<AppSettings> = {
+      activeRepoPath: repoPath,
+      ...(options?.openSidebar && prevState.settings.sidebarCollapsed
+        ? { sidebarCollapsed: false }
+        : {})
+    }
+    const persistDelay = options?.immediate ? 0 : 240
+    persistSwitchTimer = setTimeout(() => {
+      persistSwitchTimer = null
+      if (seq !== repoSwitchSeq) return
+      void window.gitDesktop.updateSettings(persistPartial)
+    }, persistDelay)
+
+    // Debounce heavy Git commands & chokidar watcher switch while user is rapidly clicking
+    const settleDelay = options?.immediate ? 0 : 120
+    await new Promise<void>((resolve) => {
+      repoSwitchTimer = setTimeout(() => {
+        repoSwitchTimer = null
+        if (seq !== repoSwitchSeq) {
+          resolve()
+          return
+        }
+        void (async () => {
+          // Switch file watcher without blocking initial status/refs fetch
+          void window.gitDesktop.watchRepo(repoPath)
+
+          const curView = get().activeView
+          const scopes: RefreshScope[] =
+            curView === 'history' ? ['status', 'refs', 'history'] : ['status', 'refs']
+
+          await get().refreshActiveRepo(scopes)
+          if (seq === repoSwitchSeq) {
+            set({ loadingRepo: false })
+          }
+          resolve()
+        })()
+      }, settleDelay)
     })
-    await window.gitDesktop.watchRepo(repoPath)
-    await get().refreshActiveRepo(['status', 'refs', 'history'])
-    set({ loadingRepo: false })
   },
 
   refreshRepoSummaries: async () => {
@@ -557,6 +731,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   refreshActiveRepo: async (scopes = ['status', 'refs', 'history']) => {
     const repoPath = get().settings.activeRepoPath
     if (!repoPath) return
+    const seq = repoSwitchSeq
     const scopeSet = new Set(scopes)
 
     const tasks: Array<Promise<void>> = []
@@ -565,6 +740,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       tasks.push(
         (async () => {
           const res = await window.gitDesktop.getStatus(repoPath)
+          if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
           if (res.ok && res.data) {
             const status = res.data
             set({ status })
@@ -572,7 +748,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             // Keep rail summary fresh for active repo
             set((state) => ({
               repoSummaries: state.repoSummaries.map((item) =>
-                item.path === repoPath
+                isSameRepo(item.path, repoPath)
                   ? {
                       ...item,
                       branch: status.branch,
@@ -586,7 +762,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               )
             }))
 
-            // Maintain or auto-pick first changed file for smooth diff inspection
+            // Maintain or auto-pick first changed file when viewing Changes
             const prev = get().selectedChange
             const allUnstaged = [...status.conflicted, ...status.unstaged, ...status.untracked]
             const existsPrev = prev
@@ -594,6 +770,11 @@ export const useAppStore = create<AppState>((set, get) => ({
                 ? status.staged.some((f) => f.path === prev.path)
                 : allUnstaged.some((f) => f.path === prev.path)
               : false
+
+            if (get().activeView !== 'changes' && !existsPrev) {
+              set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+              return
+            }
 
             if (existsPrev && prev) {
               const updatedUntracked = status.untracked.some((f) => f.path === prev.path)
@@ -623,6 +804,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       tasks.push(
         (async () => {
           const res = await window.gitDesktop.getRefs(repoPath)
+          if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
           if (res.ok && res.data) {
             set({ refs: res.data })
           }
@@ -638,7 +820,33 @@ export const useAppStore = create<AppState>((set, get) => ({
     await Promise.all(tasks)
   },
 
-  setActiveView: (activeView) => set({ activeView }),
+  setActiveView: (activeView) => {
+    set({ activeView })
+    const state = get()
+    const repoPath = state.settings.activeRepoPath
+    if (!repoPath) return
+
+    if (activeView === 'history' && commitsLoadedForRepo !== normRepoKey(repoPath)) {
+      void get().loadCommitGraph({ keepLimit: true })
+    } else if (activeView === 'changes' && !state.selectedChange && state.status) {
+      const status = state.status
+      const allUnstaged = [...status.conflicted, ...status.unstaged, ...status.untracked]
+      if (allUnstaged.length > 0) {
+        const first = allUnstaged[0]
+        void get().selectChange({
+          path: first.path,
+          staged: false,
+          untracked: first.status === 'untracked'
+        })
+      } else if (status.staged.length > 0) {
+        void get().selectChange({
+          path: status.staged[0].path,
+          staged: true,
+          untracked: false
+        })
+      }
+    }
+  },
 
   detectForgeTarget: async () => {
     const repoPath = get().settings.activeRepoPath
@@ -669,9 +877,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       ignoreWhitespace: get().settings.ignoreWhitespace,
       contextLines: get().settings.diffContextLines
     })
-    // Guard against stale async response
+    // Guard against stale async response (both repo switch and file switch)
     const latest = get().selectedChange
-    if (latest?.path !== item.path || latest?.staged !== item.staged) return
+    if (
+      !isSameRepo(get().settings.activeRepoPath, repoPath) ||
+      latest?.path !== item.path ||
+      latest?.staged !== item.staged
+    ) {
+      return
+    }
     set({
       activeDiff: res.ok ? (res.data ?? null) : null,
       diffLoading: false
@@ -719,6 +933,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadCommitGraph: async (options) => {
     const repoPath = get().settings.activeRepoPath
     if (!repoPath) return
+    const seq = repoSwitchSeq
     const configuredLimit = get().settings.historyLimit
     const baseLimit = configuredLimit === 0 ? 0 : configuredLimit || 400
     const targetLimit = options?.keepLimit ? get().commitLoadedLimit : baseLimit
@@ -731,11 +946,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       search,
       limit: probeLimit
     })
-    if (get().settings.activeRepoPath !== repoPath) return
+    if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
     if (res.ok && res.data) {
       const raw = res.data
       const hasMore = targetLimit > 0 && !search && raw.length > targetLimit
       const commits = hasMore ? raw.slice(0, targetLimit) : raw
+      commitsLoadedForRepo = normRepoKey(repoPath)
       set({ commits, commitsLoading: false, hasMoreCommits: hasMore })
       const currentSelected = get().selectedCommitHash
       if (currentSelected && commits.some((c) => c.hash === currentSelected)) {
@@ -827,7 +1043,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     set({ selectedCommitHash: hash })
     const res = await window.gitDesktop.getCommitDetail(repoPath, hash)
-    if (get().selectedCommitHash !== hash) return
+    if (!isSameRepo(get().settings.activeRepoPath, repoPath) || get().selectedCommitHash !== hash) {
+      return
+    }
     if (res.ok && res.data) {
       const detail = res.data
       set({ selectedCommitDetail: detail })
@@ -837,7 +1055,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   jumpToCommit: async (hashOrPrefix) => {
+    const repoPath = get().settings.activeRepoPath
     set({ activeView: 'history' })
+    if (repoPath && commitsLoadedForRepo !== normRepoKey(repoPath)) {
+      await get().loadCommitGraph({ keepLimit: true })
+    }
     let commits = get().commits
     let match = commits.find(
       (c) => c.hash === hashOrPrefix || c.hash.startsWith(hashOrPrefix)
@@ -871,7 +1093,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().settings.ignoreWhitespace,
       get().settings.diffContextLines
     )
-    if (get().selectedCommitFile !== filePath || get().selectedCommitHash !== hash) return
+    if (
+      !isSameRepo(get().settings.activeRepoPath, repoPath) ||
+      get().selectedCommitFile !== filePath ||
+      get().selectedCommitHash !== hash
+    ) {
+      return
+    }
     set({
       commitFileDiff: res.ok ? (res.data ?? null) : null,
       commitDiffLoading: false
@@ -889,7 +1117,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       stashFileDiff: null
     })
     const res = await window.gitDesktop.getStashDetail(repoPath, stashRef)
-    if (get().selectedStashRef !== stashRef) return
+    if (!isSameRepo(get().settings.activeRepoPath, repoPath) || get().selectedStashRef !== stashRef) {
+      return
+    }
     if (res.ok && res.data) {
       set({ selectedStashDetail: res.data })
       const first = res.data.files[0]?.path ?? null
@@ -912,7 +1142,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().settings.ignoreWhitespace,
       get().settings.diffContextLines
     )
-    if (get().selectedStashFile !== filePath || get().selectedStashRef !== stashRef) return
+    if (
+      !isSameRepo(get().settings.activeRepoPath, repoPath) ||
+      get().selectedStashFile !== filePath ||
+      get().selectedStashRef !== stashRef
+    ) {
+      return
+    }
     set({
       stashFileDiff: res.ok ? (res.data ?? null) : null,
       stashDiffLoading: false

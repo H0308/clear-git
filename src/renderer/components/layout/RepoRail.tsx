@@ -59,7 +59,6 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
   const removeRepoFolder = useAppStore((s) => s.removeRepoFolder)
   const toggleRailCollapsed = useAppStore((s) => s.toggleRailCollapsed)
   const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed)
-  const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed)
   const setCloneModalOpen = useAppStore((s) => s.setCloneModalOpen)
   const setInitModalOpen = useAppStore((s) => s.setInitModalOpen)
 
@@ -95,8 +94,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
     if (isActive) {
       void toggleSidebarCollapsed()
     } else {
-      void setSidebarCollapsed(false)
-      void selectRepository(repoPath)
+      void selectRepository(repoPath, { openSidebar: true })
     }
   }
 
