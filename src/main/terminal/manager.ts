@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { createRequire } from 'node:module'
 import * as pty from 'node-pty'
 import type {
   TerminalEvent,
@@ -93,6 +95,31 @@ export function detectTerminalProfiles(): TerminalProfile[] {
   return list
 }
 
+let spawnHelperChecked = false
+
+function ensureUnixSpawnHelperExecutable(): void {
+  if (spawnHelperChecked || process.platform === 'win32') return
+  spawnHelperChecked = true
+  try {
+    const req = createRequire(__filename)
+    const pkgPath = req.resolve('node-pty/package.json')
+    const rootDir = dirname(pkgPath).replace('app.asar', 'app.asar.unpacked')
+    const candidates = [
+      join(rootDir, 'prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper'),
+      join(rootDir, 'build', 'Release', 'spawn-helper')
+    ]
+    for (const helperPath of candidates) {
+      if (!existsSync(helperPath)) continue
+      const mode = statSync(helperPath).mode
+      if ((mode & 0o111) === 0) {
+        chmodSync(helperPath, 0o755)
+      }
+    }
+  } catch {
+    // Ignore permission errors on read-only app bundles (handled at package time)
+  }
+}
+
 export class IntegratedTerminalManager {
   private sessions = new Map<string, ActivePtySession>()
   private listeners = new Set<TerminalListener>()
@@ -145,6 +172,8 @@ export class IntegratedTerminalManager {
     }
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
+
+    ensureUnixSpawnHelperExecutable()
 
     const ptyProc = pty.spawn(profile.executable, profile.args, {
       name: 'xterm-256color',

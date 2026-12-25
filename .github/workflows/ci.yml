@@ -34,8 +34,22 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Install Linux native build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Rebuild node-pty on Linux
+        if: runner.os == 'Linux'
+        run: pnpm rebuild node-pty
+
+      - name: Fix node-pty spawn-helper permissions on macOS
+        if: runner.os == 'macOS'
+        run: find node_modules -name spawn-helper -type f -exec chmod +x {} +
 
       - name: Typecheck
         run: pnpm run typecheck
