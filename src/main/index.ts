@@ -1,0 +1,316 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
+import type { AppSettings } from '@shared/settings-types'
+import { GitService } from './git/service'
+import { RepoWatcher } from './git/watcher'
+import { SettingsStore } from './store/settings'
+import { IntegratedTerminalManager } from './terminal/manager'
+import { AvatarService } from './avatar/service'
+import { ForgeService } from './forge/service'
+import { RepoFsService } from './fs/service'
+import { UpdaterService } from './updater/service'
+import { registerIpcHandlers } from './ipc/register'
+
+let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let isQuitting = false
+let settingsStore: SettingsStore | null = null
+
+app.setName('ClearGit')
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.cleargit.app')
+}
+
+const singleInstanceLock = app.requestSingleInstanceLock()
+
+function resolveWindowIcon(): string | undefined {
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          join(app.getAppPath(), 'resources', 'icon.ico'),
+          join(app.getAppPath(), 'resources', 'icon.png'),
+          join(process.resourcesPath, 'icon.ico'),
+          join(process.resourcesPath, 'icon.png')
+        ]
+      : [
+          join(app.getAppPath(), 'resources', 'icon.png'),
+          join(process.resourcesPath, 'icon.png')
+        ]
+  for (const iconPath of candidates) {
+    if (existsSync(iconPath)) {
+      return iconPath
+    }
+  }
+  return undefined
+}
+
+function computeSolidBaseBg(settings: AppSettings): string {
+  const isDark =
+    settings.theme === 'system' ? nativeTheme.shouldUseDarkColors : settings.theme === 'dark'
+  if (settings.glassEnabled) {
+    return isDark ? '#0c0f18' : '#e4e9f2'
+  }
+  const isIslands = settings.layoutMode === 'islands'
+  return isIslands ? (isDark ? '#07080b' : '#eaedf3') : isDark ? '#0c0d10' : '#ffffff'
+}
+
+function clampZoomFactor(value: number | undefined): number {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 1
+  return Math.min(1.3, Math.max(0.8, Math.round(n * 100) / 100))
+}
+
+function showAndFocusMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady() && settingsStore) {
+      createMainWindow()
+    }
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible()) mainWindow.show()
+  if (process.platform === 'win32') {
+    const wasAlwaysOnTop = mainWindow.isAlwaysOnTop()
+    if (!wasAlwaysOnTop) {
+      mainWindow.setAlwaysOnTop(true)
+    }
+    mainWindow.focus()
+    if (!wasAlwaysOnTop) {
+      mainWindow.setAlwaysOnTop(false)
+    }
+    if (!mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.invalidate()
+    }
+  } else {
+    mainWindow.focus()
+    if (process.platform === 'darwin') {
+      app.focus({ steal: true })
+    }
+  }
+}
+
+function destroyTray(): void {
+  if (tray) {
+    tray.destroy()
+    tray = null
+  }
+}
+
+function syncTray(settings: AppSettings): void {
+  if (!settings.closeToTray) {
+    destroyTray()
+    return
+  }
+  if (!tray) {
+    const iconPath = resolveWindowIcon()
+    const image = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
+    tray = new Tray(image)
+    tray.setToolTip('ClearGit')
+    tray.on('click', showAndFocusMainWindow)
+    tray.on('double-click', showAndFocusMainWindow)
+  }
+  const isEn = settings.locale === 'en-US'
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      {
+        label: isEn ? 'Show ClearGit' : '显示 ClearGit',
+        click: showAndFocusMainWindow
+      },
+      { type: 'separator' },
+      {
+        label: isEn ? 'Quit ClearGit' : '退出 ClearGit',
+        click: () => {
+          isQuitting = true
+          app.quit()
+        }
+      }
+    ])
+  )
+}
+
+export function applyWindowBackdrop(win: BrowserWindow | null, settings: AppSettings): void {
+  syncTray(settings)
+  if (!win || win.isDestroyed()) return
+  win.setBackgroundColor(computeSolidBaseBg(settings))
+  if (!win.webContents.isDestroyed()) {
+    win.webContents.setZoomFactor(clampZoomFactor(settings.zoomFactor))
+  }
+}
+
+function createMainWindow(): void {
+  const settings = settingsStore!.get()
+  nativeTheme.themeSource = settings.theme
+  const baseBg = computeSolidBaseBg(settings)
+  const windowIcon = resolveWindowIcon()
+
+  const isMac = process.platform === 'darwin'
+  mainWindow = new BrowserWindow({
+    title: 'ClearGit',
+    icon: windowIcon,
+    width: 1420,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 680,
+    show: false,
+    backgroundColor: baseBg,
+    ...(isMac
+      ? { titleBarStyle: 'hiddenInset' as const }
+      : { frame: false, thickFrame: true }),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  mainWindow.on('maximize', () => {
+    mainWindow?.webContents.send('event:windowMaximized', true)
+  })
+  mainWindow.on('unmaximize', () => {
+    mainWindow?.webContents.send('event:windowMaximized', false)
+  })
+
+  if (process.platform === 'win32') {
+    let repaintTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleRepaint = () => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
+      mainWindow.webContents.invalidate()
+      if (repaintTimer) clearTimeout(repaintTimer)
+      repaintTimer = setTimeout(() => {
+        repaintTimer = null
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+          mainWindow.webContents.invalidate()
+        }
+      }, 32)
+    }
+    mainWindow.on('resized', scheduleRepaint)
+    mainWindow.on('focus', scheduleRepaint)
+    mainWindow.on('closed', () => {
+      if (repaintTimer) {
+        clearTimeout(repaintTimer)
+        repaintTimer = null
+      }
+    })
+  }
+
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && settingsStore?.get().closeToTray) {
+      event.preventDefault()
+      syncTray(settingsStore.get())
+      mainWindow?.hide()
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => {
+    mainWindow?.webContents.setZoomFactor(clampZoomFactor(settingsStore?.get().zoomFactor))
+    mainWindow?.show()
+  })
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.setZoomFactor(clampZoomFactor(settingsStore?.get().zoomFactor))
+    }
+  })
+
+  mainWindow.webContents.setWindowOpenHandler((details) => {
+    void shell.openExternal(details.url)
+    return { action: 'deny' }
+  })
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) {
+    const normalizedUrl = devUrl.replace('://localhost:', '://127.0.0.1:')
+    let retryCount = 0
+    mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+      if (level >= 3) {
+        console.error(`[renderer-error] ${message} (${sourceId}:${line})`)
+      }
+    })
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode) => {
+      // Retry transiently if Vite dev server is still binding
+      if (errorCode === -102 && retryCount < 8 && mainWindow && !mainWindow.isDestroyed()) {
+        retryCount += 1
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            void mainWindow.loadURL(normalizedUrl)
+          }
+        }, 300)
+      }
+    })
+    void mainWindow.loadURL(normalizedUrl)
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+if (!singleInstanceLock) {
+  app.quit()
+} else {
+  const gitService = new GitService()
+  const repoWatcher = new RepoWatcher()
+  const terminalManager = new IntegratedTerminalManager()
+  const avatarService = new AvatarService()
+  const forgeService = new ForgeService()
+  const repoFsService = new RepoFsService()
+  const updaterService = new UpdaterService({
+    onBeforeInstall: () => {
+      isQuitting = true
+      destroyTray()
+    }
+  })
+
+  app.on('second-instance', () => {
+    showAndFocusMainWindow()
+  })
+
+  app.on('before-quit', () => {
+    isQuitting = true
+    destroyTray()
+  })
+
+  app.whenReady().then(() => {
+    settingsStore = new SettingsStore()
+    registerIpcHandlers(
+      gitService,
+      repoWatcher,
+      terminalManager,
+      avatarService,
+      forgeService,
+      repoFsService,
+      updaterService,
+      settingsStore,
+      () => mainWindow,
+      (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
+    )
+    createMainWindow()
+    syncTray(settingsStore.get())
+
+    if (settingsStore.get().autoCheckUpdates !== false) {
+      setTimeout(() => {
+        void updaterService.checkForUpdates({ silent: true })
+      }, 5000)
+    }
+
+    nativeTheme.on('updated', () => {
+      if (settingsStore) {
+        applyWindowBackdrop(mainWindow, settingsStore.get())
+      }
+    })
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow()
+      }
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    void repoWatcher.close()
+    terminalManager.closeAll()
+    if (process.platform !== 'darwin') {
+      app.quit()
+    }
+  })
+}

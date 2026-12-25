@@ -1,0 +1,1575 @@
+import { useEffect, useMemo, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import {
+  AlertTriangle,
+  Archive,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Compass,
+  Download,
+  FileDiff,
+  FolderOpen,
+  FolderPlus,
+  FolderTree,
+  GitBranch,
+  GitMerge,
+  Globe,
+  History,
+  Moon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Settings,
+  Settings2,
+  Sun,
+  Tag,
+  Terminal,
+  Trash2,
+  Undo2
+} from 'lucide-react'
+import { useAppStore } from '@renderer/stores/appStore'
+import { useI18n } from '@renderer/hooks/useI18n'
+import { AppCheckbox, AppSelect, Button } from '@renderer/components/ui/primitives'
+import { SettingsModal } from '@renderer/components/modals/SettingsModal'
+import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
+import { cn } from '@renderer/utils/cn'
+
+const overlayCls = 'fixed inset-0 z-50 bg-black/48 ui-overlay-anim'
+const dialogFrameCls =
+  'fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none'
+const contentCls =
+  'ui-dialog-anim pointer-events-auto w-full max-w-[460px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none'
+
+export function AppModals() {
+  return (
+    <>
+      <ConfirmModal />
+      <CreateBranchModal />
+      <RenameBranchModal />
+      <MergeBranchModal />
+      <CreateTagModal />
+      <CreateStashModal />
+      <StashBranchModal />
+      <CloneRepoModal />
+      <InitRepoModal />
+      <RemotesModal />
+      <AddWorktreeModal />
+      <SettingsModal />
+      <OnboardingModal />
+      <CommandPaletteModal />
+    </>
+  )
+}
+
+function ConfirmModal() {
+  const { t } = useI18n()
+  const confirmDialog = useAppStore((s) => s.confirmDialog)
+  const closeConfirm = useAppStore((s) => s.closeConfirm)
+  const [busy, setBusy] = useState(false)
+
+  if (!confirmDialog) return null
+
+  const handleConfirm = async () => {
+    setBusy(true)
+    try {
+      await confirmDialog.onConfirm()
+      closeConfirm()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={true} onOpenChange={(open) => !open && !busy && closeConfirm()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <div className="flex items-start gap-3">
+            <div
+              className={cn(
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                confirmDialog.danger
+                  ? 'bg-status-deletedBg text-status-deleted'
+                  : 'bg-status-modifiedBg text-status-modified'
+              )}
+            >
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-sm font-semibold text-fg-primary">
+                {confirmDialog.title}
+              </Dialog.Title>
+              <Dialog.Description className="mt-2 text-xs text-fg-secondary leading-relaxed">
+                {confirmDialog.description}
+              </Dialog.Description>
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="default" disabled={busy} onClick={closeConfirm}>
+              {t.modals.cancel}
+            </Button>
+            <Button
+              variant={confirmDialog.danger ? 'danger' : 'primary'}
+              disabled={busy}
+              onClick={() => void handleConfirm()}
+            >
+              {confirmDialog.confirmLabel || t.modals.execute}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CreateBranchModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const { open, startPoint } = useAppStore((s) => s.createBranchModal)
+  const closeCreateBranch = useAppStore((s) => s.closeCreateBranch)
+  const status = useAppStore((s) => s.status)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [name, setName] = useState('')
+  const [baseRef, setBaseRef] = useState('')
+  const [checkoutAfter, setCheckoutAfter] = useState(true)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setName('')
+      setBaseRef(startPoint || status?.branch || 'HEAD')
+      setCheckoutAfter(true)
+    }
+  }, [open, startPoint, status?.branch])
+
+  const submit = async () => {
+    if (!repoPath || !name.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.createBranch(
+        repoPath,
+        name.trim(),
+        baseRef.trim() || undefined,
+        checkoutAfter
+      )
+      if (handleGitResult(res, fmt(t.toast.branchCreated, { name: name.trim() }))) {
+        closeCreateBranch()
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !v && closeCreateBranch()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <GitBranch className="h-4 w-4 text-accent" />
+            {t.modals.createBranchTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.branchNameLabel}
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                placeholder={t.modals.branchNamePlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.baseRefLabel}
+              </label>
+              <input
+                type="text"
+                value={baseRef}
+                onChange={(e) => setBaseRef(e.target.value)}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <AppCheckbox
+              checked={checkoutAfter}
+              onCheckedChange={setCheckoutAfter}
+              label={t.modals.checkoutAfterCreate}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={closeCreateBranch}>{t.modals.cancel}</Button>
+            <Button variant="primary" disabled={!name.trim() || busy} onClick={() => void submit()}>
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function RenameBranchModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const { open, branchName } = useAppStore((s) => s.renameBranchModal)
+  const close = useAppStore((s) => s.closeRenameBranch)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [newName, setNewName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) setNewName(branchName || '')
+  }, [open, branchName])
+
+  const submit = async () => {
+    if (!repoPath || !branchName || !newName.trim() || newName.trim() === branchName) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.renameBranch(repoPath, branchName, newName.trim())
+      if (handleGitResult(res, fmt(t.toast.branchRenamed, { name: newName.trim() }))) {
+        close()
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !v && close()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <Pencil className="h-4 w-4 text-accent" />
+            {t.modals.renameBranchTitle}
+          </Dialog.Title>
+          <Dialog.Description className="mt-1.5 text-2xs text-fg-muted">
+            {fmt(t.modals.renameBranchOld, { name: branchName || '' })}
+          </Dialog.Description>
+
+          <div className="mt-4">
+            <label className="block text-2xs font-medium text-fg-secondary mb-1">
+              {t.modals.renameBranchNewLabel}
+            </label>
+            <input
+              autoFocus
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void submit()}
+              className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+            />
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={close}>{t.modals.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!newName.trim() || newName.trim() === branchName || busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function MergeBranchModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const open = useAppStore((s) => s.mergeModalOpen)
+  const setOpen = useAppStore((s) => s.setMergeModalOpen)
+  const status = useAppStore((s) => s.status)
+  const refs = useAppStore((s) => s.refs)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const candidates = useMemo(() => {
+    const locals = (refs?.localBranches ?? []).filter((b) => !b.current).map((b) => b.name)
+    const remotes = (refs?.remoteBranches ?? []).map((b) => b.name)
+    return [...locals, ...remotes]
+  }, [refs])
+
+  const [source, setSource] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) setSource(candidates[0] ?? '')
+  }, [open, candidates])
+
+  const submit = async () => {
+    if (!repoPath || !source) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.merge(repoPath, source)
+      if (handleGitResult(res, fmt(t.toast.mergeSuccess, { source }))) {
+        setOpen(false)
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      } else {
+        setOpen(false)
+        await refreshActiveRepo(['status'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <GitMerge className="h-4 w-4 text-accent" />
+            {t.modals.mergeTitle}
+          </Dialog.Title>
+          <Dialog.Description className="mt-2 text-xs text-fg-secondary">
+            {fmt(t.modals.mergeTargetDesc, { current: status?.branch || 'HEAD' })}
+          </Dialog.Description>
+
+          <div className="mt-4">
+            <AppSelect
+              value={source}
+              placeholder={t.modals.selectBranchPlaceholder}
+              options={candidates.map((branch) => ({ value: branch, label: branch }))}
+              onChange={(val) => setSource(val)}
+            />
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+            <Button variant="primary" disabled={!source || busy} onClick={() => void submit()}>
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CreateTagModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const refs = useAppStore((s) => s.refs)
+  const { open, targetHash } = useAppStore((s) => s.createTagModal)
+  const closeCreateTag = useAppStore((s) => s.closeCreateTag)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const remotes = refs?.remotes ?? []
+  const hasRemote = remotes.length > 0
+
+  const [name, setName] = useState('')
+  const [message, setMessage] = useState('')
+  const [pushAfterCreate, setPushAfterCreate] = useState(false)
+  const [targetRemote, setTargetRemote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setName('')
+      setMessage('')
+      setPushAfterCreate(false)
+      setTargetRemote(remotes.includes('origin') ? 'origin' : (remotes[0] ?? ''))
+    }
+  }, [open, remotes.join(',')])
+
+  const submit = async () => {
+    if (!repoPath || !name.trim()) return
+    const tagName = name.trim()
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.createTag(
+        repoPath,
+        tagName,
+        targetHash || 'HEAD',
+        message.trim() || undefined
+      )
+      if (!handleGitResult(res)) return
+
+      if (pushAfterCreate && hasRemote) {
+        const pushRes = await window.gitDesktop.pushTag(
+          repoPath,
+          tagName,
+          targetRemote || undefined
+        )
+        if (handleGitResult(pushRes, fmt(t.toast.tagCreatedAndPushed, { name: tagName }))) {
+          closeCreateTag()
+        }
+      } else {
+        handleGitResult(res, fmt(t.toast.tagCreated, { name: tagName }))
+        closeCreateTag()
+      }
+      await refreshActiveRepo(['refs', 'history'])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !v && closeCreateTag()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <Tag className="h-4 w-4 text-status-modified" />
+            {t.modals.createTagTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.tagNameLabel}
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                placeholder={t.modals.tagNamePlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.tagMessageLabel}
+              </label>
+              <textarea
+                rows={2}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                className="w-full resize-none rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-2 pt-0.5">
+              <AppCheckbox
+                disabled={!hasRemote}
+                checked={hasRemote && pushAfterCreate}
+                onCheckedChange={setPushAfterCreate}
+                label={t.modals.tagPushAfterCreate}
+                className="text-xs"
+              />
+
+              {!hasRemote && (
+                <div className="text-[11px] text-fg-subtle pl-5">{t.modals.tagNoRemoteHint}</div>
+              )}
+
+              {hasRemote && pushAfterCreate && remotes.length > 1 && (
+                <div className="flex items-center gap-2 pl-5">
+                  <span className="text-2xs text-fg-muted shrink-0">
+                    {t.modals.tagPushRemoteLabel}
+                  </span>
+                  <div className="flex-1">
+                    <AppSelect
+                      mono
+                      value={targetRemote}
+                      options={remotes.map((r) => ({ value: r, label: r }))}
+                      onChange={(val) => setTargetRemote(val)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={closeCreateTag}>{t.modals.cancel}</Button>
+            <Button variant="primary" disabled={!name.trim() || busy} onClick={() => void submit()}>
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CreateStashModal() {
+  const { t } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const open = useAppStore((s) => s.stashModalOpen)
+  const setOpen = useAppStore((s) => s.setStashModalOpen)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [message, setMessage] = useState('')
+  const [includeUntracked, setIncludeUntracked] = useState(true)
+  const [keepIndex, setKeepIndex] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setMessage('')
+      setIncludeUntracked(true)
+      setKeepIndex(false)
+    }
+  }, [open])
+
+  const submit = async () => {
+    if (!repoPath) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.stashPush(repoPath, {
+        message: message.trim() || undefined,
+        includeUntracked,
+        keepIndex
+      })
+      if (handleGitResult(res, t.toast.stashCreated)) {
+        setOpen(false)
+        await refreshActiveRepo(['status', 'refs', 'stashes'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <Archive className="h-4 w-4 text-accent" />
+            {t.modals.stashTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.stashMessageLabel}
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                placeholder={t.modals.stashMessagePlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <AppCheckbox
+                checked={includeUntracked}
+                onCheckedChange={setIncludeUntracked}
+                label={t.modals.stashIncludeUntracked}
+                className="text-xs"
+              />
+              <AppCheckbox
+                checked={keepIndex}
+                onCheckedChange={setKeepIndex}
+                label={t.modals.stashKeepIndex}
+                className="text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function StashBranchModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const { open, stashRef } = useAppStore((s) => s.stashBranchModal)
+  const close = useAppStore((s) => s.closeStashBranch)
+  const setActiveView = useAppStore((s) => s.setActiveView)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [branchName, setBranchName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) setBranchName('')
+  }, [open])
+
+  const submit = async () => {
+    if (!repoPath || !stashRef || !branchName.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.stashBranch(repoPath, branchName.trim(), stashRef)
+      if (handleGitResult(res, fmt(t.toast.stashBranchCreated, { name: branchName.trim() }))) {
+        close()
+        setActiveView('changes')
+        await refreshActiveRepo(['status', 'refs', 'history', 'stashes'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !v && close()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <GitBranch className="h-4 w-4 text-status-added" />
+            {t.modals.stashBranchTitle}
+          </Dialog.Title>
+          <Dialog.Description className="mt-1.5 text-xs text-fg-secondary">
+            {fmt(t.modals.stashBranchDesc, { ref: stashRef || '' })}
+          </Dialog.Description>
+
+          <div className="mt-4">
+            <label className="block text-2xs font-medium text-fg-secondary mb-1">
+              {t.modals.branchNameLabel}
+            </label>
+            <input
+              autoFocus
+              type="text"
+              value={branchName}
+              onChange={(e) => setBranchName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void submit()}
+              placeholder={t.modals.branchNamePlaceholder}
+              className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+            />
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button onClick={close}>{t.modals.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!branchName.trim() || busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CloneRepoModal() {
+  const { t, fmt } = useI18n()
+  const open = useAppStore((s) => s.cloneModalOpen)
+  const setOpen = useAppStore((s) => s.setCloneModalOpen)
+  const addRepository = useAppStore((s) => s.addRepository)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+
+  const [url, setUrl] = useState('')
+  const [parentDir, setParentDir] = useState('')
+  const [folderName, setFolderName] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setUrl('')
+      setParentDir('')
+      setFolderName('')
+    }
+  }, [open])
+
+  const browseParent = async () => {
+    const dir = await window.gitDesktop.pickRepoFolder()
+    if (dir) setParentDir(dir)
+  }
+
+  const submit = async () => {
+    if (!url.trim() || !parentDir.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.cloneRepo(
+        url.trim(),
+        parentDir.trim(),
+        folderName.trim() || undefined
+      )
+      if (handleGitResult(res, fmt(t.toast.repoCloned, { name: res.data?.name || '' })) && res.data) {
+        setOpen(false)
+        await addRepository(res.data.path)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <Download className="h-4 w-4 text-accent" />
+            {t.modals.cloneTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.cloneUrlLabel}
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={t.modals.cloneUrlPlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.cloneParentLabel}
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={parentDir}
+                  onChange={(e) => setParentDir(e.target.value)}
+                  className="flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+                <Button onClick={() => void browseParent()}>
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  {t.modals.chooseFolder}
+                </Button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.cloneFolderLabel}
+              </label>
+              <input
+                type="text"
+                value={folderName}
+                onChange={(e) => setFolderName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button disabled={busy} onClick={() => setOpen(false)}>
+              {t.modals.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!url.trim() || !parentDir.trim() || busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function InitRepoModal() {
+  const { t, fmt } = useI18n()
+  const open = useAppStore((s) => s.initModalOpen)
+  const setOpen = useAppStore((s) => s.setInitModalOpen)
+  const defaultInitBranch = useAppStore((s) => s.settings.defaultInitBranch)
+  const addRepository = useAppStore((s) => s.addRepository)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+
+  const [targetDir, setTargetDir] = useState('')
+  const [branch, setBranch] = useState('main')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setTargetDir('')
+      setBranch(defaultInitBranch || 'main')
+    }
+  }, [open, defaultInitBranch])
+
+  const browseDir = async () => {
+    const dir = await window.gitDesktop.pickRepoFolder()
+    if (dir) setTargetDir(dir)
+  }
+
+  const submit = async () => {
+    if (!targetDir.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.initRepo(targetDir.trim(), branch.trim() || 'main')
+      if (handleGitResult(res, fmt(t.toast.repoInited, { name: res.data?.name || '' })) && res.data) {
+        setOpen(false)
+        await addRepository(res.data.path)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <FolderPlus className="h-4 w-4 text-status-added" />
+            {t.modals.initTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.initDirLabel}
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  autoFocus
+                  type="text"
+                  value={targetDir}
+                  onChange={(e) => setTargetDir(e.target.value)}
+                  className="flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+                <Button onClick={() => void browseDir()}>
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  {t.modals.chooseFolder}
+                </Button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.initBranchLabel}
+              </label>
+              <input
+                type="text"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button disabled={busy} onClick={() => setOpen(false)}>
+              {t.modals.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!targetDir.trim() || busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function RemotesModal() {
+  const { t } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const open = useAppStore((s) => s.remotesModalOpen)
+  const setOpen = useAppStore((s) => s.setRemotesModalOpen)
+  const refs = useAppStore((s) => s.refs)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [newName, setNewName] = useState('')
+  const [newUrl, setNewUrl] = useState('')
+  const [editingUrls, setEditingUrls] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open && refs) {
+      const map: Record<string, string> = {}
+      for (const r of refs.remoteDetails) map[r.name] = r.fetchUrl
+      setEditingUrls(map)
+      setNewName('')
+      setNewUrl('')
+    }
+  }, [open, refs])
+
+  const handleAdd = async () => {
+    if (!repoPath || !newName.trim() || !newUrl.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.addRemote(repoPath, newName.trim(), newUrl.trim())
+      if (handleGitResult(res, t.toast.remoteUpdated)) {
+        setNewName('')
+        setNewUrl('')
+        await refreshActiveRepo(['refs'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleSave = async (name: string) => {
+    if (!repoPath || !editingUrls[name]?.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.setRemoteUrl(repoPath, name, editingUrls[name].trim())
+      if (handleGitResult(res, t.toast.remoteUpdated)) {
+        await refreshActiveRepo(['refs'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRemove = async (name: string) => {
+    if (!repoPath) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.removeRemote(repoPath, name)
+      if (handleGitResult(res, t.toast.remoteUpdated)) {
+        await refreshActiveRepo(['refs'])
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remotes = refs?.remoteDetails ?? []
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className="ui-dialog-anim pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none">
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <Settings2 className="h-4 w-4 text-accent" />
+            {t.modals.remotesTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-2.5 max-h-[240px] overflow-y-auto">
+            {remotes.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border-default py-5 text-center text-xs text-fg-muted">
+                {t.modals.noRemotesHint}
+              </div>
+            ) : (
+              remotes.map((rm) => (
+                <div
+                  key={rm.name}
+                  className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-app p-2"
+                >
+                  <span className="w-[74px] shrink-0 font-mono text-xs font-semibold text-accent truncate">
+                    {rm.name}
+                  </span>
+                  <input
+                    type="text"
+                    value={editingUrls[rm.name] ?? rm.fetchUrl}
+                    onChange={(e) =>
+                      setEditingUrls((prev) => ({ ...prev, [rm.name]: e.target.value }))
+                    }
+                    className="flex-1 rounded border border-border-default bg-bg-surface px-2 py-1 font-mono text-2xs text-fg-primary focus:border-accent focus:outline-none"
+                  />
+                  <Button
+                    size="xs"
+                    disabled={busy || (editingUrls[rm.name] ?? rm.fetchUrl) === rm.fetchUrl}
+                    onClick={() => void handleSave(rm.name)}
+                  >
+                    {t.modals.saveUrl}
+                  </Button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRemove(rm.name)}
+                    className="flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-status-deletedBg hover:text-status-deleted"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="mt-4 border-t border-border-subtle pt-4">
+            <div className="grid grid-cols-[110px_1fr_auto] gap-2">
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={t.modals.remoteNameLabel}
+                className="rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+              <input
+                type="text"
+                value={newUrl}
+                onChange={(e) => setNewUrl(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void handleAdd()}
+                placeholder={t.modals.remoteUrlLabel}
+                className="rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+              <Button
+                variant="primary"
+                disabled={busy || !newName.trim() || !newUrl.trim()}
+                onClick={() => void handleAdd()}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t.modals.addRemoteButton}
+              </Button>
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end">
+            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function AddWorktreeModal() {
+  const { t } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const open = useAppStore((s) => s.addWorktreeModalOpen)
+  const setOpen = useAppStore((s) => s.setAddWorktreeModalOpen)
+  const refs = useAppStore((s) => s.refs)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+  const addRepository = useAppStore((s) => s.addRepository)
+
+  const [targetPath, setTargetPath] = useState('')
+  const [branch, setBranch] = useState('')
+  const [createNewBranch, setCreateNewBranch] = useState(true)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setTargetPath('')
+      setBranch('')
+      setCreateNewBranch(true)
+    }
+  }, [open])
+
+  const browsePath = async () => {
+    const dir = await window.gitDesktop.pickRepoFolder()
+    if (dir) setTargetPath(dir)
+  }
+
+  const submit = async () => {
+    if (!repoPath || !targetPath.trim() || !branch.trim()) return
+    setBusy(true)
+    try {
+      const res = await window.gitDesktop.addWorktree(
+        repoPath,
+        targetPath.trim(),
+        branch.trim(),
+        createNewBranch
+      )
+      if (handleGitResult(res, t.toast.worktreeAdded)) {
+        setOpen(false)
+        await refreshActiveRepo(['refs'])
+        await addRepository(targetPath.trim())
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const existingBranches = (refs?.localBranches ?? []).map((b) => b.name)
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={contentCls}>
+          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
+            <FolderTree className="h-4 w-4 text-accent" />
+            {t.modals.addWorktreeTitle}
+          </Dialog.Title>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.worktreePathLabel}
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  autoFocus
+                  type="text"
+                  value={targetPath}
+                  onChange={(e) => setTargetPath(e.target.value)}
+                  placeholder="E:\path\to\new-worktree"
+                  className="flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+                <Button onClick={() => void browsePath()}>
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  {t.modals.chooseFolder}
+                </Button>
+              </div>
+            </div>
+
+            <AppCheckbox
+              checked={createNewBranch}
+              onCheckedChange={setCreateNewBranch}
+              label={t.modals.worktreeCreateBranch}
+              className="text-xs"
+            />
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.modals.worktreeBranchLabel}
+              </label>
+              {createNewBranch ? (
+                <input
+                  type="text"
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder={t.modals.branchNamePlaceholder}
+                  className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+              ) : (
+                <AppSelect
+                  value={branch}
+                  placeholder="—"
+                  options={existingBranches.map((b) => ({ value: b, label: b }))}
+                  onChange={(val) => setBranch(val)}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="mt-5 flex justify-end gap-2">
+            <Button disabled={busy} onClick={() => setOpen(false)}>
+              {t.modals.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!targetPath.trim() || !branch.trim() || busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function CommandPaletteModal() {
+  const { t, locale, fmt } = useI18n()
+  const open = useAppStore((s) => s.commandPaletteOpen)
+  const setOpen = useAppStore((s) => s.setCommandPaletteOpen)
+  const settings = useAppStore((s) => s.settings)
+  const refs = useAppStore((s) => s.refs)
+  const setActiveView = useAppStore((s) => s.setActiveView)
+  const openReflog = useAppStore((s) => s.openReflog)
+  const setTheme = useAppStore((s) => s.setTheme)
+  const setLocale = useAppStore((s) => s.setLocale)
+  const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
+  const openCreateBranch = useAppStore((s) => s.openCreateBranch)
+  const openCreateTag = useAppStore((s) => s.openCreateTag)
+  const setMergeModalOpen = useAppStore((s) => s.setMergeModalOpen)
+  const setStashModalOpen = useAppStore((s) => s.setStashModalOpen)
+  const setCloneModalOpen = useAppStore((s) => s.setCloneModalOpen)
+  const setInitModalOpen = useAppStore((s) => s.setInitModalOpen)
+  const setRemotesModalOpen = useAppStore((s) => s.setRemotesModalOpen)
+  const setAddWorktreeModalOpen = useAppStore((s) => s.setAddWorktreeModalOpen)
+  const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
+  const setOnboardingModalOpen = useAppStore((s) => s.setOnboardingModalOpen)
+  const addRepository = useAppStore((s) => s.addRepository)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [query, setQuery] = useState('')
+  const [activeIdx, setActiveIdx] = useState(0)
+
+  useEffect(() => {
+    if (open) {
+      setQuery('')
+      setActiveIdx(0)
+    }
+  }, [open])
+
+  const repoPath = settings.activeRepoPath
+
+  const items = useMemo(() => {
+    const list: Array<{
+      id: string
+      label: string
+      category: string
+      icon: JSX.Element
+      run: () => void
+    }> = [
+      {
+        id: 'view-changes',
+        label: t.nav.changes,
+        category: 'View',
+        icon: <FileDiff className="h-3.5 w-3.5 text-accent" />,
+        run: () => setActiveView('changes')
+      },
+      {
+        id: 'view-history',
+        label: t.nav.history,
+        category: 'View',
+        icon: <History className="h-3.5 w-3.5 text-fg-secondary" />,
+        run: () => setActiveView('history')
+      },
+      {
+        id: 'view-reflog',
+        label: t.nav.reflog,
+        category: 'View',
+        icon: <RotateCcw className="h-3.5 w-3.5 text-status-modified" />,
+        run: () => void openReflog()
+      },
+      {
+        id: 'view-files',
+        label: t.nav.files,
+        category: 'View',
+        icon: <FolderOpen className="h-3.5 w-3.5 text-accent" />,
+        run: () => setActiveView('files')
+      },
+      {
+        id: 'add-repo',
+        label: t.app.addRepo,
+        category: 'Repo',
+        icon: <FolderOpen className="h-3.5 w-3.5 text-fg-secondary" />,
+        run: () => void addRepository()
+      },
+      {
+        id: 'clone-repo',
+        label: t.app.cloneRepo,
+        category: 'Repo',
+        icon: <Download className="h-3.5 w-3.5 text-status-renamed" />,
+        run: () => setCloneModalOpen(true)
+      },
+      {
+        id: 'init-repo',
+        label: t.app.initRepo,
+        category: 'Repo',
+        icon: <FolderPlus className="h-3.5 w-3.5 text-status-added" />,
+        run: () => setInitModalOpen(true)
+      },
+      {
+        id: 'open-settings',
+        label: t.settings.title,
+        category: 'Settings',
+        icon: <Settings className="h-3.5 w-3.5 text-accent" />,
+        run: () => setSettingsModalOpen(true)
+      },
+      {
+        id: 'open-onboarding',
+        label: t.onboarding.commandLabel,
+        category: 'App',
+        icon: <Compass className="h-3.5 w-3.5 text-accent" />,
+        run: () => setOnboardingModalOpen(true)
+      },
+      {
+        id: 'toggle-theme',
+        label: t.toolbar.toggleTheme,
+        category: 'Settings',
+        icon: settings.theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />,
+        run: () =>
+          void setTheme(
+            settings.theme === 'dark' ? 'light' : settings.theme === 'light' ? 'system' : 'dark'
+          )
+      },
+      {
+        id: 'toggle-lang',
+        label: t.toolbar.toggleLanguage,
+        category: 'Settings',
+        icon: <Globe className="h-3.5 w-3.5" />,
+        run: () => void setLocale(locale === 'zh-CN' ? 'en-US' : 'zh-CN')
+      },
+      {
+        id: 'toggle-terminal',
+        label: t.statusbar.integratedTerminal,
+        category: 'View',
+        icon: <Terminal className="h-3.5 w-3.5 text-accent" />,
+        run: () => toggleBottomDrawer('terminal')
+      },
+      {
+        id: 'toggle-logs',
+        label: t.statusbar.commandLog,
+        category: 'View',
+        icon: <Terminal className="h-3.5 w-3.5" />,
+        run: () => toggleBottomDrawer('logs')
+      }
+    ]
+
+    if (repoPath) {
+      list.push(
+        {
+          id: 'git-undo-last-commit',
+          label: t.changes.undoLastCommitFull,
+          category: 'Git',
+          icon: <Undo2 className="h-3.5 w-3.5 text-status-modified" />,
+          run: async () => {
+            const res = await window.gitDesktop.resetToCommit(repoPath, 'HEAD~1', 'soft')
+            if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
+              setActiveView('changes')
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        },
+        {
+          id: 'git-new-branch',
+          label: t.modals.createBranchTitle,
+          category: 'Git',
+          icon: <GitBranch className="h-3.5 w-3.5 text-accent" />,
+          run: () => openCreateBranch()
+        },
+        {
+          id: 'git-new-tag',
+          label: t.modals.createTagTitle,
+          category: 'Git',
+          icon: <Tag className="h-3.5 w-3.5 text-status-modified" />,
+          run: () => openCreateTag('HEAD')
+        },
+        {
+          id: 'git-push-tags',
+          label: t.toolbar.pushAllTags,
+          category: 'Git',
+          icon: <ArrowUpFromLine className="h-3.5 w-3.5 text-status-modified" />,
+          run: async () => {
+            const res = await window.gitDesktop.pushAllTags(repoPath)
+            handleGitResult(res, t.toast.allTagsPushed)
+          }
+        },
+        {
+          id: 'git-merge',
+          label: t.modals.mergeTitle,
+          category: 'Git',
+          icon: <GitMerge className="h-3.5 w-3.5" />,
+          run: () => setMergeModalOpen(true)
+        },
+        {
+          id: 'git-stash',
+          label: t.modals.stashTitle,
+          category: 'Git',
+          icon: <Archive className="h-3.5 w-3.5" />,
+          run: () => setStashModalOpen(true)
+        },
+        {
+          id: 'git-remotes',
+          label: t.modals.remotesTitle,
+          category: 'Git',
+          icon: <Settings2 className="h-3.5 w-3.5" />,
+          run: () => setRemotesModalOpen(true)
+        },
+        {
+          id: 'git-worktree',
+          label: t.modals.addWorktreeTitle,
+          category: 'Git',
+          icon: <FolderTree className="h-3.5 w-3.5" />,
+          run: () => setAddWorktreeModalOpen(true)
+        },
+        {
+          id: 'git-fetch',
+          label: `${t.toolbar.fetch} (Fetch)`,
+          category: 'Git',
+          icon: <Download className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.fetch(repoPath)
+            if (handleGitResult(res, t.toast.fetchSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        },
+        {
+          id: 'git-pull',
+          label: `${t.toolbar.pull} (Pull)`,
+          category: 'Git',
+          icon: <ArrowDownToLine className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.pull(repoPath)
+            if (handleGitResult(res, t.toast.pullSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        },
+        {
+          id: 'git-push',
+          label: `${t.toolbar.push} (Push)`,
+          category: 'Git',
+          icon: <ArrowUpFromLine className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.push(repoPath, { setUpstream: true })
+            if (handleGitResult(res, t.toast.pushSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        }
+      )
+
+      for (const b of refs?.localBranches ?? []) {
+        if (b.current) continue
+        list.push({
+          id: `checkout-${b.name}`,
+          label: `${t.context.checkoutBranch}: ${b.name}`,
+          category: 'Branch',
+          icon: <GitBranch className="h-3.5 w-3.5 text-status-added" />,
+          run: async () => {
+            const res = await window.gitDesktop.checkout(repoPath, b.name, false)
+            if (handleGitResult(res, fmt(t.toast.checkoutSuccess, { target: b.name }))) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        })
+      }
+    }
+
+    const q = query.trim().toLowerCase()
+    if (!q) return list
+    return list.filter(
+      (item) => item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q)
+    )
+  }, [
+    t,
+    locale,
+    fmt,
+    settings.theme,
+    repoPath,
+    refs,
+    query,
+    setActiveView,
+    openReflog,
+    addRepository,
+    setCloneModalOpen,
+    setInitModalOpen,
+    setTheme,
+    setLocale,
+    toggleBottomDrawer,
+    openCreateBranch,
+    openCreateTag,
+    setMergeModalOpen,
+    setStashModalOpen,
+    setRemotesModalOpen,
+    setAddWorktreeModalOpen,
+    setSettingsModalOpen,
+    setOnboardingModalOpen,
+    handleGitResult,
+    refreshActiveRepo
+  ])
+
+  const executeItem = (idx: number) => {
+    const item = items[idx]
+    if (!item) return
+    setOpen(false)
+    item.run()
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
+        <div className="fixed inset-0 z-50 flex items-start justify-center pt-[16vh] px-4 pointer-events-none">
+          <Dialog.Content className="pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated shadow-modal overflow-hidden focus:outline-none">
+          <div className="flex items-center gap-2.5 border-b border-border-subtle px-3.5 py-2.5">
+            <Search className="h-4 w-4 text-fg-muted shrink-0" />
+            <input
+              autoFocus
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setActiveIdx(0)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  setActiveIdx((i) => Math.min(i + 1, Math.max(items.length - 1, 0)))
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setActiveIdx((i) => Math.max(i - 1, 0))
+                } else if (e.key === 'Enter') {
+                  e.preventDefault()
+                  executeItem(activeIdx)
+                }
+              }}
+              placeholder={t.modals.commandPalettePlaceholder}
+              className="flex-1 bg-transparent text-sm text-fg-primary placeholder:text-fg-subtle focus:outline-none"
+            />
+            <span className="rounded border border-border-subtle px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+              ESC
+            </span>
+          </div>
+
+          <div className="max-h-[340px] overflow-y-auto p-1.5">
+            {items.length === 0 ? (
+              <div className="py-8 text-center text-xs text-fg-muted">
+                {t.modals.commandPaletteEmpty}
+              </div>
+            ) : (
+              items.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => executeItem(idx)}
+                  className={cn(
+                    'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-left transition-colors',
+                    idx === activeIdx
+                      ? 'bg-bg-selected text-fg-primary'
+                      : 'text-fg-secondary hover:bg-bg-hover'
+                  )}
+                >
+                  {item.icon}
+                  <span className="flex-1 truncate">{item.label}</span>
+                  <span className="text-[10px] text-fg-subtle">{item.category}</span>
+                </button>
+              ))
+            )}
+          </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}

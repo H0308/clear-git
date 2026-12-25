@@ -1,0 +1,171 @@
+export type ThemeMode = 'dark' | 'light' | 'system'
+export type ResolvedTheme = 'dark' | 'light'
+export type AccentColor = 'indigo' | 'blue' | 'emerald' | 'teal' | 'amber' | 'rose' | 'slate'
+export type RepoColorStyle = 'elegant' | 'vibrant' | 'pastel' | 'ocean' | 'monochrome'
+export type LayoutMode = 'compact' | 'islands'
+export type LocaleCode = 'zh-CN' | 'en-US'
+export type DiffViewMode = 'split' | 'unified'
+export type CommitActionMode = 'commit' | 'commit-push'
+export type UiFontPreset = 'system' | 'pingfang' | 'yahei' | 'rounded' | 'custom'
+export type MonoFontPreset = 'jetbrains' | 'cascadia' | 'fira' | 'consolas' | 'custom'
+export type TerminalPreference =
+  | 'auto'
+  | 'pwsh'
+  | 'git-bash'
+  | 'powershell'
+  | 'cmd'
+  | 'wsl'
+  | 'wt'
+
+export interface PanelSizes {
+  rail?: number
+  sidebar?: number
+  changesList?: number
+  historyList?: number
+  logDrawerHeight?: number
+}
+
+export interface GlobalGitIdentity {
+  userName: string
+  userEmail: string
+}
+
+export interface RepoFolderGroup {
+  path: string
+  name: string
+  collapsed: boolean
+  repos: string[]
+}
+
+export interface ToolbarItemsConfig {
+  newBranch: boolean
+  merge: boolean
+  stash: boolean
+  fetch: boolean
+  pull: boolean
+  push: boolean
+  moreActions: boolean
+  refresh: boolean
+  terminal: boolean
+  explorer: boolean
+  theme: boolean
+  language: boolean
+  commandPalette: boolean
+}
+
+export interface ForgeTokensConfig {
+  githubToken: string
+  giteeToken: string
+  gitlabToken: string
+  /** Optional comma-separated self-hosted GitLab hostnames, e.g. "gitlab.company.com" */
+  gitlabHosts: string
+}
+
+export interface AppSettings {
+  theme: ThemeMode
+  accentColor: AccentColor
+  repoColorStyle: RepoColorStyle
+  layoutMode: LayoutMode
+  islandRadius: number
+  glassEnabled: boolean
+  glassIntensity: number
+  zoomFactor: number
+  closeToTray: boolean
+  autoCheckUpdates: boolean
+  onboardingCompleted: boolean
+  toolbarItems: ToolbarItemsConfig
+  locale: LocaleCode
+  uiFontPreset: UiFontPreset
+  uiCustomFont: string
+  uiFontSize: number
+  monoFontPreset: MonoFontPreset
+  monoCustomFont: string
+  codeFontSize: number
+  diffViewMode: DiffViewMode
+  diffContextLines: number
+  tabSize: number
+  ignoreWhitespace: boolean
+  collapseUnchanged: boolean
+  wordWrap: boolean
+  commitSummaryLimit: number
+  defaultCommitAction: CommitActionMode
+  historyLimit: number
+  autoFetchMinutes: number
+  defaultInitBranch: string
+  repoScanDepth: number
+  forgeTokens: ForgeTokensConfig
+  preferredTerminal: TerminalPreference
+  railCollapsed: boolean
+  sidebarCollapsed: boolean
+  openRepos: string[]
+  repoFolders: RepoFolderGroup[]
+  activeRepoPath: string | null
+  panelSizes: PanelSizes
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
+  accentColor: 'indigo',
+  repoColorStyle: 'elegant',
+  layoutMode: 'compact',
+  islandRadius: 10,
+  glassEnabled: false,
+  glassIntensity: 55,
+  zoomFactor: 1,
+  closeToTray: false,
+  autoCheckUpdates: true,
+  onboardingCompleted: false,
+  toolbarItems: {
+    newBranch: true,
+    merge: true,
+    stash: true,
+    fetch: true,
+    pull: true,
+    push: true,
+    moreActions: true,
+    refresh: true,
+    terminal: true,
+    explorer: true,
+    theme: true,
+    language: true,
+    commandPalette: true
+  },
+  locale: 'zh-CN',
+  uiFontPreset: 'system',
+  uiCustomFont: '',
+  uiFontSize: 13,
+  monoFontPreset: 'jetbrains',
+  monoCustomFont: '',
+  codeFontSize: 12,
+  diffViewMode: 'split',
+  diffContextLines: 3,
+  tabSize: 4,
+  ignoreWhitespace: false,
+  collapseUnchanged: false,
+  wordWrap: false,
+  commitSummaryLimit: 50,
+  defaultCommitAction: 'commit',
+  historyLimit: 400,
+  autoFetchMinutes: 0,
+  defaultInitBranch: 'main',
+  repoScanDepth: 2,
+  forgeTokens: {
+    githubToken: '',
+    giteeToken: '',
+    gitlabToken: '',
+    gitlabHosts: ''
+  },
+  preferredTerminal: 'auto',
+  railCollapsed: false,
+  sidebarCollapsed: false,
+  openRepos: [],
+  repoFolders: [],
+  activeRepoPath: null,
+  panelSizes: {
+    rail: 228,
+    sidebar: 224,
+    changesList: 320,
+    historyList: 54,
+    logDrawerHeight: 220
+  }
+}

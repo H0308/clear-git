@@ -1,0 +1,1068 @@
+import { create } from 'zustand'
+import type {
+  CommandLogEntry,
+  CommitDetail,
+  CommitNode,
+  FileDiff,
+  FileHistoryEntry,
+  ReflogEntry,
+  RefreshScope,
+  RepoRefs,
+  RepoStatus,
+  RepoSummary,
+  TaskStatusEvent
+} from '@shared/git-types'
+import type { ForgeRepoTarget } from '@shared/forge-types'
+import type { FriendlyGitError } from '@shared/error-codes'
+import { DEFAULT_SETTINGS, type AppSettings, type DiffViewMode, type LocaleCode, type ThemeMode } from '@shared/settings-types'
+import type { UpdateStateSnapshot } from '@shared/updater-types'
+import type { IpcResult } from '@shared/ipc'
+import { applyAppearanceToDocument } from '@renderer/utils/appearance'
+
+export type MainViewMode =
+  | 'changes'
+  | 'history'
+  | 'files'
+  | 'stash'
+  | 'reflog'
+  | 'file-history'
+  | 'prs'
+  | 'issues'
+
+export type SettingsTab = 'appearance' | 'diff' | 'git' | 'forge' | 'general' | 'about'
+
+export interface SelectedChangeItem {
+  path: string
+  staged: boolean
+  untracked?: boolean
+}
+
+export interface ConfirmDialogState {
+  title: string
+  description: string
+  confirmLabel?: string
+  danger?: boolean
+  onConfirm: () => Promise<void> | void
+}
+
+export interface ToastItem {
+  id: string
+  kind: 'info' | 'success' | 'error'
+  title: string
+  detail?: string
+  showLogAction?: boolean
+}
+
+interface AppState {
+  // Persisted settings
+  settings: AppSettings
+  initialized: boolean
+
+  // Multi-repo rail
+  repoSummaries: RepoSummary[]
+
+  // Active workspace data
+  activeView: MainViewMode
+  status: RepoStatus | null
+  refs: RepoRefs | null
+  forgeTarget: ForgeRepoTarget | null
+  loadingRepo: boolean
+
+  // Changes view
+  selectedChange: SelectedChangeItem | null
+  activeDiff: FileDiff | null
+  diffLoading: boolean
+  selectedLineIds: string[]
+  commitDrafts: Record<string, { subject: string; body: string }>
+
+  // History view
+  commitScope: 'all' | 'current'
+  commitSearch: string
+  commits: CommitNode[]
+  commitsLoading: boolean
+  commitLoadedLimit: number
+  hasMoreCommits: boolean
+  loadingMoreCommits: boolean
+  selectedCommitHash: string | null
+  scrollToCommitPulse: number
+  selectedCommitDetail: CommitDetail | null
+  selectedCommitFile: string | null
+  commitFileDiff: FileDiff | null
+  commitDiffLoading: boolean
+
+  // Stash view
+  selectedStashRef: string | null
+  selectedStashDetail: CommitDetail | null
+  selectedStashFile: string | null
+  stashFileDiff: FileDiff | null
+  stashDiffLoading: boolean
+
+  // Reflog view
+  reflogEntries: ReflogEntry[]
+  reflogLoading: boolean
+
+  // File History view
+  fileHistoryPath: string | null
+  fileHistoryEntries: FileHistoryEntry[]
+  fileHistoryLoading: boolean
+  selectedFileHistoryEntry: FileHistoryEntry | null
+  fileHistoryDiff: FileDiff | null
+  fileHistoryDiffLoading: boolean
+
+  // Logs, tasks & notifications
+  commandLogs: CommandLogEntry[]
+  logDrawerOpen: boolean
+  bottomDrawerTab: 'logs' | 'terminal'
+  taskStatus: TaskStatusEvent | null
+  toasts: ToastItem[]
+  updateState: UpdateStateSnapshot | null
+
+  // Modals
+  confirmDialog: ConfirmDialogState | null
+  createBranchModal: { open: boolean; startPoint?: string }
+  renameBranchModal: { open: boolean; branchName?: string }
+  mergeModalOpen: boolean
+  createTagModal: { open: boolean; targetHash?: string }
+  stashModalOpen: boolean
+  stashBranchModal: { open: boolean; stashRef?: string }
+  cloneModalOpen: boolean
+  initModalOpen: boolean
+  remotesModalOpen: boolean
+  addWorktreeModalOpen: boolean
+  settingsModalOpen: boolean
+  settingsModalTab: SettingsTab
+  commandPaletteOpen: boolean
+  onboardingModalOpen: boolean
+
+  // Actions
+  initApp: () => Promise<void>
+  updateSettings: (partial: Partial<AppSettings>) => Promise<void>
+  setTheme: (theme: ThemeMode) => Promise<void>
+  setLocale: (locale: LocaleCode) => Promise<void>
+  setDiffViewMode: (mode: DiffViewMode) => Promise<void>
+  toggleIgnoreWhitespace: () => Promise<void>
+  toggleCollapseUnchanged: () => Promise<void>
+  toggleWordWrap: () => Promise<void>
+  toggleRailCollapsed: () => Promise<void>
+  toggleSidebarCollapsed: () => Promise<void>
+  setSidebarCollapsed: (collapsed: boolean) => Promise<void>
+
+  addRepository: (path?: string) => Promise<void>
+  removeRepository: (repoPath: string) => Promise<void>
+  toggleRepoFolder: (folderPath: string) => Promise<void>
+  rescanRepoFolder: (folderPath: string) => Promise<void>
+  removeRepoFolder: (folderPath: string) => Promise<void>
+  selectRepository: (repoPath: string) => Promise<void>
+  refreshRepoSummaries: () => Promise<void>
+  refreshActiveRepo: (scopes?: RefreshScope[]) => Promise<void>
+
+  setActiveView: (view: MainViewMode) => void
+  detectForgeTarget: () => Promise<void>
+  selectChange: (item: SelectedChangeItem | null) => Promise<void>
+  reloadActiveDiff: () => Promise<void>
+  toggleDiffLineSelection: (lineId: string) => void
+  clearDiffLineSelection: () => void
+  setCommitDraft: (repoPath: string, draft: { subject: string; body: string }) => void
+
+  setCommitScope: (scope: 'all' | 'current') => Promise<void>
+  setCommitSearch: (query: string) => Promise<void>
+  loadCommitGraph: (options?: { keepLimit?: boolean }) => Promise<void>
+  loadMoreCommits: (step?: number) => Promise<void>
+  loadAllCommits: () => Promise<void>
+  selectCommit: (hash: string | null) => Promise<void>
+  jumpToCommit: (hashOrPrefix: string) => Promise<void>
+  selectCommitFile: (filePath: string | null) => Promise<void>
+
+  inspectStash: (stashRef: string) => Promise<void>
+  selectStashFile: (filePath: string | null) => Promise<void>
+
+  openReflog: () => Promise<void>
+  loadReflog: () => Promise<void>
+  openFileHistory: (filePath: string) => Promise<void>
+  selectFileHistoryEntry: (entry: FileHistoryEntry | null) => Promise<void>
+
+  // Logs & UI controls
+  upsertCommandLog: (entry: CommandLogEntry) => void
+  clearCommandLogs: () => Promise<void>
+  setLogDrawerOpen: (open: boolean) => void
+  setBottomDrawerTab: (tab: 'logs' | 'terminal') => void
+  toggleBottomDrawer: (tab: 'logs' | 'terminal') => void
+  setTaskStatus: (status: TaskStatusEvent | null) => void
+  setUpdateState: (state: UpdateStateSnapshot) => void
+  pushToast: (toast: Omit<ToastItem, 'id'>) => void
+  dismissToast: (id: string) => void
+  handleGitResult: <T>(result: IpcResult<T>, successMessage?: string) => boolean
+
+  // Modal triggers
+  openConfirm: (dialog: ConfirmDialogState) => void
+  closeConfirm: () => void
+  openCreateBranch: (startPoint?: string) => void
+  closeCreateBranch: () => void
+  openRenameBranch: (branchName: string) => void
+  closeRenameBranch: () => void
+  setMergeModalOpen: (open: boolean) => void
+  openCreateTag: (targetHash?: string) => void
+  closeCreateTag: () => void
+  setStashModalOpen: (open: boolean) => void
+  openStashBranch: (stashRef: string) => void
+  closeStashBranch: () => void
+  setCloneModalOpen: (open: boolean) => void
+  setInitModalOpen: (open: boolean) => void
+  setRemotesModalOpen: (open: boolean) => void
+  setAddWorktreeModalOpen: (open: boolean) => void
+  setSettingsModalOpen: (open: boolean, tab?: SettingsTab) => void
+  setSettingsModalTab: (tab: SettingsTab) => void
+  setCommandPaletteOpen: (open: boolean) => void
+  setOnboardingModalOpen: (open: boolean) => void
+}
+
+function formatErrorForLocale(err: FriendlyGitError, locale: LocaleCode): { title: string; detail: string } {
+  return locale === 'zh-CN'
+    ? { title: err.titleZh, detail: err.hintZh }
+    : { title: err.titleEn, detail: err.hintEn }
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  settings: DEFAULT_SETTINGS,
+  initialized: false,
+  repoSummaries: [],
+  activeView: 'changes',
+  status: null,
+  refs: null,
+  forgeTarget: null,
+  loadingRepo: false,
+
+  selectedChange: null,
+  activeDiff: null,
+  diffLoading: false,
+  selectedLineIds: [],
+  commitDrafts: {},
+
+  commitScope: 'all',
+  commitSearch: '',
+  commits: [],
+  commitsLoading: false,
+  commitLoadedLimit: 400,
+  hasMoreCommits: false,
+  loadingMoreCommits: false,
+  selectedCommitHash: null,
+  scrollToCommitPulse: 0,
+  selectedCommitDetail: null,
+  selectedCommitFile: null,
+  commitFileDiff: null,
+  commitDiffLoading: false,
+
+  selectedStashRef: null,
+  selectedStashDetail: null,
+  selectedStashFile: null,
+  stashFileDiff: null,
+  stashDiffLoading: false,
+
+  reflogEntries: [],
+  reflogLoading: false,
+
+  fileHistoryPath: null,
+  fileHistoryEntries: [],
+  fileHistoryLoading: false,
+  selectedFileHistoryEntry: null,
+  fileHistoryDiff: null,
+  fileHistoryDiffLoading: false,
+
+  commandLogs: [],
+  logDrawerOpen: false,
+  bottomDrawerTab: 'logs',
+  taskStatus: null,
+  toasts: [],
+  updateState: null,
+
+  confirmDialog: null,
+  createBranchModal: { open: false },
+  renameBranchModal: { open: false },
+  mergeModalOpen: false,
+  createTagModal: { open: false },
+  stashModalOpen: false,
+  stashBranchModal: { open: false },
+  cloneModalOpen: false,
+  initModalOpen: false,
+  remotesModalOpen: false,
+  addWorktreeModalOpen: false,
+  settingsModalOpen: false,
+  settingsModalTab: 'appearance',
+  commandPaletteOpen: false,
+  onboardingModalOpen: false,
+
+  initApp: async () => {
+    const settings = await window.gitDesktop.getSettings()
+    applyAppearanceToDocument(settings)
+    const logs = await window.gitDesktop.getCommandLogs()
+    set({
+      settings,
+      commandLogs: logs,
+      initialized: true,
+      onboardingModalOpen: !settings.onboardingCompleted
+    })
+    await get().refreshRepoSummaries()
+    if (settings.activeRepoPath) {
+      await get().selectRepository(settings.activeRepoPath)
+    }
+  },
+
+  updateSettings: async (partial) => {
+    const next = await window.gitDesktop.updateSettings(partial)
+    applyAppearanceToDocument(next)
+    set({ settings: next })
+  },
+
+  setTheme: async (theme) => {
+    await get().updateSettings({ theme })
+  },
+
+  setLocale: async (locale) => {
+    await get().updateSettings({ locale })
+  },
+
+  setDiffViewMode: async (diffViewMode) => {
+    await get().updateSettings({ diffViewMode })
+  },
+
+  toggleIgnoreWhitespace: async () => {
+    const next = !get().settings.ignoreWhitespace
+    await get().updateSettings({ ignoreWhitespace: next })
+    await get().reloadActiveDiff()
+    const { selectedCommitFile, selectedStashFile } = get()
+    if (selectedCommitFile) await get().selectCommitFile(selectedCommitFile)
+    if (selectedStashFile) await get().selectStashFile(selectedStashFile)
+  },
+
+  toggleCollapseUnchanged: async () => {
+    await get().updateSettings({ collapseUnchanged: !get().settings.collapseUnchanged })
+  },
+
+  toggleWordWrap: async () => {
+    await get().updateSettings({ wordWrap: !get().settings.wordWrap })
+  },
+
+  toggleRailCollapsed: async () => {
+    await get().updateSettings({ railCollapsed: !get().settings.railCollapsed })
+  },
+
+  toggleSidebarCollapsed: async () => {
+    await get().updateSettings({ sidebarCollapsed: !get().settings.sidebarCollapsed })
+  },
+
+  setSidebarCollapsed: async (sidebarCollapsed) => {
+    if (get().settings.sidebarCollapsed !== sidebarCollapsed) {
+      await get().updateSettings({ sidebarCollapsed })
+    }
+  },
+
+  addRepository: async (manualPath) => {
+    const picked = manualPath ?? (await window.gitDesktop.pickRepoFolder())
+    if (!picked) return
+    const depth = get().settings.repoScanDepth ?? 2
+    const res = await window.gitDesktop.scanRepoPath(picked, depth)
+    if (!get().handleGitResult(res) || !res.data) return
+
+    const resolution = res.data
+    if (resolution.kind === 'repo') {
+      const rootPath = resolution.rootPath
+      const currentOpen = get().settings.openRepos
+      const nextRepos = currentOpen.some((p) => p.toLowerCase() === rootPath.toLowerCase())
+        ? currentOpen
+        : [...currentOpen, rootPath]
+      await get().updateSettings({ openRepos: nextRepos, activeRepoPath: rootPath })
+      await get().refreshRepoSummaries()
+      await get().selectRepository(rootPath)
+      return
+    }
+
+    // Folder group containing discovered Git repositories
+    const repoPaths = resolution.repos.map((r) => r.path)
+    const existingFolders = get().settings.repoFolders ?? []
+    const existingIdx = existingFolders.findIndex(
+      (f) => f.path.toLowerCase() === resolution.rootPath.toLowerCase()
+    )
+    const nextGroup = {
+      path: resolution.rootPath,
+      name: resolution.rootName,
+      collapsed: false,
+      repos: repoPaths
+    }
+    const nextFolders =
+      existingIdx >= 0
+        ? existingFolders.map((f, idx) => (idx === existingIdx ? nextGroup : f))
+        : [...existingFolders, nextGroup]
+
+    const firstRepo = repoPaths[0] ?? get().settings.activeRepoPath
+    await get().updateSettings({
+      repoFolders: nextFolders,
+      activeRepoPath: firstRepo
+    })
+    await get().refreshRepoSummaries()
+    const isEn = get().settings.locale === 'en-US'
+    get().pushToast({
+      kind: 'success',
+      title: isEn
+        ? `Added folder ${resolution.rootName} (${repoPaths.length} repositories found)`
+        : `已添加目录 ${resolution.rootName}，发现 ${repoPaths.length} 个 Git 仓库`
+    })
+    if (firstRepo) {
+      await get().selectRepository(firstRepo)
+    }
+  },
+
+  removeRepository: async (repoPath) => {
+    const { openRepos, repoFolders = [], activeRepoPath } = get().settings
+    const nextRepos = openRepos.filter((p) => p.toLowerCase() !== repoPath.toLowerCase())
+    const allRemaining = [
+      ...nextRepos,
+      ...repoFolders.flatMap((f) => f.repos)
+    ]
+    const stillExists =
+      activeRepoPath &&
+      allRemaining.some((p) => p.toLowerCase() === activeRepoPath.toLowerCase())
+    const nextActive = stillExists ? activeRepoPath : (allRemaining[0] ?? null)
+    await get().updateSettings({ openRepos: nextRepos, activeRepoPath: nextActive })
+    await get().refreshRepoSummaries()
+    if (nextActive && nextActive !== activeRepoPath) {
+      await get().selectRepository(nextActive)
+    } else if (!nextActive) {
+      await window.gitDesktop.watchRepo(null)
+      set({
+        status: null,
+        refs: null,
+        commits: [],
+        selectedChange: null,
+        activeDiff: null,
+        selectedCommitHash: null,
+        selectedCommitDetail: null,
+        commitFileDiff: null
+      })
+    }
+  },
+
+  toggleRepoFolder: async (folderPath) => {
+    const folders = get().settings.repoFolders ?? []
+    const nextFolders = folders.map((f) =>
+      f.path.toLowerCase() === folderPath.toLowerCase() ? { ...f, collapsed: !f.collapsed } : f
+    )
+    await get().updateSettings({ repoFolders: nextFolders })
+  },
+
+  rescanRepoFolder: async (folderPath) => {
+    const folders = get().settings.repoFolders ?? []
+    const target = folders.find((f) => f.path.toLowerCase() === folderPath.toLowerCase())
+    if (!target) return
+    const depth = Math.max(1, get().settings.repoScanDepth ?? 2)
+    const res = await window.gitDesktop.scanRepoPath(folderPath, depth)
+    const isEn = get().settings.locale === 'en-US'
+    if (!res.ok || !res.data || res.data.repos.length === 0) {
+      get().pushToast({
+        kind: 'info',
+        title: isEn
+          ? `No Git repositories found inside ${target.name}`
+          : `目录 ${target.name} 下未发现 Git 仓库`
+      })
+      return
+    }
+    const repoPaths = res.data.repos.map((r) => r.path)
+    const nextFolders = folders.map((f) =>
+      f.path.toLowerCase() === folderPath.toLowerCase()
+        ? { ...f, repos: repoPaths, collapsed: false }
+        : f
+    )
+    await get().updateSettings({ repoFolders: nextFolders })
+    await get().refreshRepoSummaries()
+    get().pushToast({
+      kind: 'success',
+      title: isEn
+        ? `Rescanned ${target.name} (${repoPaths.length} repositories)`
+        : `已刷新目录 ${target.name}，当前共 ${repoPaths.length} 个 Git 仓库`
+    })
+  },
+
+  removeRepoFolder: async (folderPath) => {
+    const { openRepos, repoFolders = [], activeRepoPath } = get().settings
+    const nextFolders = repoFolders.filter(
+      (f) => f.path.toLowerCase() !== folderPath.toLowerCase()
+    )
+    const allRemaining = [...openRepos, ...nextFolders.flatMap((f) => f.repos)]
+    const activeStillPresent =
+      activeRepoPath &&
+      allRemaining.some((p) => p.toLowerCase() === activeRepoPath.toLowerCase())
+    const nextActive = activeStillPresent ? activeRepoPath : (allRemaining[0] ?? null)
+    await get().updateSettings({ repoFolders: nextFolders, activeRepoPath: nextActive })
+    await get().refreshRepoSummaries()
+    if (nextActive && nextActive !== activeRepoPath) {
+      await get().selectRepository(nextActive)
+    } else if (!nextActive) {
+      await window.gitDesktop.watchRepo(null)
+      set({
+        status: null,
+        refs: null,
+        commits: [],
+        selectedChange: null,
+        activeDiff: null,
+        selectedCommitHash: null,
+        selectedCommitDetail: null,
+        commitFileDiff: null
+      })
+    }
+  },
+
+  selectRepository: async (repoPath) => {
+    await get().updateSettings({ activeRepoPath: repoPath })
+    const configured = get().settings.historyLimit
+    set({
+      loadingRepo: true,
+      forgeTarget: null,
+      commitLoadedLimit: configured === 0 ? 0 : configured || 400,
+      hasMoreCommits: false,
+      selectedChange: null,
+      activeDiff: null,
+      selectedLineIds: [],
+      selectedCommitHash: null,
+      selectedCommitDetail: null,
+      selectedCommitFile: null,
+      commitFileDiff: null,
+      selectedStashRef: null,
+      selectedStashDetail: null,
+      selectedStashFile: null,
+      stashFileDiff: null
+    })
+    await window.gitDesktop.watchRepo(repoPath)
+    await get().refreshActiveRepo(['status', 'refs', 'history'])
+    set({ loadingRepo: false })
+  },
+
+  refreshRepoSummaries: async () => {
+    const { openRepos, repoFolders = [] } = get().settings
+    const seen = new Set<string>()
+    const paths: string[] = []
+    for (const p of [...openRepos, ...repoFolders.flatMap((f) => f.repos)]) {
+      const key = p.toLowerCase()
+      if (!seen.has(key)) {
+        seen.add(key)
+        paths.push(p)
+      }
+    }
+    if (paths.length === 0) {
+      set({ repoSummaries: [] })
+      return
+    }
+    const summaries = await window.gitDesktop.listRepoSummaries(paths)
+    set({ repoSummaries: summaries })
+  },
+
+  refreshActiveRepo: async (scopes = ['status', 'refs', 'history']) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    const scopeSet = new Set(scopes)
+
+    const tasks: Array<Promise<void>> = []
+
+    if (scopeSet.has('status')) {
+      tasks.push(
+        (async () => {
+          const res = await window.gitDesktop.getStatus(repoPath)
+          if (res.ok && res.data) {
+            const status = res.data
+            set({ status })
+
+            // Keep rail summary fresh for active repo
+            set((state) => ({
+              repoSummaries: state.repoSummaries.map((item) =>
+                item.path === repoPath
+                  ? {
+                      ...item,
+                      branch: status.branch,
+                      detached: status.detached,
+                      changesCount: status.totalChanges,
+                      ahead: status.ahead,
+                      behind: status.behind,
+                      exists: true
+                    }
+                  : item
+              )
+            }))
+
+            // Maintain or auto-pick first changed file for smooth diff inspection
+            const prev = get().selectedChange
+            const allUnstaged = [...status.conflicted, ...status.unstaged, ...status.untracked]
+            const existsPrev = prev
+              ? prev.staged
+                ? status.staged.some((f) => f.path === prev.path)
+                : allUnstaged.some((f) => f.path === prev.path)
+              : false
+
+            if (existsPrev && prev) {
+              const updatedUntracked = status.untracked.some((f) => f.path === prev.path)
+              await get().selectChange({ ...prev, untracked: !prev.staged && updatedUntracked })
+            } else if (allUnstaged.length > 0) {
+              const first = allUnstaged[0]
+              await get().selectChange({
+                path: first.path,
+                staged: false,
+                untracked: first.status === 'untracked'
+              })
+            } else if (status.staged.length > 0) {
+              await get().selectChange({
+                path: status.staged[0].path,
+                staged: true,
+                untracked: false
+              })
+            } else {
+              set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+            }
+          }
+        })()
+      )
+    }
+
+    if (scopeSet.has('refs') || scopeSet.has('stashes')) {
+      tasks.push(
+        (async () => {
+          const res = await window.gitDesktop.getRefs(repoPath)
+          if (res.ok && res.data) {
+            set({ refs: res.data })
+          }
+          await get().detectForgeTarget()
+        })()
+      )
+    }
+
+    if (scopeSet.has('history')) {
+      tasks.push(get().loadCommitGraph({ keepLimit: true }))
+    }
+
+    await Promise.all(tasks)
+  },
+
+  setActiveView: (activeView) => set({ activeView }),
+
+  detectForgeTarget: async () => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) {
+      set({ forgeTarget: null })
+      return
+    }
+    const res = await window.gitDesktop.forgeDetectRepo(repoPath)
+    if (get().settings.activeRepoPath !== repoPath) return
+    const target = res.ok ? (res.data ?? null) : null
+    const curView = get().activeView
+    set({
+      forgeTarget: target,
+      ...(!target && (curView === 'prs' || curView === 'issues') ? { activeView: 'changes' } : {})
+    })
+  },
+
+  selectChange: async (item) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath || !item) {
+      set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+      return
+    }
+    set({ selectedChange: item, diffLoading: true, selectedLineIds: [] })
+    const res = await window.gitDesktop.getFileDiff(repoPath, item.path, {
+      staged: item.staged,
+      untracked: item.untracked,
+      ignoreWhitespace: get().settings.ignoreWhitespace,
+      contextLines: get().settings.diffContextLines
+    })
+    // Guard against stale async response
+    const latest = get().selectedChange
+    if (latest?.path !== item.path || latest?.staged !== item.staged) return
+    set({
+      activeDiff: res.ok ? (res.data ?? null) : null,
+      diffLoading: false
+    })
+  },
+
+  reloadActiveDiff: async () => {
+    const current = get().selectedChange
+    if (current) {
+      await get().selectChange(current)
+    }
+  },
+
+  toggleDiffLineSelection: (lineId) => {
+    set((state) => {
+      const exists = state.selectedLineIds.includes(lineId)
+      return {
+        selectedLineIds: exists
+          ? state.selectedLineIds.filter((id) => id !== lineId)
+          : [...state.selectedLineIds, lineId]
+      }
+    })
+  },
+
+  clearDiffLineSelection: () => set({ selectedLineIds: [] }),
+
+  setCommitDraft: (repoPath, draft) =>
+    set((state) => ({
+      commitDrafts: {
+        ...state.commitDrafts,
+        [repoPath.toLowerCase()]: draft
+      }
+    })),
+
+  setCommitScope: async (commitScope) => {
+    set({ commitScope })
+    await get().loadCommitGraph()
+  },
+
+  setCommitSearch: async (commitSearch) => {
+    set({ commitSearch })
+    await get().loadCommitGraph()
+  },
+
+  loadCommitGraph: async (options) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    const configuredLimit = get().settings.historyLimit
+    const baseLimit = configuredLimit === 0 ? 0 : configuredLimit || 400
+    const targetLimit = options?.keepLimit ? get().commitLoadedLimit : baseLimit
+    const search = get().commitSearch.trim()
+    const probeLimit = targetLimit > 0 && !search ? targetLimit + 1 : targetLimit
+
+    set({ commitsLoading: true, commitLoadedLimit: targetLimit })
+    const res = await window.gitDesktop.getCommitGraph(repoPath, {
+      scope: get().commitScope,
+      search,
+      limit: probeLimit
+    })
+    if (get().settings.activeRepoPath !== repoPath) return
+    if (res.ok && res.data) {
+      const raw = res.data
+      const hasMore = targetLimit > 0 && !search && raw.length > targetLimit
+      const commits = hasMore ? raw.slice(0, targetLimit) : raw
+      set({ commits, commitsLoading: false, hasMoreCommits: hasMore })
+      const currentSelected = get().selectedCommitHash
+      if (currentSelected && commits.some((c) => c.hash === currentSelected)) {
+        await get().selectCommit(currentSelected)
+      } else if (commits.length > 0) {
+        await get().selectCommit(commits[0].hash)
+      } else {
+        set({
+          selectedCommitHash: null,
+          selectedCommitDetail: null,
+          selectedCommitFile: null,
+          commitFileDiff: null
+        })
+      }
+    } else {
+      set({ commitsLoading: false })
+    }
+  },
+
+  loadMoreCommits: async (step = 500) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath || get().loadingMoreCommits || !get().hasMoreCommits) return
+    const curLimit = get().commitLoadedLimit || 400
+    const nextLimit = curLimit + step
+    const search = get().commitSearch.trim()
+    set({ loadingMoreCommits: true })
+    try {
+      const res = await window.gitDesktop.getCommitGraph(repoPath, {
+        scope: get().commitScope,
+        search,
+        limit: nextLimit + 1
+      })
+      if (get().settings.activeRepoPath !== repoPath) return
+      if (res.ok && res.data) {
+        const raw = res.data
+        const hasMore = raw.length > nextLimit
+        const commits = hasMore ? raw.slice(0, nextLimit) : raw
+        set({
+          commits,
+          commitLoadedLimit: nextLimit,
+          hasMoreCommits: hasMore,
+          loadingMoreCommits: false
+        })
+      } else {
+        set({ loadingMoreCommits: false })
+      }
+    } catch {
+      set({ loadingMoreCommits: false })
+    }
+  },
+
+  loadAllCommits: async () => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath || get().loadingMoreCommits) return
+    const search = get().commitSearch.trim()
+    set({ loadingMoreCommits: true })
+    try {
+      const res = await window.gitDesktop.getCommitGraph(repoPath, {
+        scope: get().commitScope,
+        search,
+        limit: 0
+      })
+      if (get().settings.activeRepoPath !== repoPath) return
+      if (res.ok && res.data) {
+        set({
+          commits: res.data,
+          commitLoadedLimit: 0,
+          hasMoreCommits: false,
+          loadingMoreCommits: false
+        })
+      } else {
+        set({ loadingMoreCommits: false })
+      }
+    } catch {
+      set({ loadingMoreCommits: false })
+    }
+  },
+
+  selectCommit: async (hash) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath || !hash) {
+      set({
+        selectedCommitHash: null,
+        selectedCommitDetail: null,
+        selectedCommitFile: null,
+        commitFileDiff: null
+      })
+      return
+    }
+    set({ selectedCommitHash: hash })
+    const res = await window.gitDesktop.getCommitDetail(repoPath, hash)
+    if (get().selectedCommitHash !== hash) return
+    if (res.ok && res.data) {
+      const detail = res.data
+      set({ selectedCommitDetail: detail })
+      const firstFile = detail.files[0]?.path ?? null
+      await get().selectCommitFile(firstFile)
+    }
+  },
+
+  jumpToCommit: async (hashOrPrefix) => {
+    set({ activeView: 'history' })
+    let commits = get().commits
+    let match = commits.find(
+      (c) => c.hash === hashOrPrefix || c.hash.startsWith(hashOrPrefix)
+    )
+    if (!match && (get().commitScope !== 'all' || get().commitSearch)) {
+      set({ commitScope: 'all', commitSearch: '' })
+      await get().loadCommitGraph()
+      commits = get().commits
+      match = commits.find(
+        (c) => c.hash === hashOrPrefix || c.hash.startsWith(hashOrPrefix)
+      )
+    }
+    if (match) {
+      await get().selectCommit(match.hash)
+      set((s) => ({ scrollToCommitPulse: s.scrollToCommitPulse + 1 }))
+    }
+  },
+
+  selectCommitFile: async (filePath) => {
+    const repoPath = get().settings.activeRepoPath
+    const hash = get().selectedCommitHash
+    if (!repoPath || !hash || !filePath) {
+      set({ selectedCommitFile: null, commitFileDiff: null, commitDiffLoading: false })
+      return
+    }
+    set({ selectedCommitFile: filePath, commitDiffLoading: true })
+    const res = await window.gitDesktop.getCommitFileDiff(
+      repoPath,
+      hash,
+      filePath,
+      get().settings.ignoreWhitespace,
+      get().settings.diffContextLines
+    )
+    if (get().selectedCommitFile !== filePath || get().selectedCommitHash !== hash) return
+    set({
+      commitFileDiff: res.ok ? (res.data ?? null) : null,
+      commitDiffLoading: false
+    })
+  },
+
+  inspectStash: async (stashRef) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    set({
+      activeView: 'stash',
+      selectedStashRef: stashRef,
+      selectedStashDetail: null,
+      selectedStashFile: null,
+      stashFileDiff: null
+    })
+    const res = await window.gitDesktop.getStashDetail(repoPath, stashRef)
+    if (get().selectedStashRef !== stashRef) return
+    if (res.ok && res.data) {
+      set({ selectedStashDetail: res.data })
+      const first = res.data.files[0]?.path ?? null
+      await get().selectStashFile(first)
+    }
+  },
+
+  selectStashFile: async (filePath) => {
+    const repoPath = get().settings.activeRepoPath
+    const stashRef = get().selectedStashRef
+    if (!repoPath || !stashRef || !filePath) {
+      set({ selectedStashFile: null, stashFileDiff: null, stashDiffLoading: false })
+      return
+    }
+    set({ selectedStashFile: filePath, stashDiffLoading: true })
+    const res = await window.gitDesktop.getStashFileDiff(
+      repoPath,
+      stashRef,
+      filePath,
+      get().settings.ignoreWhitespace,
+      get().settings.diffContextLines
+    )
+    if (get().selectedStashFile !== filePath || get().selectedStashRef !== stashRef) return
+    set({
+      stashFileDiff: res.ok ? (res.data ?? null) : null,
+      stashDiffLoading: false
+    })
+  },
+
+  openReflog: async () => {
+    set({ activeView: 'reflog' })
+    await get().loadReflog()
+  },
+
+  loadReflog: async () => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    set({ reflogLoading: true })
+    const res = await window.gitDesktop.getReflog(repoPath, 180)
+    set({
+      reflogEntries: res.ok && res.data ? res.data : [],
+      reflogLoading: false
+    })
+  },
+
+  openFileHistory: async (filePath) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    set({
+      activeView: 'file-history',
+      fileHistoryPath: filePath,
+      fileHistoryEntries: [],
+      fileHistoryLoading: true,
+      selectedFileHistoryEntry: null,
+      fileHistoryDiff: null
+    })
+    const res = await window.gitDesktop.getFileHistory(repoPath, filePath, 200)
+    const entries = res.ok && res.data ? res.data : []
+    set({ fileHistoryEntries: entries, fileHistoryLoading: false })
+    if (entries.length > 0) {
+      await get().selectFileHistoryEntry(entries[0])
+    }
+  },
+
+  selectFileHistoryEntry: async (entry) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath || !entry) {
+      set({ selectedFileHistoryEntry: null, fileHistoryDiff: null, fileHistoryDiffLoading: false })
+      return
+    }
+    set({ selectedFileHistoryEntry: entry, fileHistoryDiffLoading: true })
+    const res = await window.gitDesktop.getCommitFileDiff(
+      repoPath,
+      entry.hash,
+      entry.path,
+      get().settings.ignoreWhitespace
+    )
+    if (get().selectedFileHistoryEntry?.hash !== entry.hash) return
+    set({
+      fileHistoryDiff: res.ok ? (res.data ?? null) : null,
+      fileHistoryDiffLoading: false
+    })
+  },
+
+  upsertCommandLog: (entry) => {
+    set((state) => {
+      const idx = state.commandLogs.findIndex((item) => item.id === entry.id)
+      const next = [...state.commandLogs]
+      if (idx >= 0) {
+        next[idx] = entry
+      } else {
+        next.push(entry)
+        if (next.length > 300) next.splice(0, next.length - 300)
+      }
+      return { commandLogs: next }
+    })
+  },
+
+  clearCommandLogs: async () => {
+    await window.gitDesktop.clearCommandLogs()
+    set({ commandLogs: [] })
+  },
+
+  setLogDrawerOpen: (logDrawerOpen) => set({ logDrawerOpen }),
+
+  setBottomDrawerTab: (bottomDrawerTab) => set({ bottomDrawerTab }),
+
+  toggleBottomDrawer: (tab) => {
+    const { logDrawerOpen, bottomDrawerTab } = get()
+    if (logDrawerOpen && bottomDrawerTab === tab) {
+      set({ logDrawerOpen: false })
+    } else {
+      set({ logDrawerOpen: true, bottomDrawerTab: tab })
+    }
+  },
+
+  setTaskStatus: (taskStatus) => set({ taskStatus }),
+  setUpdateState: (updateState) => set({ updateState }),
+
+  pushToast: (toast) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    set((state) => ({ toasts: [...state.toasts.slice(-3), { ...toast, id }] }))
+    const duration = toast.kind === 'error' ? 7500 : 3200
+    setTimeout(() => {
+      get().dismissToast(id)
+    }, duration)
+  },
+
+  dismissToast: (id) => {
+    set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
+  },
+
+  handleGitResult: (result, successMessage) => {
+    if (result.ok) {
+      if (successMessage) {
+        get().pushToast({ kind: 'success', title: successMessage })
+      }
+      return true
+    }
+    if (result.error) {
+      const { title, detail } = formatErrorForLocale(result.error, get().settings.locale)
+      get().pushToast({
+        kind: 'error',
+        title,
+        detail,
+        showLogAction: true
+      })
+    }
+    return false
+  },
+
+  openConfirm: (confirmDialog) => set({ confirmDialog }),
+  closeConfirm: () => set({ confirmDialog: null }),
+  openCreateBranch: (startPoint) => set({ createBranchModal: { open: true, startPoint } }),
+  closeCreateBranch: () => set({ createBranchModal: { open: false } }),
+  openRenameBranch: (branchName) => set({ renameBranchModal: { open: true, branchName } }),
+  closeRenameBranch: () => set({ renameBranchModal: { open: false } }),
+  setMergeModalOpen: (mergeModalOpen) => set({ mergeModalOpen }),
+  openCreateTag: (targetHash) => set({ createTagModal: { open: true, targetHash } }),
+  closeCreateTag: () => set({ createTagModal: { open: false } }),
+  setStashModalOpen: (stashModalOpen) => set({ stashModalOpen }),
+  openStashBranch: (stashRef) => set({ stashBranchModal: { open: true, stashRef } }),
+  closeStashBranch: () => set({ stashBranchModal: { open: false } }),
+  setCloneModalOpen: (cloneModalOpen) => set({ cloneModalOpen }),
+  setInitModalOpen: (initModalOpen) => set({ initModalOpen }),
+  setRemotesModalOpen: (remotesModalOpen) => set({ remotesModalOpen }),
+  setAddWorktreeModalOpen: (addWorktreeModalOpen) => set({ addWorktreeModalOpen }),
+  setSettingsModalOpen: (settingsModalOpen, tab) =>
+    set((state) => ({
+      settingsModalOpen,
+      settingsModalTab: tab ?? state.settingsModalTab
+    })),
+  setSettingsModalTab: (settingsModalTab) => set({ settingsModalTab }),
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
+  setOnboardingModalOpen: (onboardingModalOpen) => set({ onboardingModalOpen })
+}))

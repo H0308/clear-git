@@ -1,0 +1,527 @@
+import { useEffect, useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import {
+  Archive,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  ChevronDown,
+  Command,
+  Copy,
+  FolderOpen,
+  GitBranch,
+  GitMerge,
+  Globe,
+  Minus,
+  Monitor,
+  Moon,
+  MoreHorizontal,
+  RefreshCw,
+  Settings,
+  Settings2,
+  Square,
+  Sun,
+  Tag,
+  Terminal,
+  Download,
+  X
+} from 'lucide-react'
+import { DEFAULT_SETTINGS } from '@shared/settings-types'
+import { useAppStore } from '@renderer/stores/appStore'
+import { useI18n } from '@renderer/hooks/useI18n'
+import { AppTooltip } from '@renderer/components/ui/primitives'
+import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
+import { cn } from '@renderer/utils/cn'
+
+export function TopToolbar() {
+  const { t, fmt, locale } = useI18n()
+  const settings = useAppStore((s) => s.settings)
+  const repoPath = settings.activeRepoPath
+  const repoSummaries = useAppStore((s) => s.repoSummaries)
+  const status = useAppStore((s) => s.status)
+  const refs = useAppStore((s) => s.refs)
+  const taskStatus = useAppStore((s) => s.taskStatus)
+  const updateState = useAppStore((s) => s.updateState)
+  const hasUpdate =
+    updateState?.status === 'available' || updateState?.status === 'downloaded'
+
+  const setTheme = useAppStore((s) => s.setTheme)
+  const setLocale = useAppStore((s) => s.setLocale)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const openCreateBranch = useAppStore((s) => s.openCreateBranch)
+  const setMergeModalOpen = useAppStore((s) => s.setMergeModalOpen)
+  const setStashModalOpen = useAppStore((s) => s.setStashModalOpen)
+  const setRemotesModalOpen = useAppStore((s) => s.setRemotesModalOpen)
+  const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
+  const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
+  const openConfirm = useAppStore((s) => s.openConfirm)
+
+  const currentRepo = repoSummaries.find((r) => r.path === repoPath)
+  const busy = (taskStatus?.activeWriteTasks ?? 0) > 0
+  const hasRemote = (refs?.remotes.length ?? 0) > 0
+
+  const doCheckout = async (name: string) => {
+    if (!repoPath) return
+    const res = await window.gitDesktop.checkout(repoPath, name, false)
+    if (handleGitResult(res, fmt(t.toast.checkoutSuccess, { target: name }))) {
+      await refreshActiveRepo(['status', 'refs', 'history'])
+    }
+  }
+
+  const doFetch = async () => {
+    if (!repoPath) return
+    const res = await window.gitDesktop.fetch(repoPath)
+    if (handleGitResult(res, t.toast.fetchSuccess)) {
+      await refreshActiveRepo(['status', 'refs', 'history'])
+    }
+  }
+
+  const doPull = async () => {
+    if (!repoPath) return
+    const res = await window.gitDesktop.pull(repoPath)
+    if (handleGitResult(res, t.toast.pullSuccess)) {
+      await refreshActiveRepo(['status', 'refs', 'history'])
+    } else {
+      await refreshActiveRepo(['status'])
+    }
+  }
+
+  const doPush = async (forceWithLease = false) => {
+    if (!repoPath) return
+    const execute = async () => {
+      const res = await window.gitDesktop.push(repoPath, { forceWithLease, setUpstream: true })
+      if (handleGitResult(res, t.toast.pushSuccess)) {
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      }
+    }
+    if (forceWithLease) {
+      openConfirm({
+        title: t.modals.forcePushTitle,
+        description: t.modals.forcePushDesc,
+        danger: true,
+        onConfirm: execute
+      })
+      return
+    }
+    await execute()
+  }
+
+  const actionBtnCls =
+    'app-no-drag ui-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 text-xs font-medium text-fg-secondary hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none'
+
+  const [isMaximized, setIsMaximized] = useState(false)
+  const showCustomWindowControls = window.gitDesktop.platform !== 'darwin'
+
+  useEffect(() => {
+    if (!showCustomWindowControls) return
+    void window.gitDesktop.windowIsMaximized().then(setIsMaximized)
+    return window.gitDesktop.onWindowMaximizedChange(setIsMaximized)
+  }, [showCustomWindowControls])
+
+  const isIslands = settings.layoutMode === 'islands'
+  const toolbar = settings.toolbarItems ?? DEFAULT_SETTINGS.toolbarItems
+  const showWorkflowGroup = toolbar.newBranch || toolbar.merge || toolbar.stash
+  const showSyncGroup =
+    toolbar.fetch || toolbar.pull || toolbar.push || toolbar.moreActions !== false
+  const showRepoUtilityGroup = Boolean(
+    repoPath && (toolbar.refresh || toolbar.terminal || toolbar.explorer)
+  )
+
+  return (
+    <header
+      className={cn(
+        'app-drag flex h-[44px] shrink-0 items-center justify-between pl-3 select-none',
+        showCustomWindowControls ? 'pr-0' : 'pr-3',
+        isIslands ? 'bg-transparent' : 'border-b border-border-subtle bg-bg-app'
+      )}
+    >
+      {/* Left: App icon, repo title & current branch switcher */}
+      <div className="app-no-drag flex items-center gap-2 min-w-0">
+        <span
+          title={t.app.name}
+          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10"
+        >
+          <ClearGitMark className="h-[14px] w-[14px]" />
+        </span>
+        {currentRepo ? (
+          <>
+            <span className="ml-0.5 text-xs font-semibold text-fg-primary truncate max-w-[160px]">
+              {currentRepo.name}
+            </span>
+            <span className="text-fg-subtle">/</span>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-subtle bg-bg-surface px-2 text-xs font-medium text-fg-primary hover:border-border-default hover:bg-bg-hover transition-colors max-w-[200px]"
+                >
+                  <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="truncate">
+                    {status?.detached
+                      ? `${t.toolbar.detachedHead} (${status.headOid?.slice(0, 7) ?? ''})`
+                      : status?.branch || '-'}
+                  </span>
+                  <ChevronDown className="h-3 w-3 shrink-0 text-fg-muted" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="start"
+                  sideOffset={6}
+                  className="ui-popover-anim z-50 min-w-[220px] max-h-[320px] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+                >
+                  <DropdownMenu.Label className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                    {t.nav.localBranches}
+                  </DropdownMenu.Label>
+                  {(refs?.localBranches ?? []).map((b) => (
+                    <DropdownMenu.Item
+                      key={b.fullName}
+                      onSelect={() => !b.current && void doCheckout(b.name)}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
+                    >
+                      <Check
+                        className={cn(
+                          'h-3.5 w-3.5 shrink-0',
+                          b.current ? 'text-accent opacity-100' : 'opacity-0'
+                        )}
+                      />
+                      <span className="truncate flex-1">{b.name}</span>
+                      {(b.ahead > 0 || b.behind > 0) && (
+                        <span className="font-mono text-[10px] text-fg-muted">
+                          {b.ahead > 0 ? `↑${b.ahead}` : ''}
+                          {b.behind > 0 ? ` ↓${b.behind}` : ''}
+                        </span>
+                      )}
+                    </DropdownMenu.Item>
+                  ))}
+                  <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                  <DropdownMenu.Item
+                    onSelect={() => openCreateBranch()}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-accent outline-none hover:bg-bg-hover"
+                  >
+                    <GitBranch className="h-3.5 w-3.5" />
+                    {t.toolbar.newBranch}...
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          </>
+        ) : (
+          <span className="text-[13px] font-semibold tracking-[-0.025em] text-fg-primary">
+            {t.app.name}
+          </span>
+        )}
+      </div>
+
+      {/* Center: Semantic grouped primary Git actions */}
+      {repoPath && (showWorkflowGroup || showSyncGroup) && (
+        <div className="app-no-drag flex items-center gap-1">
+          {/* Workflow group */}
+          {showWorkflowGroup && (
+            <div className="flex items-center gap-0.5 rounded-lg bg-bg-sidebar/70 px-1 py-0.5 border border-border-subtle">
+              {toolbar.newBranch && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  title={t.toolbar.newBranch}
+                  onClick={() => openCreateBranch()}
+                  className={actionBtnCls}
+                >
+                  <GitBranch className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.newBranch}</span>
+                </button>
+              )}
+              {toolbar.merge && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  title={t.toolbar.merge}
+                  onClick={() => setMergeModalOpen(true)}
+                  className={actionBtnCls}
+                >
+                  <GitMerge className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.merge}</span>
+                </button>
+              )}
+              {toolbar.stash && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  title={t.toolbar.stash}
+                  onClick={() => setStashModalOpen(true)}
+                  className={actionBtnCls}
+                >
+                  <Archive className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.stash}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {showWorkflowGroup && showSyncGroup && (
+            <div className="mx-1 h-4 w-px bg-border-subtle shrink-0" />
+          )}
+
+          {/* Remote sync group */}
+          {showSyncGroup && (
+            <div className="flex items-center gap-0.5 rounded-lg bg-bg-sidebar/70 px-1 py-0.5 border border-border-subtle">
+              {toolbar.fetch && (
+                <button
+                  type="button"
+                  disabled={busy || !hasRemote}
+                  title={t.toolbar.fetch}
+                  onClick={() => void doFetch()}
+                  className={actionBtnCls}
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.fetch}</span>
+                </button>
+              )}
+              {toolbar.pull && (
+                <button
+                  type="button"
+                  disabled={busy || !hasRemote}
+                  title={t.toolbar.pull}
+                  onClick={() => void doPull()}
+                  className={actionBtnCls}
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.pull}</span>
+                  {(status?.behind ?? 0) > 0 && (
+                    <span className="rounded bg-status-modifiedBg px-1 text-[10px] font-mono font-semibold text-status-modified">
+                      ↓{status?.behind}
+                    </span>
+                  )}
+                </button>
+              )}
+              {toolbar.push && (
+                <button
+                  type="button"
+                  disabled={busy || !hasRemote}
+                  title={t.toolbar.push}
+                  onClick={() => void doPush(false)}
+                  className={actionBtnCls}
+                >
+                  <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.push}</span>
+                  {(status?.ahead ?? 0) > 0 && (
+                    <span className="rounded bg-accent-soft px-1 text-[10px] font-mono font-semibold text-accent">
+                      ↑{status?.ahead}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {toolbar.moreActions !== false && (
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      aria-label={t.toolbar.moreActions}
+                      className="app-no-drag flex h-7 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      align="end"
+                      sideOffset={6}
+                      className="ui-popover-anim z-50 min-w-[205px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+                    >
+                      <DropdownMenu.Item
+                        disabled={!hasRemote}
+                        onSelect={async () => {
+                          if (!repoPath) return
+                          const res = await window.gitDesktop.pushAllTags(repoPath)
+                          handleGitResult(res, t.toast.allTagsPushed)
+                        }}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover disabled:opacity-40"
+                      >
+                        <Tag className="h-3.5 w-3.5 text-status-modified" />
+                        {t.toolbar.pushAllTags}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={() => setRemotesModalOpen(true)}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
+                      >
+                        <Settings2 className="h-3.5 w-3.5 text-fg-muted" />
+                        {t.toolbar.manageRemotes}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                      <DropdownMenu.Item
+                        disabled={!hasRemote}
+                        onSelect={() => void doPush(true)}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-status-deleted outline-none hover:bg-status-deletedBg disabled:opacity-40"
+                      >
+                        <ArrowUpFromLine className="h-3.5 w-3.5" />
+                        {t.toolbar.forcePush}
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Right: Utility tools */}
+      <div className="app-no-drag flex items-center gap-1">
+        {showRepoUtilityGroup && repoPath && (
+          <>
+            {toolbar.refresh && (
+              <AppTooltip content={t.toolbar.refresh}>
+                <button
+                  type="button"
+                  onClick={() => void refreshActiveRepo(['status', 'refs', 'history'])}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} />
+                </button>
+              </AppTooltip>
+            )}
+            {toolbar.terminal && (
+              <AppTooltip content={`${t.statusbar.integratedTerminal} (Ctrl+\`)`}>
+                <button
+                  type="button"
+                  onClick={() => toggleBottomDrawer('terminal')}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+            )}
+            {toolbar.explorer && (
+              <AppTooltip content={t.toolbar.showInExplorer}>
+                <button
+                  type="button"
+                  onClick={() => void window.gitDesktop.showInExplorer(repoPath)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+            )}
+            <div className="mx-0.5 h-4 w-px bg-border-subtle" />
+          </>
+        )}
+
+        {toolbar.theme && (
+          <AppTooltip
+            content={`${t.toolbar.toggleTheme} · ${
+              settings.theme === 'dark'
+                ? t.toolbar.themeDark
+                : settings.theme === 'light'
+                  ? t.toolbar.themeLight
+                  : t.toolbar.themeSystem
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const nextTheme =
+                  settings.theme === 'dark'
+                    ? 'light'
+                    : settings.theme === 'light'
+                      ? 'system'
+                      : 'dark'
+                void setTheme(nextTheme)
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+            >
+              {settings.theme === 'dark' ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : settings.theme === 'light' ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Monitor className="h-3.5 w-3.5 text-accent" />
+              )}
+            </button>
+          </AppTooltip>
+        )}
+
+        {toolbar.language && (
+          <AppTooltip content={t.toolbar.toggleLanguage}>
+            <button
+              type="button"
+              onClick={() => void setLocale(locale === 'zh-CN' ? 'en-US' : 'zh-CN')}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>{locale === 'zh-CN' ? '中' : 'EN'}</span>
+            </button>
+          </AppTooltip>
+        )}
+
+        <AppTooltip
+          content={
+            hasUpdate
+              ? `${t.toolbar.settings} · ${t.settings.updateAvailableBadge}`
+              : `${t.toolbar.settings} (Ctrl+,)`
+          }
+        >
+          <button
+            type="button"
+            onClick={() => setSettingsModalOpen(true, hasUpdate ? 'about' : undefined)}
+            className="relative flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            {hasUpdate && (
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-bg-app" />
+            )}
+          </button>
+        </AppTooltip>
+
+        {toolbar.commandPalette && (
+          <AppTooltip content={`${t.toolbar.commandPalette} (Ctrl+K)`}>
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="ml-0.5 inline-flex h-7 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-md border border-border-subtle bg-bg-surface px-2 text-2xs text-fg-secondary hover:border-border-default hover:text-fg-primary"
+            >
+              <Command className="h-3 w-3 shrink-0" />
+              <span className="hidden min-[1120px]:inline font-mono text-[10px]">Ctrl+K</span>
+            </button>
+          </AppTooltip>
+        )}
+
+        {showCustomWindowControls && (
+          <div className="ml-2 flex h-[44px] items-stretch">
+            <button
+              type="button"
+              aria-label="Minimize"
+              onClick={() => void window.gitDesktop.windowMinimize()}
+              className="flex w-[44px] items-center justify-center text-fg-secondary transition-colors duration-150 hover:bg-black/10 dark:hover:bg-white/10 hover:text-fg-primary active:bg-black/15 dark:active:bg-white/15"
+            >
+              <Minus className="h-3.5 w-3.5 stroke-[1.75]" />
+            </button>
+            <button
+              type="button"
+              aria-label={isMaximized ? 'Restore' : 'Maximize'}
+              onClick={() => void window.gitDesktop.windowToggleMaximize()}
+              className="flex w-[44px] items-center justify-center text-fg-secondary transition-colors duration-150 hover:bg-black/10 dark:hover:bg-white/10 hover:text-fg-primary active:bg-black/15 dark:active:bg-white/15"
+            >
+              {isMaximized ? (
+                <Copy className="h-3 w-3 stroke-[1.75] scale-x-[-1]" />
+              ) : (
+                <Square className="h-3 w-3 stroke-[1.75]" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => void window.gitDesktop.windowClose()}
+              className="flex w-[46px] items-center justify-center text-fg-secondary transition-colors duration-150 hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f]"
+            >
+              <X className="h-4 w-4 stroke-[1.75]" />
+            </button>
+          </div>
+        )}
+      </div>
+    </header>
+  )
+}

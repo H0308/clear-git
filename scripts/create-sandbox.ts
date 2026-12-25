@@ -1,0 +1,443 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const SANDBOX_ROOT = resolve(process.cwd(), '.sandbox')
+const REMOTE_DEMO = join(SANDBOX_ROOT, 'remote-demo.git')
+const DEMO_APP = join(SANDBOX_ROOT, 'demo-app')
+const DOCS_KIT = join(SANDBOX_ROOT, 'docs-kit')
+
+function git(cwd: string, args: string[], envExtra?: Record<string, string>): string {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: '林澈',
+      GIT_AUTHOR_EMAIL: 'linche@example.com',
+      GIT_COMMITTER_NAME: '林澈',
+      GIT_COMMITTER_EMAIL: 'linche@example.com',
+      ...envExtra
+    }
+  }).trim()
+}
+
+function write(base: string, rel: string, content: string | Buffer): void {
+  const full = join(base, rel)
+  const dir = full.slice(0, Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/')))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(full, content)
+}
+
+// Tiny valid 1x1 PNG buffers (blue vs green) for testing image diff preview
+const BLUE_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAGUlEQVR4nGNk+M/wnwEPYBwVoAuw4VEEAAD4zQIG9o8c6gAAAABJRU5ErkJggg==',
+  'base64'
+)
+const GREEN_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAGUlEQVR4nGNg+M/wnwEPYBwVoAuw4VEEAAAB+QIG0Q9x6QAAAABJRU5ErkJggg==',
+  'base64'
+)
+
+function createSandbox(): void {
+  rmSync(SANDBOX_ROOT, { recursive: true, force: true })
+  mkdirSync(SANDBOX_ROOT, { recursive: true })
+
+  // 1. Bare remote repository
+  mkdirSync(REMOTE_DEMO, { recursive: true })
+  git(REMOTE_DEMO, ['init', '--bare', '-b', 'main'])
+
+  // 2. Main demo repository
+  mkdirSync(DEMO_APP, { recursive: true })
+  git(DEMO_APP, ['init', '-b', 'main'])
+  git(DEMO_APP, ['config', 'user.name', '林澈'])
+  git(DEMO_APP, ['config', 'user.email', 'linche@example.com'])
+  git(DEMO_APP, ['config', 'core.quotepath', 'false'])
+  git(DEMO_APP, ['remote', 'add', 'origin', REMOTE_DEMO])
+
+  // Commit 1: Initial scaffold
+  write(
+    DEMO_APP,
+    'README.md',
+    '# Demo App 沙盒项目\n\n这是一个专门用于验收 Git Desktop 客户端功能的本地沙盒仓库。\n'
+  )
+  write(
+    DEMO_APP,
+    'src/engine.ts',
+    [
+      'export interface EngineConfig {',
+      '  maxConcurrency: number',
+      '  timeoutMs: number',
+      '  enableCache: boolean',
+      '}',
+      '',
+      'export const defaultConfig: EngineConfig = {',
+      '  maxConcurrency: 4,',
+      '  timeoutMs: 15000,',
+      '  enableCache: true',
+      '}',
+      '',
+      'export function formatDuration(ms: number): string {',
+      '  if (ms < 1000) return `${ms}ms`',
+      '  return `${(ms / 1000).toFixed(2)}s`',
+      '}',
+      '',
+      'export function normalizePath(input: string): string {',
+      '  return input.replace(/\\\\/g, "/")',
+      '}',
+      '',
+      'export class TaskRunner {',
+      '  private queue: Array<() => Promise<void>> = []',
+      '  private running = false',
+      '',
+      '  enqueue(task: () => Promise<void>): void {',
+      '    this.queue.push(task)',
+      '    void this.flush()',
+      '  }',
+      '',
+      '  private async flush(): Promise<void> {',
+      '    if (this.running) return',
+      '    this.running = true',
+      '    while (this.queue.length > 0) {',
+      '      const job = this.queue.shift()',
+      '      if (job) await job()',
+      '    }',
+      '    this.running = false',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  write(
+    DEMO_APP,
+    'docs/使用指南.md',
+    '# 使用指南\n\n- 支持中文路径和中文提交信息\n- 支持分块与单行精准暂存\n'
+  )
+  write(DEMO_APP, 'assets/logo.png', BLUE_PNG)
+
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'chore: 初始化沙盒项目结构与中文文档'],
+    { GIT_AUTHOR_DATE: '2026-12-18T10:00:00+08:00', GIT_COMMITTER_DATE: '2026-12-18T10:00:00+08:00' }
+  )
+  git(DEMO_APP, ['tag', '-a', 'v0.1.0', '-m', '首个里程碑测试标签'])
+
+  // Feature branch 1: feature/diff-engine (will be merged into main)
+  git(DEMO_APP, ['checkout', '-b', 'feature/diff-engine'])
+  write(
+    DEMO_APP,
+    'src/diff-parser.ts',
+    [
+      'export interface HunkHeader {',
+      '  oldStart: number',
+      '  oldCount: number',
+      '  newStart: number',
+      '  newCount: number',
+      '}',
+      '',
+      'export function parseHunkHeader(line: string): HunkHeader | null {',
+      '  const match = line.match(/^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@/)',
+      '  if (!match) return null',
+      '  return {',
+      '    oldStart: Number(match[1]),',
+      '    oldCount: match[2] ? Number(match[2]) : 1,',
+      '    newStart: Number(match[3]),',
+      '    newCount: match[4] ? Number(match[4]) : 1',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'feat(diff): 新增 Unified Diff 块头解析器'],
+    {
+      GIT_AUTHOR_NAME: '陈曦',
+      GIT_AUTHOR_EMAIL: 'chenxi@example.com',
+      GIT_AUTHOR_DATE: '2026-12-19T14:20:00+08:00',
+      GIT_COMMITTER_DATE: '2026-12-19T14:20:00+08:00'
+    }
+  )
+
+  write(
+    DEMO_APP,
+    'src/模块配置.ts',
+    'export const MODULE_NAMES = {\n  diff: "差异对比引擎",\n  graph: "提交历史图谱"\n}\n'
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'feat(config): 添加中文文件名模块配置'],
+    {
+      GIT_AUTHOR_NAME: '陈曦',
+      GIT_AUTHOR_EMAIL: 'chenxi@example.com',
+      GIT_AUTHOR_DATE: '2026-12-20T09:45:00+08:00',
+      GIT_COMMITTER_DATE: '2026-12-20T09:45:00+08:00'
+    }
+  )
+
+  // Back to main, add parallel commit, then merge --no-ff to produce classic DAG diamond
+  git(DEMO_APP, ['checkout', 'main'])
+  write(
+    DEMO_APP,
+    'src/theme.ts',
+    [
+      'export type ThemeMode = "dark" | "light"',
+      '',
+      'export const palette = {',
+      '  dark: {',
+      '    bg: "#0c0d10",',
+      '    fg: "#eceef2",',
+      '    accent: "#6c7bf0"',
+      '  },',
+      '  light: {',
+      '    bg: "#ffffff",',
+      '    fg: "#111827",',
+      '    accent: "#4f46e5"',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'feat(ui): 定义深浅双主题基础色板'],
+    { GIT_AUTHOR_DATE: '2026-12-20T16:10:00+08:00', GIT_COMMITTER_DATE: '2026-12-20T16:10:00+08:00' }
+  )
+
+  git(
+    DEMO_APP,
+    ['merge', '--no-ff', 'feature/diff-engine', '-m', 'merge: 合并 feature/diff-engine 到 main'],
+    { GIT_AUTHOR_DATE: '2026-12-21T11:30:00+08:00', GIT_COMMITTER_DATE: '2026-12-21T11:30:00+08:00' }
+  )
+  git(DEMO_APP, ['tag', 'v0.2.0-beta'])
+
+  // Push main & feature/diff-engine to origin so tracking works
+  git(DEMO_APP, ['push', '-u', 'origin', 'main', '--tags'])
+  git(DEMO_APP, ['push', 'origin', 'feature/diff-engine'])
+
+  // Create unmerged branch feature/dark-theme
+  git(DEMO_APP, ['checkout', '-b', 'feature/dark-theme'])
+  write(
+    DEMO_APP,
+    'src/theme.ts',
+    [
+      'export type ThemeMode = "dark" | "light"',
+      '',
+      'export const palette = {',
+      '  dark: {',
+      '    bg: "#0b0c0f",',
+      '    surface: "#151820",',
+      '    fg: "#eceef2",',
+      '    accent: "#6c7bf0"',
+      '  },',
+      '  light: {',
+      '    bg: "#ffffff",',
+      '    surface: "#f8f9fb",',
+      '    fg: "#111827",',
+      '    accent: "#4f46e5"',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'style(theme): 细化深色模式层级背景与 surface 色值'],
+    {
+      GIT_AUTHOR_NAME: '苏念',
+      GIT_AUTHOR_EMAIL: 'sunian@example.com',
+      GIT_AUTHOR_DATE: '2026-12-22T18:00:00+08:00',
+      GIT_COMMITTER_DATE: '2026-12-22T18:00:00+08:00'
+    }
+  )
+  git(DEMO_APP, ['push', '-u', 'origin', 'feature/dark-theme'])
+
+  // Create another unmerged branch hotfix/chinese-path
+  git(DEMO_APP, ['checkout', 'main'])
+  git(DEMO_APP, ['checkout', '-b', 'hotfix/chinese-path'])
+  write(
+    DEMO_APP,
+    'docs/使用指南.md',
+    '# 使用指南\n\n- 支持中文路径和中文提交信息\n- 支持分块与单行精准暂存\n- 已修复 Windows 下中文文件名八进制转义问题\n'
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'fix(git): 关闭 core.quotepath 确保中文文件名正常显示'],
+    { GIT_AUTHOR_DATE: '2026-12-23T15:20:00+08:00', GIT_COMMITTER_DATE: '2026-12-23T15:20:00+08:00' }
+  )
+
+  // Return to main and add 1 local ahead commit (so main shows ↑1)
+  git(DEMO_APP, ['checkout', 'main'])
+  write(
+    DEMO_APP,
+    'src/logger.ts',
+    [
+      'export interface LogEntry {',
+      '  id: string',
+      '  command: string',
+      '  durationMs: number',
+      '  ok: boolean',
+      '}',
+      '',
+      'export function formatLogLine(entry: LogEntry): string {',
+      '  const flag = entry.ok ? "OK" : "ERR"',
+      '  return `[${flag}] (${entry.durationMs}ms) ${entry.command}`',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', '.'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'feat(logs): 增加透明化命令执行日志格式化器'],
+    { GIT_AUTHOR_DATE: '2026-12-24T10:15:00+08:00', GIT_COMMITTER_DATE: '2026-12-24T10:15:00+08:00' }
+  )
+
+  // Create 2 stash entries
+  write(DEMO_APP, 'src/logger.ts', [
+    'export interface LogEntry {',
+    '  id: string',
+    '  command: string',
+    '  durationMs: number',
+    '  ok: boolean',
+    '  stderr?: string',
+    '}',
+    '',
+    'export function formatLogLine(entry: LogEntry): string {',
+    '  const flag = entry.ok ? "OK" : "ERR"',
+    '  return `[${flag}] (${entry.durationMs}ms) ${entry.command}`',
+    '}',
+    ''
+  ].join('\n'))
+  git(DEMO_APP, ['stash', 'push', '-m', 'WIP: 给日志结构体补充 stderr 字段'])
+
+  write(DEMO_APP, 'README.md', '# Demo App 沙盒项目\n\n临时草稿：正在整理快捷键列表。\n')
+  git(DEMO_APP, ['stash', 'push', '-m', '临时保存 README 快捷键说明草稿'])
+
+  // Create realistic working tree state:
+  // (a) Staged modification in src/theme.ts
+  write(
+    DEMO_APP,
+    'src/theme.ts',
+    [
+      'export type ThemeMode = "dark" | "light"',
+      'export const DEFAULT_THEME: ThemeMode = "dark"',
+      '',
+      'export const palette = {',
+      '  dark: {',
+      '    bg: "#0c0d10",',
+      '    fg: "#eceef2",',
+      '    accent: "#6c7bf0"',
+      '  },',
+      '  light: {',
+      '    bg: "#ffffff",',
+      '    fg: "#111827",',
+      '    accent: "#4f46e5"',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', 'src/theme.ts'])
+
+  // (b) Multi-hunk unstaged modification in src/engine.ts (3 separate hunks!)
+  write(
+    DEMO_APP,
+    'src/engine.ts',
+    [
+      'export interface EngineConfig {',
+      '  maxConcurrency: number',
+      '  timeoutMs: number',
+      '  enableCache: boolean',
+      '  noOptionalLocks: boolean',
+      '}',
+      '',
+      'export const defaultConfig: EngineConfig = {',
+      '  maxConcurrency: 6,',
+      '  timeoutMs: 20000,',
+      '  enableCache: true,',
+      '  noOptionalLocks: true',
+      '}',
+      '',
+      'export function formatDuration(ms: number): string {',
+      '  if (ms < 1000) return `${Math.round(ms)}ms`',
+      '  return `${(ms / 1000).toFixed(2)}s`',
+      '}',
+      '',
+      'export function normalizePath(input: string): string {',
+      '  return input.replace(/\\\\/g, "/")',
+      '}',
+      '',
+      'export class TaskRunner {',
+      '  private queue: Array<() => Promise<void>> = []',
+      '  private running = false',
+      '',
+      '  enqueue(task: () => Promise<void>): void {',
+      '    this.queue.push(task)',
+      '    void this.flush()',
+      '  }',
+      '',
+      '  get pendingCount(): number {',
+      '    return this.queue.length',
+      '  }',
+      '',
+      '  private async flush(): Promise<void> {',
+      '    if (this.running) return',
+      '    this.running = true',
+      '    try {',
+      '      while (this.queue.length > 0) {',
+      '        const job = this.queue.shift()',
+      '        if (job) await job()',
+      '      }',
+      '    } finally {',
+      '      this.running = false',
+      '    }',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+
+  // (c) Chinese filename modified
+  write(
+    DEMO_APP,
+    'src/模块配置.ts',
+    'export const MODULE_NAMES = {\n  diff: "现代化差异对比引擎",\n  graph: "高性能提交历史图谱",\n  stash: "储藏工作区管理"\n}\n'
+  )
+
+  // (d) Image modified
+  write(DEMO_APP, 'assets/logo.png', GREEN_PNG)
+
+  // (e) Untracked new Chinese file
+  write(
+    DEMO_APP,
+    'docs/版本规划草案.md',
+    '# 第二阶段功能规划\n\n- 拖拽式交互变基\n- 三方合并冲突编辑器\n- Git Worktree 多工作树管理\n'
+  )
+
+  // 3. Second repository for multi-repo rail switching
+  mkdirSync(DOCS_KIT, { recursive: true })
+  git(DOCS_KIT, ['init', '-b', 'main'])
+  git(DOCS_KIT, ['config', 'user.name', '林澈'])
+  git(DOCS_KIT, ['config', 'user.email', 'linche@example.com'])
+  git(DOCS_KIT, ['config', 'core.quotepath', 'false'])
+  write(DOCS_KIT, 'README.md', '# Docs Kit\n\n第二个本地沙盒仓库，用于测试左侧多仓库栏快速切换。\n')
+  write(DOCS_KIT, 'guide/快速开始.md', '# 快速开始\n\n欢迎使用 Git Desktop。\n')
+  git(DOCS_KIT, ['add', '.'])
+  git(DOCS_KIT, ['commit', '-m', 'docs: 初始化文档仓库'])
+  write(DOCS_KIT, 'guide/快速开始.md', '# 快速开始\n\n欢迎使用 Git Desktop。\n\n## 快捷键\n- Ctrl+K 打开命令面板\n')
+
+  console.log('Sandbox repositories created successfully:')
+  console.log(' - Remote:', REMOTE_DEMO)
+  console.log(' - Demo App:', DEMO_APP)
+  console.log(' - Docs Kit:', DOCS_KIT)
+}
+
+createSandbox()

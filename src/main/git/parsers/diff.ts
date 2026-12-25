@@ -1,0 +1,327 @@
+import { extname } from 'node:path'
+import type { DiffHunk, DiffLine, FileDiff, FileStatusKind } from '@shared/git-types'
+
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp'])
+
+const EXT_TO_LANG: Record<string, string> = {
+  '.ts': 'typescript',
+  '.tsx': 'typescript',
+  '.js': 'javascript',
+  '.jsx': 'javascript',
+  '.mjs': 'javascript',
+  '.cjs': 'javascript',
+  '.json': 'json',
+  '.css': 'css',
+  '.scss': 'scss',
+  '.less': 'less',
+  '.html': 'xml',
+  '.htm': 'xml',
+  '.xml': 'xml',
+  '.svg': 'xml',
+  '.md': 'markdown',
+  '.py': 'python',
+  '.rs': 'rust',
+  '.go': 'go',
+  '.java': 'java',
+  '.kt': 'kotlin',
+  '.c': 'c',
+  '.h': 'c',
+  '.cpp': 'cpp',
+  '.hpp': 'cpp',
+  '.cs': 'csharp',
+  '.rb': 'ruby',
+  '.php': 'php',
+  '.sh': 'bash',
+  '.bash': 'bash',
+  '.zsh': 'bash',
+  '.ps1': 'powershell',
+  '.yaml': 'yaml',
+  '.yml': 'yaml',
+  '.toml': 'ini',
+  '.sql': 'sql',
+  '.vue': 'xml',
+  '.swift': 'swift',
+  '.dart': 'dart'
+}
+
+export function detectLanguage(filePath: string): string {
+  const ext = extname(filePath).toLowerCase()
+  return EXT_TO_LANG[ext] ?? 'plaintext'
+}
+
+export function isImageFile(filePath: string): boolean {
+  return IMAGE_EXTENSIONS.has(extname(filePath).toLowerCase())
+}
+
+export function getImageMime(filePath: string): string {
+  const ext = extname(filePath).toLowerCase()
+  switch (ext) {
+    case '.png':
+      return 'image/png'
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg'
+    case '.gif':
+      return 'image/gif'
+    case '.webp':
+      return 'image/webp'
+    case '.svg':
+      return 'image/svg+xml'
+    case '.ico':
+      return 'image/x-icon'
+    case '.bmp':
+      return 'image/bmp'
+    default:
+      return 'application/octet-stream'
+  }
+}
+
+export function parseUnifiedDiff(
+  rawDiff: string,
+  filePath: string,
+  fallbackStatus: FileStatusKind = 'modified'
+): FileDiff {
+  const language = detectLanguage(filePath)
+  const image = isImageFile(filePath)
+  const hunks: DiffHunk[] = []
+  let isBinary = false
+  let status: FileStatusKind = fallbackStatus
+  let oldPath: string | undefined
+  let additions = 0
+  let deletions = 0
+
+  if (!rawDiff.trim()) {
+    return {
+      path: filePath,
+      isBinary: false,
+      isImage: image,
+      isTooLarge: false,
+      status,
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      language
+    }
+  }
+
+  const lines = rawDiff.replace(/\r\n/g, '\n').split('\n')
+  // Remove trailing empty line created by final newline
+  if (lines.length > 0 && lines[lines.length - 1] === '') {
+    lines.pop()
+  }
+
+  let currentHunk: DiffHunk | null = null
+  let oldLine = 0
+  let newLine = 0
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+
+    if (line.startsWith('Binary files ') || line === 'GIT binary patch') {
+      isBinary = true
+      continue
+    }
+    if (line.startsWith('new file mode ')) {
+      status = 'added'
+      continue
+    }
+    if (line.startsWith('deleted file mode ')) {
+      status = 'deleted'
+      continue
+    }
+    if (line.startsWith('rename from ')) {
+      status = 'renamed'
+      oldPath = line.slice('rename from '.length)
+      continue
+    }
+
+    if (line.startsWith('@@ ')) {
+      const match = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/)
+      if (match) {
+        const oldStart = Number(match[1])
+        const oldLines = match[2] !== undefined ? Number(match[2]) : 1
+        const newStart = Number(match[3])
+        const newLines = match[4] !== undefined ? Number(match[4]) : 1
+        const sectionHeading = (match[5] ?? '').trim()
+
+        currentHunk = {
+          index: hunks.length,
+          header: line,
+          oldStart,
+          oldLines,
+          newStart,
+          newLines,
+          sectionHeading,
+          lines: []
+        }
+        hunks.push(currentHunk)
+        oldLine = oldStart
+        newLine = newStart
+      }
+      continue
+    }
+
+    if (!currentHunk) continue
+
+    if (line.startsWith('\\ No newline at end of file')) {
+      const prev = currentHunk.lines[currentHunk.lines.length - 1]
+      if (prev) {
+        prev.noNewline = true
+      }
+      continue
+    }
+
+    const prefix = line[0]
+    const content = line.slice(1)
+
+    if (prefix === '+') {
+      const diffLine: DiffLine = {
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'add',
+        content,
+        oldLineNumber: null,
+        newLineNumber: newLine
+      }
+      newLine += 1
+      additions += 1
+      currentHunk.lines.push(diffLine)
+    } else if (prefix === '-') {
+      const diffLine: DiffLine = {
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'del',
+        content,
+        oldLineNumber: oldLine,
+        newLineNumber: null
+      }
+      oldLine += 1
+      deletions += 1
+      currentHunk.lines.push(diffLine)
+    } else if (prefix === ' ') {
+      const diffLine: DiffLine = {
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'context',
+        content,
+        oldLineNumber: oldLine,
+        newLineNumber: newLine
+      }
+      oldLine += 1
+      newLine += 1
+      currentHunk.lines.push(diffLine)
+    }
+  }
+
+  return {
+    path: filePath,
+    oldPath,
+    isBinary,
+    isImage: image,
+    isTooLarge: false,
+    status,
+    additions,
+    deletions,
+    hunks,
+    language
+  }
+}
+
+export function buildUntrackedFileDiff(
+  filePath: string,
+  buffer: Buffer,
+  maxBytes = 2 * 1024 * 1024
+): FileDiff {
+  const language = detectLanguage(filePath)
+  const image = isImageFile(filePath)
+
+  if (image) {
+    const mime = getImageMime(filePath)
+    return {
+      path: filePath,
+      isBinary: true,
+      isImage: true,
+      isTooLarge: false,
+      fileSizeBytes: buffer.length,
+      status: 'untracked',
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      newImageDataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
+      language
+    }
+  }
+
+  if (buffer.length > maxBytes) {
+    return {
+      path: filePath,
+      isBinary: false,
+      isImage: false,
+      isTooLarge: true,
+      fileSizeBytes: buffer.length,
+      status: 'untracked',
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      language
+    }
+  }
+
+  // Binary heuristic: check for NUL byte in first 8KB
+  const probeLen = Math.min(buffer.length, 8192)
+  for (let i = 0; i < probeLen; i += 1) {
+    if (buffer[i] === 0) {
+      return {
+        path: filePath,
+        isBinary: true,
+        isImage: false,
+        isTooLarge: false,
+        fileSizeBytes: buffer.length,
+        status: 'untracked',
+        additions: 0,
+        deletions: 0,
+        hunks: [],
+        language
+      }
+    }
+  }
+
+  const text = buffer.toString('utf-8').replace(/\r\n/g, '\n')
+  const rawLines = text.length === 0 ? [] : text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n')
+  const hasTrailingNewline = text.endsWith('\n')
+
+  const diffLines: DiffLine[] = rawLines.map((content, idx) => ({
+    id: `h0-l${idx}`,
+    type: 'add',
+    content,
+    oldLineNumber: null,
+    newLineNumber: idx + 1,
+    noNewline: !hasTrailingNewline && idx === rawLines.length - 1
+  }))
+
+  const hunks: DiffHunk[] =
+    diffLines.length > 0
+      ? [
+          {
+            index: 0,
+            header: `@@ -0,0 +1,${diffLines.length} @@`,
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: diffLines.length,
+            sectionHeading: '',
+            lines: diffLines
+          }
+        ]
+      : []
+
+  return {
+    path: filePath,
+    isBinary: false,
+    isImage: false,
+    isTooLarge: false,
+    fileSizeBytes: buffer.length,
+    status: 'untracked',
+    additions: diffLines.length,
+    deletions: 0,
+    hunks,
+    language
+  }
+}

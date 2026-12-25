@@ -1,0 +1,478 @@
+import type {
+  ForgeAuthTestResult,
+  ForgeChangedFile,
+  ForgeComment,
+  ForgeCreateIssueInput,
+  ForgeIssue,
+  ForgeIssueDetail,
+  ForgeListQuery,
+  ForgePullRequest,
+  ForgePullRequestDetail,
+  ForgeRepoTarget,
+  ForgeUpdatedItem,
+  ForgeUpdateItemInput
+} from '@shared/forge-types'
+import { forgeFetchJson, parseGitRemoteUrl } from '../http'
+import type { ForgeProvider, ForgeRequestContext } from '../types'
+
+interface GlUser {
+  username: string
+  name?: string
+  avatar_url?: string
+}
+
+interface GlMrRaw {
+  iid: number
+  title: string
+  state: 'opened' | 'closed' | 'merged' | 'locked'
+  draft?: boolean
+  work_in_progress?: boolean
+  description?: string | null
+  author?: GlUser | null
+  labels?: string[]
+  user_notes_count?: number
+  created_at: string
+  updated_at: string
+  source_branch?: string
+  target_branch?: string
+  web_url: string
+}
+
+interface GlIssueRaw {
+  iid: number
+  title: string
+  state: 'opened' | 'closed'
+  description?: string | null
+  author?: GlUser | null
+  labels?: string[]
+  user_notes_count?: number
+  created_at: string
+  updated_at: string
+  web_url: string
+}
+
+interface GlNoteRaw {
+  id: number
+  body?: string | null
+  system?: boolean
+  author?: GlUser | null
+  created_at: string
+  updated_at?: string
+}
+
+interface GlDiffChange {
+  old_path: string
+  new_path: string
+  new_file?: boolean
+  deleted_file?: boolean
+  renamed_file?: boolean
+  diff?: string
+}
+
+function parseCustomGitLabHosts(raw: string): Set<string> {
+  const set = new Set<string>()
+  for (const part of (raw || '').split(/[\s,;]+/)) {
+    const clean = part
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+    if (clean) set.add(clean)
+  }
+  return set
+}
+
+function buildHeaders(token: string): Record<string, string> {
+  return token ? { 'PRIVATE-TOKEN': token } : {}
+}
+
+function apiBase(host: string): string {
+  return `https://${host}/api/v4`
+}
+
+function countDiffStats(diff?: string): { additions: number; deletions: number } {
+  if (!diff) return { additions: 0, deletions: 0 }
+  let additions = 0
+  let deletions = 0
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++')) additions += 1
+    else if (line.startsWith('-') && !line.startsWith('---')) deletions += 1
+  }
+  return { additions, deletions }
+}
+
+function mapMr(raw: GlMrRaw): ForgePullRequest {
+  return {
+    number: raw.iid,
+    title: raw.title,
+    state: raw.state === 'merged' ? 'merged' : raw.state === 'closed' ? 'closed' : 'open',
+    draft: Boolean(raw.draft || raw.work_in_progress),
+    author: {
+      login: raw.author?.username || 'unknown',
+      name: raw.author?.name,
+      avatarUrl: raw.author?.avatar_url
+    },
+    labels: (raw.labels ?? []).map((name) => ({ name })),
+    commentsCount: raw.user_notes_count ?? 0,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    headRef: raw.source_branch || '',
+    baseRef: raw.target_branch || '',
+    webUrl: raw.web_url
+  }
+}
+
+function mapIssue(raw: GlIssueRaw): ForgeIssue {
+  return {
+    number: raw.iid,
+    title: raw.title,
+    state: raw.state === 'closed' ? 'closed' : 'open',
+    author: {
+      login: raw.author?.username || 'unknown',
+      name: raw.author?.name,
+      avatarUrl: raw.author?.avatar_url
+    },
+    labels: (raw.labels ?? []).map((name) => ({ name })),
+    commentsCount: raw.user_notes_count ?? 0,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    webUrl: raw.web_url
+  }
+}
+
+function mapNote(raw: GlNoteRaw): ForgeComment {
+  return {
+    id: String(raw.id),
+    author: {
+      login: raw.author?.username || 'unknown',
+      name: raw.author?.name,
+      avatarUrl: raw.author?.avatar_url
+    },
+    body: raw.body || '',
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at
+  }
+}
+
+export class GitLabForgeProvider implements ForgeProvider {
+  readonly id = 'gitlab' as const
+  readonly label = 'GitLab'
+
+  matchRemote(
+    remoteName: string,
+    remoteUrl: string,
+    ctx: ForgeRequestContext
+  ): ForgeRepoTarget | null {
+    const parsed = parseGitRemoteUrl(remoteUrl)
+    if (!parsed) return null
+    const customHosts = parseCustomGitLabHosts(ctx.tokens.gitlabHosts)
+    const isGitLab =
+      parsed.host === 'gitlab.com' ||
+      parsed.host.includes('gitlab') ||
+      customHosts.has(parsed.host)
+    if (!isGitLab) return null
+
+    return {
+      provider: this.id,
+      providerLabel: parsed.host === 'gitlab.com' ? this.label : `GitLab (${parsed.host})`,
+      host: parsed.host,
+      owner: parsed.owner,
+      repo: parsed.repo,
+      fullPath: parsed.fullPath,
+      remoteName,
+      webUrl: `https://${parsed.host}/${parsed.fullPath}`
+    }
+  }
+
+  async testAuth(
+    ctx: ForgeRequestContext,
+    overrideToken?: string,
+    overrideHost?: string
+  ): Promise<ForgeAuthTestResult> {
+    const token = (overrideToken ?? ctx.tokens.gitlabToken ?? '').trim()
+    if (!token) {
+      return { ok: false, providerLabel: this.label, message: '请先填写 GitLab Personal Access Token' }
+    }
+    const customHosts = Array.from(parseCustomGitLabHosts(ctx.tokens.gitlabHosts))
+    const host = (overrideHost?.trim() || customHosts[0] || 'gitlab.com')
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '')
+    try {
+      const user = await forgeFetchJson<{ username: string }>(`${apiBase(host)}/user`, {
+        providerLabel: this.label,
+        headers: buildHeaders(token),
+        hasToken: true
+      })
+      return { ok: true, username: `${user.username} (${host})`, providerLabel: this.label }
+    } catch (err) {
+      return {
+        ok: false,
+        providerLabel: this.label,
+        message: err instanceof Error ? err.message : String(err)
+      }
+    }
+  }
+
+  async listPullRequests(
+    target: ForgeRepoTarget,
+    query: ForgeListQuery,
+    ctx: ForgeRequestContext
+  ): Promise<ForgePullRequest[]> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const projectId = encodeURIComponent(target.fullPath)
+    const stateParam =
+      query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'opened'
+    const searchParam = query.search?.trim()
+      ? `&search=${encodeURIComponent(query.search.trim())}`
+      : ''
+    const perPage = query.perPage ?? 30
+    const page = query.page ?? 1
+    const url = `${apiBase(target.host)}/projects/${projectId}/merge_requests?state=${stateParam}&order_by=updated_at&sort=desc&per_page=${perPage}&page=${page}${searchParam}`
+    const items = await forgeFetchJson<GlMrRaw[]>(url, {
+      providerLabel: this.label,
+      headers: buildHeaders(token),
+      hasToken: Boolean(token)
+    })
+    return items.map(mapMr)
+  }
+
+  async getPullRequestDetail(
+    target: ForgeRepoTarget,
+    number: number,
+    ctx: ForgeRequestContext
+  ): Promise<ForgePullRequestDetail> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const headers = buildHeaders(token)
+    const projectId = encodeURIComponent(target.fullPath)
+    const base = `${apiBase(target.host)}/projects/${projectId}/merge_requests/${number}`
+
+    const [mrRaw, notesRaw, changesRaw] = await Promise.all([
+      forgeFetchJson<GlMrRaw>(base, {
+        providerLabel: this.label,
+        headers,
+        hasToken: Boolean(token)
+      }),
+      forgeFetchJson<GlNoteRaw[]>(`${base}/notes?sort=asc&per_page=100`, {
+        providerLabel: this.label,
+        headers,
+        hasToken: Boolean(token)
+      }),
+      forgeFetchJson<{ changes?: GlDiffChange[] }>(`${base}/changes`, {
+        providerLabel: this.label,
+        headers,
+        hasToken: Boolean(token)
+      })
+    ])
+
+    const files: ForgeChangedFile[] = (changesRaw.changes ?? []).map((c) => {
+      const stats = countDiffStats(c.diff)
+      return {
+        filename: c.new_path,
+        previousFilename: c.renamed_file ? c.old_path : undefined,
+        status: c.new_file
+          ? 'added'
+          : c.deleted_file
+            ? 'removed'
+            : c.renamed_file
+              ? 'renamed'
+              : 'modified',
+        additions: stats.additions,
+        deletions: stats.deletions,
+        patch: c.diff
+      }
+    })
+
+    return {
+      ...mapMr(mrRaw),
+      body: mrRaw.description || '',
+      comments: notesRaw.filter((n) => !n.system).map(mapNote),
+      files,
+      fetchRef: `merge-requests/${number}/head`
+    }
+  }
+
+  async listIssues(
+    target: ForgeRepoTarget,
+    query: ForgeListQuery,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeIssue[]> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const projectId = encodeURIComponent(target.fullPath)
+    const stateParam =
+      query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'opened'
+    const searchParam = query.search?.trim()
+      ? `&search=${encodeURIComponent(query.search.trim())}`
+      : ''
+    const perPage = query.perPage ?? 30
+    const page = query.page ?? 1
+    const url = `${apiBase(target.host)}/projects/${projectId}/issues?state=${stateParam}&order_by=updated_at&sort=desc&per_page=${perPage}&page=${page}${searchParam}`
+    const items = await forgeFetchJson<GlIssueRaw[]>(url, {
+      providerLabel: this.label,
+      headers: buildHeaders(token),
+      hasToken: Boolean(token)
+    })
+    return items.map(mapIssue)
+  }
+
+  async getIssueDetail(
+    target: ForgeRepoTarget,
+    number: number,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeIssueDetail> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const headers = buildHeaders(token)
+    const projectId = encodeURIComponent(target.fullPath)
+    const base = `${apiBase(target.host)}/projects/${projectId}/issues/${number}`
+
+    const [issueRaw, notesRaw] = await Promise.all([
+      forgeFetchJson<GlIssueRaw>(base, {
+        providerLabel: this.label,
+        headers,
+        hasToken: Boolean(token)
+      }),
+      forgeFetchJson<GlNoteRaw[]>(`${base}/notes?sort=asc&per_page=100`, {
+        providerLabel: this.label,
+        headers,
+        hasToken: Boolean(token)
+      })
+    ])
+
+    return {
+      ...mapIssue(issueRaw),
+      body: issueRaw.description || '',
+      comments: notesRaw.filter((n) => !n.system).map(mapNote)
+    }
+  }
+
+  async createIssue(
+    target: ForgeRepoTarget,
+    input: ForgeCreateIssueInput,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeIssue> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectId = encodeURIComponent(target.fullPath)
+    const raw = await forgeFetchJson<GlIssueRaw>(
+      `${apiBase(target.host)}/projects/${projectId}/issues`,
+      {
+        providerLabel: this.label,
+        method: 'POST',
+        headers: buildHeaders(token),
+        hasToken: true,
+        body: {
+          title: input.title.trim(),
+          description: input.body?.trim() || undefined,
+          labels: input.labels && input.labels.length > 0 ? input.labels.join(',') : undefined
+        }
+      }
+    )
+    return mapIssue(raw)
+  }
+
+  async createComment(
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    body: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeComment> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectId = encodeURIComponent(target.fullPath)
+    const resource = kind === 'pr' ? 'merge_requests' : 'issues'
+    const raw = await forgeFetchJson<GlNoteRaw>(
+      `${apiBase(target.host)}/projects/${projectId}/${resource}/${number}/notes`,
+      {
+        providerLabel: this.label,
+        method: 'POST',
+        headers: buildHeaders(token),
+        hasToken: true,
+        body: { body }
+      }
+    )
+    return mapNote(raw)
+  }
+
+  async updateItem(
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    input: ForgeUpdateItemInput,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeUpdatedItem> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectId = encodeURIComponent(target.fullPath)
+    const resource = kind === 'pr' ? 'merge_requests' : 'issues'
+    const payload: Record<string, unknown> = {}
+    if (input.state !== undefined) {
+      payload.state_event = input.state === 'closed' ? 'close' : 'reopen'
+    }
+    if (input.title !== undefined) payload.title = input.title.trim()
+    if (input.body !== undefined) payload.description = input.body
+
+    const raw = await forgeFetchJson<GlMrRaw | GlIssueRaw>(
+      `${apiBase(target.host)}/projects/${projectId}/${resource}/${number}`,
+      {
+        providerLabel: this.label,
+        method: 'PUT',
+        headers: buildHeaders(token),
+        hasToken: true,
+        body: payload
+      }
+    )
+    return {
+      state: raw.state === 'merged' ? 'merged' : raw.state === 'closed' ? 'closed' : 'open',
+      title: raw.title,
+      body: raw.description || '',
+      updatedAt: raw.updated_at
+    }
+  }
+
+  async updateComment(
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    commentId: string,
+    body: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeComment> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectId = encodeURIComponent(target.fullPath)
+    const resource = kind === 'pr' ? 'merge_requests' : 'issues'
+    const raw = await forgeFetchJson<GlNoteRaw>(
+      `${apiBase(target.host)}/projects/${projectId}/${resource}/${number}/notes/${encodeURIComponent(commentId)}`,
+      {
+        providerLabel: this.label,
+        method: 'PUT',
+        headers: buildHeaders(token),
+        hasToken: true,
+        body: { body }
+      }
+    )
+    return mapNote(raw)
+  }
+
+  async deleteComment(
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    commentId: string,
+    ctx: ForgeRequestContext
+  ): Promise<void> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectId = encodeURIComponent(target.fullPath)
+    const resource = kind === 'pr' ? 'merge_requests' : 'issues'
+    await forgeFetchJson<void>(
+      `${apiBase(target.host)}/projects/${projectId}/${resource}/${number}/notes/${encodeURIComponent(commentId)}`,
+      {
+        providerLabel: this.label,
+        method: 'DELETE',
+        headers: buildHeaders(token),
+        hasToken: true
+      }
+    )
+  }
+}

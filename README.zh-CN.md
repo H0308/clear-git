@@ -1,0 +1,144 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="src/renderer/assets/brand/cleargit-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="src/renderer/assets/brand/cleargit-light.svg" />
+  <img alt="ClearGit" src="src/renderer/assets/brand/cleargit-light.svg" width="220" />
+</picture>
+
+<p><strong>清晰、克制、高效的跨平台桌面端 Git 图形化客户端</strong></p>
+
+<p>
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p>
+  <a href="https://github.com/H0308/clear-git/releases"><img src="https://img.shields.io/github/v/release/H0308/clear-git?display_name=tag&style=flat-square&color=4f46e5" alt="Latest Release" /></a>
+  <a href="https://github.com/H0308/clear-git/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
+  <a href="https://github.com/H0308/clear-git/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/release.yml?label=Release&style=flat-square" alt="Release Workflow" /></a>
+  <img src="https://img.shields.io/badge/Electron-44-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 44" />
+  <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=111827" alt="React 18" />
+  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Cross Platform" />
+</p>
+
+<p>
+  <a href="#核心特性">核心特性</a> ·
+  <a href="#技术栈">技术栈</a> ·
+  <a href="#安装与使用">安装与使用</a> ·
+  <a href="#开发与构建">开发与构建</a> ·
+  <a href="#自动构建与发布">自动构建与发布</a> ·
+  <a href="#常用快捷键">常用快捷键</a>
+</p>
+
+</div>
+
+---
+
+## 简介
+
+**ClearGit** 参考了主流 Git 图形化客户端与现代开发工具的视觉语言和交互体验，致力于在一套轻量、清晰、响应迅速的桌面界面中覆盖日常版本控制、代码审查、文件编辑与远程协作的完整工作流。
+
+它提供紧凑型与浮岛式（Islands）双工作台布局、深浅色与跟随系统主题、磨砂玻璃质感、多套项目图标渐变色板以及细粒度的顶部栏与缩放定制，让你既能直观掌控每一次变更与分支拓扑，又能随时在客户端内完成编辑、终端调试与 PR / Issue 协作。
+
+## 核心特性
+
+| 模块 | 能力亮点 |
+| --- | --- |
+| **精准变更与差异对比** | 并排对比 / 统一视图切换、词级高亮、自动换行、折叠上下文、忽略空白符；支持按文件、按代码块（Hunk）甚至按单行精准暂存、取消暂存与丢弃；内置冲突解决（Ours / Theirs）与图片差异预览 |
+| **直观提交与安全回退** | 支持提交并推送下拉模式切换、Amend 修改上次提交、撤回上次提交（含初始提交安全撤回并自动回填提交说明）、按仓库持久化的草稿保护，以及完整 Reflog 操作历史找回 |
+| **高性能提交图谱** | 虚拟滚动渲染万级提交、多分支彩色拓扑线、作者真实头像解析、全部分支 / 当前分支切换、按提交信息 / 作者 / Hash 实时检索，以及右键签出、合并、变基、Cherry-pick、Revert、Reset 与单文件历史 |
+| **多仓库与工作区目录** | 左侧仓库栏支持独立仓库与父目录多级子仓库自动扫描折叠展示、五套渐变配色风格（典雅 / 鲜艳 / 柔彩 / 海韵 / 极简），支持自定义分支、标签、储藏（Stash）、远端与 Worktree 管理 |
+| **内置文件浏览器与编辑器** | 懒加载虚拟化目录树、Git 状态角标、跨仓库快速搜文件、多标签页与右键批量关闭、带语法高亮的行内代码编辑（保留原 CRLF/LF、外部改动冲突检测）、Markdown（含 GitHub 警示块）与 SVG/图片实时预览 |
+| **原生集成终端与命令日志** | 基于 `node-pty` 与 `xterm.js` 的真实多标签集成终端，支持在界面内即时切换 PowerShell 7 / Git Bash / CMD / WSL 等 Shell；同步保留实时透明的 Git 命令执行日志抽屉 |
+| **多平台 PR / Issue 协作** | 原生接入 GitHub、Gitee 与 GitLab（含自建域名），支持查看与筛选 PR / Issue、拉取 PR 分支到本地、发表 / 引用回复 / 行内编辑与删除评论、新建与关闭/重开条目、以及 `@成员` / `#引用` 智能补全 |
+| **桌面体验与自动更新** | 紧凑型 / 浮岛式布局与圆角调节、磨砂玻璃强度、全局界面缩放（`80%–130%`）、自定义顶部导航栏、关闭最小化到系统托盘、中英双语切换、以及基于 GitHub Releases 的检查更新与自动升级 |
+
+## 技术栈
+
+- **桌面运行时**：Electron 44 · electron-vite · electron-builder · electron-updater
+- **前端与状态**：React 18 · TypeScript (Strict) · Zustand · Tailwind CSS v3.4 · Radix UI · Lucide Icons
+- **高性能渲染**：`@tanstack/react-virtual`（长列表虚拟化） · `react-resizable-panels`（多栏自由拖拽） · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
+- **系统集成**：`node-pty` + `@xterm/xterm`（真实伪终端） · `chokidar`（文件变更监听） · 原生 Git CLI 串行调度引擎
+
+## 安装与使用
+
+前往 [Releases 页面](https://github.com/H0308/clear-git/releases) 下载对应平台的安装程序或免安装版本：
+
+- **Windows**：`ClearGit-Setup-<version>-win-x64.exe`（安装程序，支持自动更新）或 `ClearGit-Portable-<version>-win-x64.exe`（便携版）
+- **macOS**：`ClearGit-<version>-mac-arm64.dmg`（Apple Silicon） / `ClearGit-<version>-mac-x64.dmg`（Intel）
+- **Linux**：`ClearGit-<version>-linux-x64.AppImage` 或 `.deb` 安装包
+
+> [!NOTE]
+> - 请先确保本机已安装 `git` 并配置到系统 `PATH`。
+> - 当前开源构建暂未进行商业代码签名：在 **Windows** 上若出现 SmartScreen 拦截，点击「更多信息 → 仍要运行」即可；在 **macOS** 上拖入 `/Applications` 后，如遇安全提示可在终端执行 `xattr -cr /Applications/ClearGit.app`（或在「系统设置 → 隐私与安全性」允许运行）；在 **Linux** 上运行 `.AppImage` 前需先执行 `chmod +x ClearGit-*.AppImage`。
+
+客户端内置检查更新功能，可在「设置 → 关于与更新」中查看当前版本、拉取最新版本更新日志、一键下载安装更新或直达 GitHub 仓库。
+
+## 开发与构建
+
+### 环境要求
+
+- Node.js `>= 20`（推荐 `22` / `24`）
+- pnpm `>= 9`
+- 本机已安装 `git` 并配置至 `PATH`
+
+### 本地启动
+
+```bash
+pnpm install
+pnpm run sandbox:create
+pnpm run dev
+```
+
+首次启动若未配置仓库，会自动载入本地沙盒仓库 `.sandbox/demo-app` 与 `.sandbox/docs-kit`，不会触碰电脑上的其他正式仓库。随时可重新执行 `pnpm run sandbox:create` 重置沙盒环境。
+
+### 校验与打包
+
+```bash
+pnpm run typecheck        # 校验主进程、预加载与渲染层 TypeScript 类型
+pnpm run build            # 构建 Electron 生产产物至 out/
+pnpm run verify:engine    # 运行 Git 引擎沙盒自动化校验
+pnpm run dist:win         # 本地打包 Windows 安装程序与便携版至 release/
+pnpm run dist:mac         # 本地打包 macOS DMG / ZIP 至 release/
+pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
+```
+
+## 自动构建与发布
+
+项目已配置完整的 GitHub Actions 工作流：
+
+- **持续集成**（`.github/workflows/ci.yml`）：每次推送或提交 PR 至 `main` 分支，自动在 Windows / macOS / Linux 三端运行类型检查、生产构建与 Git 引擎校验。
+- **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+本地发布说明按以下优先级自动匹配（支持完整 GitHub Markdown 与警示块语法，发布前可执行 `node scripts/sync-release-notes.mjs preview` 预览识别结果）：
+
+1. 按版本归档的独立文件：`release-notes/v0.2.0.md`（或 `release-notes/0.2.0.md`，推荐）
+2. 仓库根目录单文件：`RELEASE_NOTES.md`
+3. `CHANGELOG.md` 中对应的 `## [v0.2.0]` 或 `## 0.2.0` 章节
+4. 附注标签正文（`git tag -a v0.2.0 -m "..."`）
+5. 若以上均不存在或为空，则自动使用 GitHub 自动生成的 Release Notes
+
+也可以在 GitHub Actions 页面手动触发 `Release` 工作流，指定自定义 `notes_file` 路径，并选择直接发布为 Release 或仅保留工作流构建产物。
+
+## 常用快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl / Cmd + K` | 打开全局命令面板 |
+| `Ctrl / Cmd + ,` | 打开偏好设置 |
+| `Ctrl / Cmd + 1 / 2 / 3 / 4` | 快速切换「工作区变更 / 提交历史 / 操作历史 / 项目文件」 |
+| `Ctrl / Cmd + B` | 展开 / 收起仓库导航侧栏 |
+| `` Ctrl / Cmd + ` `` | 展开 / 收起内置集成终端 |
+| `Ctrl / Cmd + J` | 展开 / 收起底部 Git 命令日志抽屉 |
+| `Ctrl / Cmd + = / - / 0` | 放大 / 缩小 / 重置全局界面缩放 |
+| `Ctrl / Cmd + Enter` | 在提交框或 PR/Issue 评论框中快速提交 |
+
+## 工程协作
+
+如果使用 AI 编程助手或参与二次开发，请先阅读 [AGENTS.md](AGENTS.md) 了解架构边界、IPC 约定与打包规范。

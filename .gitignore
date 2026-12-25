@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+out/
+dist/
+release/
+installer/win/bin/
+installer/win/obj/
+*.tsbuildinfo
+
+# Local sandbox test repos
+.sandbox/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local

@@ -1,0 +1,321 @@
+import type {
+  AvatarLookupRequest,
+  AvatarResolveResult,
+  CommandLogEntry,
+  CommitDetail,
+  CommitNode,
+  CommitQueryOptions,
+  ConflictResolutionStrategy,
+  FileDiff,
+  FileHistoryEntry,
+  LastCommitMessage,
+  PatchActionRequest,
+  ReflogEntry,
+  RepoAddResolution,
+  RepoChangeEvent,
+  RepoFileContent,
+  RepoFsEntry,
+  RepoRefs,
+  RepoStatus,
+  RepoSummary,
+  ResetMode,
+  TaskStatusEvent,
+  TerminalEvent,
+  TerminalProfile,
+  TerminalProfileId,
+  TerminalSessionInfo,
+  WorkflowControlAction
+} from './git-types'
+import type { FriendlyGitError } from './error-codes'
+import type { AppSettings, GlobalGitIdentity } from './settings-types'
+import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
+import type {
+  ForgeAuthTestResult,
+  ForgeComment,
+  ForgeCreateIssueInput,
+  ForgeIssue,
+  ForgeIssueDetail,
+  ForgeListQuery,
+  ForgeProviderId,
+  ForgePullRequest,
+  ForgePullRequestDetail,
+  ForgeRepoTarget,
+  ForgeUpdatedItem,
+  ForgeUpdateItemInput
+} from './forge-types'
+
+export interface IpcResult<T = void> {
+  ok: boolean
+  data?: T
+  error?: FriendlyGitError
+}
+
+export interface GitDesktopAPI {
+  platform: string
+
+  // Window controls
+  windowMinimize: () => Promise<void>
+  windowToggleMaximize: () => Promise<void>
+  windowClose: () => Promise<void>
+  windowIsMaximized: () => Promise<boolean>
+  onWindowMaximizedChange: (listener: (maximized: boolean) => void) => () => void
+
+  // App settings & repos
+  getAppInfo: () => Promise<AppRuntimeInfo>
+  updaterGetState: () => Promise<UpdateStateSnapshot>
+  updaterCheck: () => Promise<UpdateStateSnapshot>
+  updaterDownload: () => Promise<IpcResult>
+  updaterInstall: () => Promise<void>
+  getSettings: () => Promise<AppSettings>
+  updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>
+  getGlobalGitIdentity: () => Promise<IpcResult<GlobalGitIdentity>>
+  setGlobalGitIdentity: (identity: GlobalGitIdentity) => Promise<IpcResult>
+  listRepoSummaries: (paths: string[]) => Promise<RepoSummary[]>
+  pickRepoFolder: () => Promise<string | null>
+  validateRepo: (repoPath: string) => Promise<IpcResult<RepoSummary>>
+  scanRepoPath: (
+    targetPath: string,
+    maxDepth?: number
+  ) => Promise<IpcResult<RepoAddResolution>>
+  cloneRepo: (
+    url: string,
+    parentDir: string,
+    folderName?: string
+  ) => Promise<IpcResult<RepoSummary>>
+  initRepo: (targetDir: string, initialBranch?: string) => Promise<IpcResult<RepoSummary>>
+  watchRepo: (repoPath: string | null) => Promise<void>
+
+  // System actions
+  openInTerminal: (repoPath: string) => Promise<IpcResult>
+  showInExplorer: (targetPath: string) => Promise<IpcResult>
+  openFileInSystem: (repoPath: string, relativePath: string) => Promise<IpcResult>
+  openExternalUrl: (url: string) => Promise<IpcResult>
+  copyToClipboard: (text: string) => Promise<void>
+  readFromClipboard: () => Promise<string>
+  listSystemFonts: () => Promise<string[]>
+  resolveAvatars: (
+    requests: AvatarLookupRequest[]
+  ) => Promise<Record<string, AvatarResolveResult>>
+  getCommandLogs: (repoPath?: string) => Promise<CommandLogEntry[]>
+  clearCommandLogs: () => Promise<void>
+
+  // Integrated terminal (real PTY + profiles)
+  terminalListProfiles: () => Promise<TerminalProfile[]>
+  terminalCreate: (
+    repoPath: string,
+    options?: { profileId?: TerminalProfileId; cols?: number; rows?: number }
+  ) => Promise<IpcResult<TerminalSessionInfo>>
+  terminalWrite: (sessionId: string, data: string) => Promise<void>
+  terminalResize: (sessionId: string, cols: number, rows: number) => Promise<void>
+  terminalKill: (sessionId: string) => Promise<void>
+
+  // Git read operations (always --no-optional-locks)
+  getStatus: (repoPath: string) => Promise<IpcResult<RepoStatus>>
+  getRefs: (repoPath: string) => Promise<IpcResult<RepoRefs>>
+  getFileDiff: (
+    repoPath: string,
+    filePath: string,
+    options: {
+      staged: boolean
+      untracked?: boolean
+      ignoreWhitespace?: boolean
+      contextLines?: number
+    }
+  ) => Promise<IpcResult<FileDiff>>
+  getCommitGraph: (
+    repoPath: string,
+    options: CommitQueryOptions
+  ) => Promise<IpcResult<CommitNode[]>>
+  getCommitDetail: (repoPath: string, hash: string) => Promise<IpcResult<CommitDetail>>
+  getCommitFileDiff: (
+    repoPath: string,
+    hash: string,
+    filePath: string,
+    ignoreWhitespace?: boolean,
+    contextLines?: number
+  ) => Promise<IpcResult<FileDiff>>
+  getStashDetail: (repoPath: string, stashRef: string) => Promise<IpcResult<CommitDetail>>
+  getStashFileDiff: (
+    repoPath: string,
+    stashRef: string,
+    filePath: string,
+    ignoreWhitespace?: boolean,
+    contextLines?: number
+  ) => Promise<IpcResult<FileDiff>>
+  getLastCommitMessage: (repoPath: string) => Promise<IpcResult<LastCommitMessage>>
+  getReflog: (repoPath: string, limit?: number) => Promise<IpcResult<ReflogEntry[]>>
+  getFileHistory: (
+    repoPath: string,
+    filePath: string,
+    limit?: number
+  ) => Promise<IpcResult<FileHistoryEntry[]>>
+
+  // Git write operations (serialized per repo)
+  stageFiles: (repoPath: string, paths: string[]) => Promise<IpcResult>
+  unstageFiles: (repoPath: string, paths: string[]) => Promise<IpcResult>
+  stageAll: (repoPath: string) => Promise<IpcResult>
+  unstageAll: (repoPath: string) => Promise<IpcResult>
+  discardFiles: (
+    repoPath: string,
+    files: Array<{ path: string; untracked?: boolean }>
+  ) => Promise<IpcResult>
+  applyPatchAction: (req: PatchActionRequest) => Promise<IpcResult>
+  commit: (
+    repoPath: string,
+    options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
+  ) => Promise<IpcResult>
+  addToGitignore: (repoPath: string, pattern: string) => Promise<IpcResult>
+  resolveConflict: (
+    repoPath: string,
+    filePath: string,
+    strategy: ConflictResolutionStrategy
+  ) => Promise<IpcResult>
+  workflowControl: (repoPath: string, action: WorkflowControlAction) => Promise<IpcResult>
+
+  // Branch / Tag / History operations
+  checkout: (repoPath: string, target: string, isRemoteBranch?: boolean) => Promise<IpcResult>
+  createBranch: (
+    repoPath: string,
+    name: string,
+    startPoint?: string,
+    checkoutAfter?: boolean
+  ) => Promise<IpcResult>
+  renameBranch: (repoPath: string, oldName: string, newName: string) => Promise<IpcResult>
+  deleteBranch: (repoPath: string, name: string, force?: boolean) => Promise<IpcResult>
+  deleteRemoteBranch: (
+    repoPath: string,
+    remoteName: string,
+    branchName: string
+  ) => Promise<IpcResult>
+  merge: (repoPath: string, sourceRef: string) => Promise<IpcResult>
+  rebase: (repoPath: string, targetRef: string) => Promise<IpcResult>
+  createTag: (
+    repoPath: string,
+    name: string,
+    targetHash: string,
+    message?: string
+  ) => Promise<IpcResult>
+  deleteTag: (repoPath: string, name: string) => Promise<IpcResult>
+  pushTag: (repoPath: string, tagName: string, remote?: string) => Promise<IpcResult>
+  pushAllTags: (repoPath: string, remote?: string) => Promise<IpcResult>
+  deleteRemoteTag: (repoPath: string, tagName: string, remote?: string) => Promise<IpcResult>
+  cherryPick: (repoPath: string, hash: string) => Promise<IpcResult>
+  revertCommit: (repoPath: string, hash: string) => Promise<IpcResult>
+  resetToCommit: (repoPath: string, hash: string, mode: ResetMode) => Promise<IpcResult>
+
+  // Stash operations
+  stashPush: (
+    repoPath: string,
+    options: {
+      message?: string
+      includeUntracked?: boolean
+      keepIndex?: boolean
+      paths?: string[]
+    }
+  ) => Promise<IpcResult>
+  stashApply: (repoPath: string, stashRef: string) => Promise<IpcResult>
+  stashPop: (repoPath: string, stashRef: string) => Promise<IpcResult>
+  stashDrop: (repoPath: string, stashRef: string) => Promise<IpcResult>
+  stashBranch: (repoPath: string, branchName: string, stashRef: string) => Promise<IpcResult>
+  stashClear: (repoPath: string) => Promise<IpcResult>
+
+  // Remotes & Worktrees
+  addRemote: (repoPath: string, name: string, url: string) => Promise<IpcResult>
+  setRemoteUrl: (repoPath: string, name: string, url: string) => Promise<IpcResult>
+  removeRemote: (repoPath: string, name: string) => Promise<IpcResult>
+  addWorktree: (
+    repoPath: string,
+    targetPath: string,
+    branch: string,
+    createNewBranch?: boolean,
+    startPoint?: string
+  ) => Promise<IpcResult>
+  removeWorktree: (
+    repoPath: string,
+    worktreePath: string,
+    force?: boolean
+  ) => Promise<IpcResult>
+  pruneWorktrees: (repoPath: string) => Promise<IpcResult>
+
+  // Remote sync operations
+  fetch: (repoPath: string, remote?: string) => Promise<IpcResult>
+  pull: (repoPath: string) => Promise<IpcResult>
+  push: (repoPath: string, options?: { forceWithLease?: boolean; setUpstream?: boolean }) => Promise<IpcResult>
+
+  // Repository file explorer
+  fsReadDir: (repoPath: string, relPath?: string) => Promise<IpcResult<RepoFsEntry[]>>
+  fsSearchFiles: (repoPath: string, query: string) => Promise<IpcResult<RepoFsEntry[]>>
+  fsReadFile: (repoPath: string, relPath: string) => Promise<IpcResult<RepoFileContent>>
+  fsWriteFile: (
+    repoPath: string,
+    relPath: string,
+    content: string,
+    options?: { expectedMtimeMs?: number; force?: boolean }
+  ) => Promise<IpcResult<{ size: number; lineCount: number; mtimeMs: number }>>
+
+  // Multi-forge (GitHub / Gitee / GitLab / extensible) PR & Issue operations
+  forgeDetectRepo: (repoPath: string) => Promise<IpcResult<ForgeRepoTarget | null>>
+  forgeTestAuth: (
+    provider: ForgeProviderId,
+    token?: string,
+    host?: string
+  ) => Promise<ForgeAuthTestResult>
+  forgeListPullRequests: (
+    target: ForgeRepoTarget,
+    query: ForgeListQuery
+  ) => Promise<IpcResult<ForgePullRequest[]>>
+  forgeGetPullRequestDetail: (
+    target: ForgeRepoTarget,
+    number: number
+  ) => Promise<IpcResult<ForgePullRequestDetail>>
+  forgeListIssues: (
+    target: ForgeRepoTarget,
+    query: ForgeListQuery
+  ) => Promise<IpcResult<ForgeIssue[]>>
+  forgeGetIssueDetail: (
+    target: ForgeRepoTarget,
+    number: number
+  ) => Promise<IpcResult<ForgeIssueDetail>>
+  forgeCreateIssue: (
+    target: ForgeRepoTarget,
+    input: ForgeCreateIssueInput
+  ) => Promise<IpcResult<ForgeIssue>>
+  forgeCreateComment: (
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    body: string
+  ) => Promise<IpcResult<ForgeComment>>
+  forgeUpdateItem: (
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    input: ForgeUpdateItemInput
+  ) => Promise<IpcResult<ForgeUpdatedItem>>
+  forgeUpdateComment: (
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    commentId: string,
+    body: string
+  ) => Promise<IpcResult<ForgeComment>>
+  forgeDeleteComment: (
+    target: ForgeRepoTarget,
+    kind: 'pr' | 'issue',
+    number: number,
+    commentId: string
+  ) => Promise<IpcResult>
+  forgeCheckoutPr: (
+    repoPath: string,
+    target: ForgeRepoTarget,
+    number: number,
+    fetchRef: string
+  ) => Promise<IpcResult<string>>
+
+  // Push events from main process
+  onCommandLog: (listener: (entry: CommandLogEntry) => void) => () => void
+  onRepoChanged: (listener: (event: RepoChangeEvent) => void) => () => void
+  onTaskStatus: (listener: (event: TaskStatusEvent) => void) => () => void
+  onTerminalEvent: (listener: (event: TerminalEvent) => void) => () => void
+  onUpdateState: (listener: (state: UpdateStateSnapshot) => void) => () => void
+}

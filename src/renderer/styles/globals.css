@@ -1,0 +1,791 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-app: #0c0d10;
+  --bg-canvas: #07080b;
+  --bg-rail: #090a0d;
+  --bg-sidebar: #111318;
+  --bg-surface: #151820;
+  --bg-elevated: #1b1f29;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.085);
+  --bg-selected: rgba(94, 106, 210, 0.18);
+
+  --fg-primary: #eceef2;
+  --fg-secondary: #a1a7b5;
+  --fg-muted: #6e7585;
+  --fg-subtle: #4c5261;
+  --fg-inverse: #0c0d10;
+
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --border-default: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.17);
+
+  --accent: #6c7bf0;
+  --accent-hover: #7d8bf5;
+  --accent-soft: rgba(108, 123, 240, 0.16);
+
+  --status-added: #3fb950;
+  --status-added-bg: rgba(46, 160, 67, 0.14);
+  --status-added-word: rgba(46, 160, 67, 0.34);
+  --status-modified: #e3b341;
+  --status-modified-bg: rgba(227, 179, 65, 0.14);
+  --status-deleted: #f85149;
+  --status-deleted-bg: rgba(248, 81, 73, 0.14);
+  --status-deleted-word: rgba(248, 81, 73, 0.34);
+  --status-renamed: #79c0ff;
+  --status-renamed-bg: rgba(121, 192, 255, 0.14);
+  --status-untracked: #56d364;
+  --status-untracked-bg: rgba(86, 211, 100, 0.14);
+  --status-conflict: #ff7b72;
+  --status-conflict-bg: rgba(255, 123, 114, 0.18);
+
+  --diff-hunk-bg: rgba(108, 123, 240, 0.08);
+  --diff-gutter-bg: #101218;
+  --diff-empty-bg: rgba(255, 255, 255, 0.018);
+
+  --shadow-popover: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --shadow-island: 0 2px 10px rgba(0, 0, 0, 0.32);
+
+  /* Syntax highlighting (dark) */
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-number: #79c0ff;
+  --hl-comment: #6e7681;
+  --hl-func: #d2a8ff;
+  --hl-type: #ffa657;
+  --hl-attr: #79c0ff;
+  --hl-meta: #7ee787;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-app: #ffffff;
+  --bg-canvas: #eaedf3;
+  --bg-rail: #f3f4f6;
+  --bg-sidebar: #f8f9fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --bg-active: rgba(15, 23, 42, 0.08);
+  --bg-selected: rgba(79, 70, 229, 0.11);
+
+  --fg-primary: #111827;
+  --fg-secondary: #4b5563;
+  --fg-muted: #6b7280;
+  --fg-subtle: #9ca3af;
+  --fg-inverse: #ffffff;
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.2);
+
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+
+  --status-added: #1a7f37;
+  --status-added-bg: rgba(26, 127, 55, 0.11);
+  --status-added-word: rgba(26, 127, 55, 0.24);
+  --status-modified: #9a6700;
+  --status-modified-bg: rgba(154, 103, 0, 0.11);
+  --status-deleted: #cf222e;
+  --status-deleted-bg: rgba(207, 34, 46, 0.1);
+  --status-deleted-word: rgba(207, 34, 46, 0.24);
+  --status-renamed: #0969da;
+  --status-renamed-bg: rgba(9, 105, 218, 0.11);
+  --status-untracked: #1a7f37;
+  --status-untracked-bg: rgba(26, 127, 55, 0.1);
+  --status-conflict: #cf222e;
+  --status-conflict-bg: rgba(207, 34, 46, 0.16);
+
+  --diff-hunk-bg: rgba(79, 70, 229, 0.06);
+  --diff-gutter-bg: #f8f9fb;
+  --diff-empty-bg: rgba(15, 23, 42, 0.025);
+
+  --shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --shadow-modal: 0 24px 60px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --shadow-island: 0 1px 4px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+
+  /* Syntax highlighting (light) */
+  --hl-keyword: #cf222e;
+  --hl-string: #0a3069;
+  --hl-number: #0550ae;
+  --hl-comment: #6e7781;
+  --hl-func: #8250df;
+  --hl-type: #953800;
+  --hl-attr: #0550ae;
+  --hl-meta: #116329;
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border-subtle);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif);
+  font-size: var(--ui-font-size, 13px);
+  line-height: 1.45;
+  user-select: none;
+}
+
+html,
+body {
+  background-color: var(--bg-app);
+}
+
+html[data-layout='islands'],
+html[data-layout='islands'] body {
+  background-color: var(--bg-canvas);
+}
+
+html[data-glass='on'] {
+  background-color: var(--glass-canvas-a);
+  background-image: linear-gradient(155deg, var(--glass-canvas-a), var(--glass-canvas-b));
+}
+
+html[data-glass='on'] body {
+  background-color: transparent;
+}
+
+#root {
+  position: relative;
+  z-index: 0;
+}
+
+/* Keep all Radix Portals (DropdownMenu, ContextMenu, Tooltip) strictly above glass backdrop-filter layers */
+[data-radix-popper-content-wrapper] {
+  z-index: 70 !important;
+}
+.code-diff-text {
+  font-family: var(--font-mono, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace);
+  font-size: var(--code-font-size, 12px);
+  tab-size: var(--diff-tab-size, 4);
+}
+
+.selectable,
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-app-region: no-drag;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--fg-primary);
+}
+
+input::selection,
+textarea::selection {
+  background-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--fg-primary);
+}
+
+/* Electron frameless drag region */
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Refined desktop scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.xterm {
+  height: 100%;
+  --vscode-scrollbar-shadow: transparent;
+}
+
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+  overflow-y: auto !important;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Diff & highlight.js token colors */
+.diff-line-add {
+  background-color: var(--status-added-bg);
+}
+
+.diff-line-del {
+  background-color: var(--status-deleted-bg);
+}
+
+.diff-word-add {
+  background-color: var(--status-added-word);
+  border-radius: 2px;
+}
+
+.diff-word-del {
+  background-color: var(--status-deleted-word);
+  border-radius: 2px;
+}
+
+.diff-hunk-bar {
+  background-color: var(--diff-hunk-bg);
+}
+
+.diff-gutter {
+  background-color: var(--diff-gutter-bg);
+}
+
+.diff-empty-cell {
+  background-color: var(--diff-empty-bg);
+}
+
+/* Inline code editor textarea overlays syntax-highlighted backdrop */
+.code-editor-input {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--fg-primary);
+}
+
+.code-editor-input::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section,
+.hljs-link {
+  color: var(--hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--hl-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--hl-number);
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+
+.hljs-title,
+.hljs-title\.function_,
+.hljs-function {
+  color: var(--hl-func);
+}
+
+.hljs-type,
+.hljs-title\.class_,
+.hljs-built_in,
+.hljs-class {
+  color: var(--hl-type);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-params {
+  color: var(--hl-attr);
+}
+
+.hljs-tag,
+.hljs-name {
+  color: var(--hl-meta);
+}
+
+/* Resize handle */
+[data-panel-resize-handle-id] {
+  position: relative;
+  background: var(--border-subtle);
+  transition: background-color 120ms ease;
+}
+
+[data-panel-resize-handle-id]:hover,
+[data-panel-resize-handle-id][data-resize-handle-active] {
+  background: var(--accent);
+}
+
+/* Islands layout card & transparent gap resize handle */
+.bg-canvas {
+  background-color: var(--bg-canvas);
+}
+
+.island-card {
+  border-radius: var(--island-radius, 12px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-island);
+  overflow: hidden;
+}
+
+.island-handle[data-panel-resize-handle-id] {
+  background: transparent;
+}
+
+.island-handle[data-panel-resize-handle-id]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+
+.island-handle-h[data-panel-resize-handle-id]::after {
+  width: 2px;
+  height: 36px;
+}
+
+.island-handle-v[data-panel-resize-handle-id]::after {
+  height: 2px;
+  width: 36px;
+}
+
+.island-handle[data-panel-resize-handle-id]:hover::after,
+.island-handle[data-panel-resize-handle-id][data-resize-handle-active]::after {
+  background: var(--accent);
+}
+
+/* =========================================================
+   Clean Frosted Glass (Fast Resize, Blur Only on Overlays)
+   ========================================================= */
+html[data-glass='on'] .glass-shell {
+  background-color: transparent;
+}
+
+html[data-glass='on'] .ui-popover-anim,
+html[data-glass='on'] .ui-context-anim,
+html[data-glass='on'] .ui-dialog-anim,
+html[data-glass='on'] .ui-toast-anim,
+html[data-glass='on'] .ui-drawer-anim {
+  backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
+}
+
+html[data-glass='on'] .ui-tooltip-anim {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background-color: rgba(24, 28, 38, 0.9);
+}
+
+html[data-glass='on'][data-theme='light'] .ui-tooltip-anim {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+/* Custom crisp slider for glass intensity control */
+.glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-default);
+  outline: none;
+}
+
+.glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--bg-elevated);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.glass-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+/* Container-responsive helpers so split panes stay clean even at 1024x680 */
+.diff-pane-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 560px) {
+  .diff-toggle-label {
+    display: none;
+  }
+}
+
+@container (max-width: 420px) {
+  .diff-mode-label,
+  .diff-hunk-btn-label {
+    display: none;
+  }
+}
+
+.forge-view-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 720px) {
+  .forge-repo-pill {
+    display: none;
+  }
+}
+
+.changes-list-pane {
+  container-type: inline-size;
+}
+
+.changes-amend-checkbox > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container (max-width: 275px) {
+  .changes-undo-label {
+    display: none;
+  }
+}
+
+@container (max-width: 245px) {
+  .changes-bulk-label {
+    display: none;
+  }
+}
+
+@container (max-width: 225px) {
+  .changes-commit-btn {
+    padding-inline: 8px;
+  }
+}
+
+.changes-empty-pane {
+  container-type: size;
+}
+
+@container (max-height: 105px) {
+  .changes-empty-desc {
+    display: none;
+  }
+}
+
+@container (max-height: 64px) {
+  .changes-empty-icon {
+    display: none;
+  }
+}
+
+.history-view-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .history-loaded-count {
+    display: none;
+  }
+}
+
+.stash-view-container {
+  container-type: inline-size;
+}
+
+@container (max-width: 650px) {
+  .stash-btn-label {
+    display: none;
+  }
+}
+
+.reflog-view-container {
+  container-type: inline-size;
+}
+
+.reflog-col-selector {
+  width: 82px;
+}
+
+.reflog-col-action {
+  width: 104px;
+}
+
+.reflog-col-date {
+  width: 90px;
+}
+
+@container (max-width: 620px) {
+  .reflog-col-selector {
+    width: 68px;
+  }
+  .reflog-col-action {
+    width: 82px;
+  }
+  .reflog-col-date {
+    width: 72px;
+  }
+  .reflog-recover-label {
+    display: none;
+  }
+}
+
+.history-graph-pane {
+  container-type: inline-size;
+}
+
+.hist-col-author {
+  width: 150px;
+}
+
+.hist-col-date {
+  width: 96px;
+}
+
+.hist-col-hash {
+  width: 74px;
+}
+
+@container (max-width: 680px) {
+  .hist-col-author {
+    width: 108px;
+  }
+  .hist-col-date {
+    width: 74px;
+  }
+  .hist-col-hash {
+    width: 64px;
+  }
+}
+
+@container (max-width: 520px) {
+  .hist-col-hash {
+    display: none;
+  }
+}
+
+.files-viewer-pane {
+  container-type: inline-size;
+}
+
+.files-crumb-collapsed {
+  display: none;
+}
+
+@container (max-width: 620px) {
+  .files-meta-group {
+    display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .files-crumb-parents {
+    display: none;
+  }
+  .files-crumb-collapsed {
+    display: inline-flex;
+  }
+}
+
+/* =========================================================
+   GPU-Composited Motion System (transform + opacity only)
+   ========================================================= */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes uiFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes uiDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiTooltipIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes uiSidebarIn {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ui-overlay-anim {
+  animation: uiFadeIn 150ms var(--ease-out) backwards;
+}
+
+.ui-dialog-anim {
+  animation: uiDialogIn 170ms var(--ease-out) backwards;
+}
+
+.ui-popover-anim {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, center);
+  animation: uiPopoverIn 135ms var(--ease-out) backwards;
+}
+
+.ui-context-anim {
+  transform-origin: var(--radix-context-menu-content-transform-origin, top left);
+  animation: uiPopoverIn 125ms var(--ease-out) backwards;
+}
+
+.ui-tooltip-anim {
+  transform-origin: var(--radix-tooltip-content-transform-origin, center);
+  animation: uiTooltipIn 115ms var(--ease-out) backwards;
+}
+
+.ui-toast-anim {
+  animation: uiToastIn 200ms var(--ease-out) backwards;
+}
+
+.ui-drawer-anim {
+  animation: uiDrawerIn 175ms var(--ease-drawer) backwards;
+}
+
+.ui-view-enter {
+  animation: uiViewEnter 135ms var(--ease-out) backwards;
+}
+
+.ui-sidebar-enter {
+  animation: uiSidebarIn 160ms var(--ease-out) backwards;
+}
+
+/* Tactile button press feedback */
+.ui-press {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease,
+    transform 130ms var(--ease-out);
+}
+
+.ui-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-overlay-anim,
+  .ui-dialog-anim,
+  .ui-popover-anim,
+  .ui-context-anim,
+  .ui-tooltip-anim,
+  .ui-toast-anim,
+  .ui-drawer-anim,
+  .ui-view-enter,
+  .ui-sidebar-enter {
+    animation-duration: 0.01ms !important;
+  }
+
+  .ui-press:active:not(:disabled) {
+    transform: none !important;
+  }
+}

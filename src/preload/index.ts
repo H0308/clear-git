@@ -1,0 +1,211 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { GitDesktopAPI } from '@shared/ipc'
+import type {
+  CommandLogEntry,
+  RepoChangeEvent,
+  TaskStatusEvent,
+  TerminalEvent
+} from '@shared/git-types'
+import type { UpdateStateSnapshot } from '@shared/updater-types'
+
+const api: GitDesktopAPI = {
+  platform: process.platform,
+  windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+  windowClose: () => ipcRenderer.invoke('window:close'),
+  windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  onWindowMaximizedChange: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: boolean) => listener(maximized)
+    ipcRenderer.on('event:windowMaximized', handler)
+    return () => ipcRenderer.removeListener('event:windowMaximized', handler)
+  },
+
+  getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
+  updaterGetState: () => ipcRenderer.invoke('updater:getState'),
+  updaterCheck: () => ipcRenderer.invoke('updater:check'),
+  updaterDownload: () => ipcRenderer.invoke('updater:download'),
+  updaterInstall: () => ipcRenderer.invoke('updater:install'),
+  getSettings: () => ipcRenderer.invoke('app:getSettings'),
+  updateSettings: (partial) => ipcRenderer.invoke('app:updateSettings', partial),
+  getGlobalGitIdentity: () => ipcRenderer.invoke('git:getGlobalIdentity'),
+  setGlobalGitIdentity: (identity) => ipcRenderer.invoke('git:setGlobalIdentity', identity),
+  listRepoSummaries: (paths) => ipcRenderer.invoke('repo:listSummaries', paths),
+  pickRepoFolder: () => ipcRenderer.invoke('dialog:pickRepoFolder'),
+  validateRepo: (repoPath) => ipcRenderer.invoke('repo:validate', repoPath),
+  scanRepoPath: (targetPath, maxDepth) => ipcRenderer.invoke('repo:scan', targetPath, maxDepth),
+  cloneRepo: (url, parentDir, folderName) =>
+    ipcRenderer.invoke('repo:clone', url, parentDir, folderName),
+  initRepo: (targetDir, initialBranch) =>
+    ipcRenderer.invoke('repo:init', targetDir, initialBranch),
+  watchRepo: (repoPath) => ipcRenderer.invoke('repo:watch', repoPath),
+
+  openInTerminal: (repoPath) => ipcRenderer.invoke('system:openInTerminal', repoPath),
+  showInExplorer: (targetPath) => ipcRenderer.invoke('system:showInExplorer', targetPath),
+  openFileInSystem: (repoPath, relativePath) =>
+    ipcRenderer.invoke('system:openFile', repoPath, relativePath),
+  openExternalUrl: (url) => ipcRenderer.invoke('system:openExternalUrl', url),
+  copyToClipboard: (text) => ipcRenderer.invoke('system:copyClipboard', text),
+  readFromClipboard: () => ipcRenderer.invoke('system:readClipboard'),
+  listSystemFonts: () => ipcRenderer.invoke('system:listFonts'),
+  resolveAvatars: (requests) => ipcRenderer.invoke('avatar:resolve', requests),
+  getCommandLogs: (repoPath) => ipcRenderer.invoke('logs:get', repoPath),
+  clearCommandLogs: () => ipcRenderer.invoke('logs:clear'),
+
+  terminalListProfiles: () => ipcRenderer.invoke('terminal:listProfiles'),
+  terminalCreate: (repoPath, options) => ipcRenderer.invoke('terminal:create', repoPath, options),
+  terminalWrite: (sessionId, data) => ipcRenderer.invoke('terminal:write', sessionId, data),
+  terminalResize: (sessionId, cols, rows) =>
+    ipcRenderer.invoke('terminal:resize', sessionId, cols, rows),
+  terminalKill: (sessionId) => ipcRenderer.invoke('terminal:kill', sessionId),
+
+  getStatus: (repoPath) => ipcRenderer.invoke('git:getStatus', repoPath),
+  getRefs: (repoPath) => ipcRenderer.invoke('git:getRefs', repoPath),
+  getFileDiff: (repoPath, filePath, options) =>
+    ipcRenderer.invoke('git:getFileDiff', repoPath, filePath, options),
+  getCommitGraph: (repoPath, options) =>
+    ipcRenderer.invoke('git:getCommitGraph', repoPath, options),
+  getCommitDetail: (repoPath, hash) =>
+    ipcRenderer.invoke('git:getCommitDetail', repoPath, hash),
+  getCommitFileDiff: (repoPath, hash, filePath, ignoreWhitespace, contextLines) =>
+    ipcRenderer.invoke(
+      'git:getCommitFileDiff',
+      repoPath,
+      hash,
+      filePath,
+      ignoreWhitespace,
+      contextLines
+    ),
+  getStashDetail: (repoPath, stashRef) =>
+    ipcRenderer.invoke('git:getStashDetail', repoPath, stashRef),
+  getStashFileDiff: (repoPath, stashRef, filePath, ignoreWhitespace, contextLines) =>
+    ipcRenderer.invoke(
+      'git:getStashFileDiff',
+      repoPath,
+      stashRef,
+      filePath,
+      ignoreWhitespace,
+      contextLines
+    ),
+  getLastCommitMessage: (repoPath) =>
+    ipcRenderer.invoke('git:getLastCommitMessage', repoPath),
+  getReflog: (repoPath, limit) => ipcRenderer.invoke('git:getReflog', repoPath, limit),
+  getFileHistory: (repoPath, filePath, limit) =>
+    ipcRenderer.invoke('git:getFileHistory', repoPath, filePath, limit),
+
+  stageFiles: (repoPath, paths) => ipcRenderer.invoke('git:stageFiles', repoPath, paths),
+  unstageFiles: (repoPath, paths) => ipcRenderer.invoke('git:unstageFiles', repoPath, paths),
+  stageAll: (repoPath) => ipcRenderer.invoke('git:stageAll', repoPath),
+  unstageAll: (repoPath) => ipcRenderer.invoke('git:unstageAll', repoPath),
+  discardFiles: (repoPath, files) => ipcRenderer.invoke('git:discardFiles', repoPath, files),
+  applyPatchAction: (req) => ipcRenderer.invoke('git:applyPatchAction', req),
+  commit: (repoPath, options) => ipcRenderer.invoke('git:commit', repoPath, options),
+  addToGitignore: (repoPath, pattern) =>
+    ipcRenderer.invoke('git:addToGitignore', repoPath, pattern),
+  resolveConflict: (repoPath, filePath, strategy) =>
+    ipcRenderer.invoke('git:resolveConflict', repoPath, filePath, strategy),
+  workflowControl: (repoPath, action) =>
+    ipcRenderer.invoke('git:workflowControl', repoPath, action),
+
+  checkout: (repoPath, target, isRemoteBranch) =>
+    ipcRenderer.invoke('git:checkout', repoPath, target, isRemoteBranch),
+  createBranch: (repoPath, name, startPoint, checkoutAfter) =>
+    ipcRenderer.invoke('git:createBranch', repoPath, name, startPoint, checkoutAfter),
+  renameBranch: (repoPath, oldName, newName) =>
+    ipcRenderer.invoke('git:renameBranch', repoPath, oldName, newName),
+  deleteBranch: (repoPath, name, force) =>
+    ipcRenderer.invoke('git:deleteBranch', repoPath, name, force),
+  deleteRemoteBranch: (repoPath, remoteName, branchName) =>
+    ipcRenderer.invoke('git:deleteRemoteBranch', repoPath, remoteName, branchName),
+  merge: (repoPath, sourceRef) => ipcRenderer.invoke('git:merge', repoPath, sourceRef),
+  rebase: (repoPath, targetRef) => ipcRenderer.invoke('git:rebase', repoPath, targetRef),
+  createTag: (repoPath, name, targetHash, message) =>
+    ipcRenderer.invoke('git:createTag', repoPath, name, targetHash, message),
+  deleteTag: (repoPath, name) => ipcRenderer.invoke('git:deleteTag', repoPath, name),
+  pushTag: (repoPath, tagName, remote) =>
+    ipcRenderer.invoke('git:pushTag', repoPath, tagName, remote),
+  pushAllTags: (repoPath, remote) => ipcRenderer.invoke('git:pushAllTags', repoPath, remote),
+  deleteRemoteTag: (repoPath, tagName, remote) =>
+    ipcRenderer.invoke('git:deleteRemoteTag', repoPath, tagName, remote),
+  cherryPick: (repoPath, hash) => ipcRenderer.invoke('git:cherryPick', repoPath, hash),
+  revertCommit: (repoPath, hash) => ipcRenderer.invoke('git:revertCommit', repoPath, hash),
+  resetToCommit: (repoPath, hash, mode) =>
+    ipcRenderer.invoke('git:resetToCommit', repoPath, hash, mode),
+
+  stashPush: (repoPath, options) => ipcRenderer.invoke('git:stashPush', repoPath, options),
+  stashApply: (repoPath, stashRef) => ipcRenderer.invoke('git:stashApply', repoPath, stashRef),
+  stashPop: (repoPath, stashRef) => ipcRenderer.invoke('git:stashPop', repoPath, stashRef),
+  stashDrop: (repoPath, stashRef) => ipcRenderer.invoke('git:stashDrop', repoPath, stashRef),
+  stashBranch: (repoPath, branchName, stashRef) =>
+    ipcRenderer.invoke('git:stashBranch', repoPath, branchName, stashRef),
+  stashClear: (repoPath) => ipcRenderer.invoke('git:stashClear', repoPath),
+
+  addRemote: (repoPath, name, url) => ipcRenderer.invoke('git:addRemote', repoPath, name, url),
+  setRemoteUrl: (repoPath, name, url) => ipcRenderer.invoke('git:setRemoteUrl', repoPath, name, url),
+  removeRemote: (repoPath, name) => ipcRenderer.invoke('git:removeRemote', repoPath, name),
+  addWorktree: (repoPath, targetPath, branch, createNewBranch, startPoint) =>
+    ipcRenderer.invoke('git:addWorktree', repoPath, targetPath, branch, createNewBranch, startPoint),
+  removeWorktree: (repoPath, worktreePath, force) =>
+    ipcRenderer.invoke('git:removeWorktree', repoPath, worktreePath, force),
+  pruneWorktrees: (repoPath) => ipcRenderer.invoke('git:pruneWorktrees', repoPath),
+
+  fetch: (repoPath, remote) => ipcRenderer.invoke('git:fetch', repoPath, remote),
+  pull: (repoPath) => ipcRenderer.invoke('git:pull', repoPath),
+  push: (repoPath, options) => ipcRenderer.invoke('git:push', repoPath, options),
+
+  fsReadDir: (repoPath, relPath) => ipcRenderer.invoke('fs:readDir', repoPath, relPath),
+  fsSearchFiles: (repoPath, query) => ipcRenderer.invoke('fs:searchFiles', repoPath, query),
+  fsReadFile: (repoPath, relPath) => ipcRenderer.invoke('fs:readFile', repoPath, relPath),
+  fsWriteFile: (repoPath, relPath, content, options) =>
+    ipcRenderer.invoke('fs:writeFile', repoPath, relPath, content, options),
+
+  forgeDetectRepo: (repoPath) => ipcRenderer.invoke('forge:detectRepo', repoPath),
+  forgeTestAuth: (provider, token, host) =>
+    ipcRenderer.invoke('forge:testAuth', provider, token, host),
+  forgeListPullRequests: (target, query) =>
+    ipcRenderer.invoke('forge:listPullRequests', target, query),
+  forgeGetPullRequestDetail: (target, number) =>
+    ipcRenderer.invoke('forge:getPullRequestDetail', target, number),
+  forgeListIssues: (target, query) => ipcRenderer.invoke('forge:listIssues', target, query),
+  forgeGetIssueDetail: (target, number) =>
+    ipcRenderer.invoke('forge:getIssueDetail', target, number),
+  forgeCreateIssue: (target, input) => ipcRenderer.invoke('forge:createIssue', target, input),
+  forgeCreateComment: (target, kind, number, body) =>
+    ipcRenderer.invoke('forge:createComment', target, kind, number, body),
+  forgeUpdateItem: (target, kind, number, input) =>
+    ipcRenderer.invoke('forge:updateItem', target, kind, number, input),
+  forgeUpdateComment: (target, kind, number, commentId, body) =>
+    ipcRenderer.invoke('forge:updateComment', target, kind, number, commentId, body),
+  forgeDeleteComment: (target, kind, number, commentId) =>
+    ipcRenderer.invoke('forge:deleteComment', target, kind, number, commentId),
+  forgeCheckoutPr: (repoPath, target, number, fetchRef) =>
+    ipcRenderer.invoke('forge:checkoutPr', repoPath, target, number, fetchRef),
+
+  onCommandLog: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, entry: CommandLogEntry) => listener(entry)
+    ipcRenderer.on('event:commandLog', handler)
+    return () => ipcRenderer.removeListener('event:commandLog', handler)
+  },
+  onRepoChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: RepoChangeEvent) => listener(event)
+    ipcRenderer.on('event:repoChanged', handler)
+    return () => ipcRenderer.removeListener('event:repoChanged', handler)
+  },
+  onTaskStatus: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: TaskStatusEvent) => listener(event)
+    ipcRenderer.on('event:taskStatus', handler)
+    return () => ipcRenderer.removeListener('event:taskStatus', handler)
+  },
+  onTerminalEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: TerminalEvent) => listener(event)
+    ipcRenderer.on('event:terminalEvent', handler)
+    return () => ipcRenderer.removeListener('event:terminalEvent', handler)
+  },
+  onUpdateState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: UpdateStateSnapshot) =>
+      listener(state)
+    ipcRenderer.on('event:updateState', handler)
+    return () => ipcRenderer.removeListener('event:updateState', handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('gitDesktop', api)

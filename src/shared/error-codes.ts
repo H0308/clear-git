@@ -1,0 +1,350 @@
+export type GitErrorCode =
+  | 'NOT_A_REPO'
+  | 'UNCOMMITTED_CHANGES'
+  | 'MERGE_CONFLICT'
+  | 'AUTH_FAILED'
+  | 'NETWORK_ERROR'
+  | 'NON_FAST_FORWARD'
+  | 'NO_UPSTREAM'
+  | 'BRANCH_NOT_MERGED'
+  | 'BRANCH_EXISTS'
+  | 'LOCK_FAILED'
+  | 'HOOK_FAILED'
+  | 'PATCH_FAILED'
+  | 'NOTHING_TO_COMMIT'
+  | 'FS_CONFLICT'
+  | 'UNKNOWN'
+
+export interface FriendlyGitError {
+  code: GitErrorCode
+  titleZh: string
+  titleEn: string
+  hintZh: string
+  hintEn: string
+  rawMessage: string
+  command?: string
+}
+
+export function classifyGitError(rawMessage: string, command?: string): FriendlyGitError {
+  const lower = rawMessage.toLowerCase()
+
+  if (rawMessage.startsWith('FS_EXTERNAL_CONFLICT:')) {
+    const fileName = rawMessage.slice('FS_EXTERNAL_CONFLICT:'.length)
+    return {
+      code: 'FS_CONFLICT',
+      titleZh: `文件 ${fileName} 已被外部程序修改`,
+      titleEn: `${fileName} was modified externally`,
+      hintZh: '为防止误覆盖其他软件写入的内容，本次保存已暂停。请选择重新加载磁盘最新版本，或强制覆盖保存。',
+      hintEn: 'Save paused to avoid overwriting external edits. Reload from disk or force overwrite.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_EXTERNAL_DELETED:')) {
+    const fileName = rawMessage.slice('FS_EXTERNAL_DELETED:'.length)
+    return {
+      code: 'FS_CONFLICT',
+      titleZh: `文件 ${fileName} 已在磁盘上被外部删除`,
+      titleEn: `${fileName} was deleted on disk`,
+      hintZh: '你可以选择强制覆盖以重新创建该文件，或放弃当前修改。',
+      hintEn: 'Force save to recreate the file, or discard your local draft.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_RATE_LIMIT:')) {
+    const provider = rawMessage.slice('FORGE_RATE_LIMIT:'.length)
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: `${provider} API 触发匿名限流或权限不足`,
+      titleEn: `${provider} API rate limit exceeded or access denied`,
+      hintZh: `请在「偏好设置 → 托管平台」中配置 ${provider} 个人访问令牌（Token）以解锁每小时 5000 次额度与完整访问权限。`,
+      hintEn: `Configure your ${provider} Personal Access Token in Settings → Code Forges to unlock full API access.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_AUTH_REQUIRED:')) {
+    const provider = rawMessage.slice('FORGE_AUTH_REQUIRED:'.length)
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: `${provider} 需要配置访问令牌（Token）`,
+      titleEn: `${provider} authentication token required`,
+      hintZh: `私有仓库、发表评论或新建 Issue 需要有效的 ${provider} 令牌，请前往「偏好设置 → 托管平台」填写并测试连接。`,
+      hintEn: `Private repos, commenting, and creating issues require a valid ${provider} token in Settings → Code Forges.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_NOT_FOUND:')) {
+    const provider = rawMessage.slice('FORGE_NOT_FOUND:'.length)
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: `${provider} 找不到该仓库或当前令牌无权访问`,
+      titleEn: `${provider} repository not found or token lacks access`,
+      hintZh: `请确认远程仓库存在且地址正确；若该仓库为私有仓库，或使用的是细粒度令牌（Fine-grained Token），请检查令牌是否已勾选此仓库的访问权限。`,
+      hintEn: `Verify the remote repository exists; if it is private or you use a Fine-grained Token, make sure this repository is granted access.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_FORBIDDEN:')) {
+    const rest = rawMessage.slice('FORGE_FORBIDDEN:'.length)
+    const idx = rest.indexOf(':')
+    const provider = idx >= 0 ? rest.slice(0, idx) : rest
+    const detail = idx >= 0 ? rest.slice(idx + 1) : 'HTTP 403'
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: `${provider} 权限不足，操作被拒绝`,
+      titleEn: `${provider} permission denied`,
+      hintZh: `当前访问令牌或账号没有执行该操作的权限（${detail}）。请检查令牌权限范围（如 Issues / Pull requests 读写权限）或仓库授权范围。`,
+      hintEn: `Your token or account lacks permission for this action (${detail}). Check token scopes and repository access.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_NETWORK_ERROR:')) {
+    const rest = rawMessage.slice('FORGE_NETWORK_ERROR:'.length)
+    const idx = rest.indexOf(':')
+    const provider = idx >= 0 ? rest.slice(0, idx) : rest
+    const detail = idx >= 0 ? rest.slice(idx + 1) : ''
+    return {
+      code: 'NETWORK_ERROR',
+      titleZh: `无法连接到 ${provider} 接口`,
+      titleEn: `Unable to reach ${provider} API`,
+      hintZh: `网络请求失败（${detail || '连接异常'}），请检查网络连接或系统代理配置后重试。`,
+      hintEn: `Network request failed (${detail || 'connection error'}). Check your network or proxy settings and retry.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FORGE_API_ERROR:')) {
+    const rest = rawMessage.slice('FORGE_API_ERROR:'.length)
+    const idx = rest.indexOf(':')
+    const provider = idx >= 0 ? rest.slice(0, idx) : rest
+    const detail = idx >= 0 ? rest.slice(idx + 1) : ''
+    return {
+      code: 'UNKNOWN',
+      titleZh: `${provider} 接口返回错误`,
+      titleEn: `${provider} API returned an error`,
+      hintZh: detail || '请求未能完成，请稍后重试或检查平台配置。',
+      hintEn: detail || 'The request could not be completed. Please retry or check your forge settings.',
+      rawMessage,
+      command
+    }
+  }
+
+  const noSubMatch = rawMessage.match(/NO_SUB_REPOS_FOUND:(\d+)/)
+  if (noSubMatch) {
+    const depth = Number(noSubMatch[1])
+    return {
+      code: 'NOT_A_REPO',
+      titleZh: `该目录及向下 ${depth} 级子目录中均未找到 Git 仓库`,
+      titleEn: `No Git repositories found within ${depth} subfolder level(s)`,
+      hintZh: '请确认选择的目录正确，或在「偏好设置 → Git 与同步」中调大子仓库自动扫描深度。',
+      hintEn: 'Check the selected folder or increase the auto-scan depth in Settings → Git & Sync.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('not a git repository')) {
+    return {
+      code: 'NOT_A_REPO',
+      titleZh: '该目录不是有效的 Git 仓库',
+      titleEn: 'Not a valid Git repository',
+      hintZh: '请选择包含 .git 目录的本地项目文件夹。',
+      hintEn: 'Please choose a local folder containing a .git directory.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('would be overwritten by') ||
+    lower.includes('please commit your changes or stash them') ||
+    lower.includes('local changes to the following files would be overwritten')
+  ) {
+    return {
+      code: 'UNCOMMITTED_CHANGES',
+      titleZh: '工作区存在未提交改动，操作已中止',
+      titleEn: 'Uncommitted local changes prevented this action',
+      hintZh: '请先提交改动、储藏（Stash）或丢弃冲突文件后再重试，避免覆盖本地代码。',
+      hintEn: 'Commit, stash, or discard the conflicting local changes before retrying.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('conflict') ||
+    lower.includes('automatic merge failed') ||
+    lower.includes('could not apply')
+  ) {
+    return {
+      code: 'MERGE_CONFLICT',
+      titleZh: '检测到合并或变基冲突',
+      titleEn: 'Merge or cherry-pick conflict detected',
+      hintZh: '部分文件存在内容冲突。请查看底部命令日志定位冲突文件，解决后暂存并提交，或选择中止当前操作。',
+      hintEn: 'Some files have conflicting changes. Inspect the command log, resolve conflicts, then stage and commit.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('authentication failed') ||
+    lower.includes('permission denied (publickey)') ||
+    lower.includes('could not read username') ||
+    lower.includes('invalid username or password') ||
+    lower.includes('terminal prompts disabled')
+  ) {
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: '远程仓库身份验证失败',
+      titleEn: 'Remote authentication failed',
+      hintZh: '请检查本机 SSH 密钥、Git 凭证管理器或令牌权限配置，也可先在系统终端执行一次验证。',
+      hintEn: 'Check your SSH key, Git credential manager, or access token configuration.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('could not resolve host') ||
+    lower.includes('failed to connect') ||
+    lower.includes('unable to access') ||
+    lower.includes('connection timed out')
+  ) {
+    return {
+      code: 'NETWORK_ERROR',
+      titleZh: '无法连接到远程仓库',
+      titleEn: 'Unable to reach remote repository',
+      hintZh: '请检查网络连接、代理设置或远程仓库地址是否正确。',
+      hintEn: 'Check your network connection, proxy configuration, or remote URL.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('non-fast-forward') ||
+    lower.includes('fetch first') ||
+    lower.includes('failed to push some refs')
+  ) {
+    return {
+      code: 'NON_FAST_FORWARD',
+      titleZh: '远程存在更新的提交，推送被拒绝',
+      titleEn: 'Push rejected due to remote updates',
+      hintZh: '请先执行拉取（Pull）合并远程最新提交后再推送；如确需覆盖远程历史，请谨慎使用强制推送。',
+      hintEn: 'Pull remote changes before pushing, or use force push carefully if rewriting history.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (
+    lower.includes('has no upstream branch') ||
+    lower.includes('no tracking information') ||
+    lower.includes('does not appear to be a git repository')
+  ) {
+    return {
+      code: 'NO_UPSTREAM',
+      titleZh: '当前分支尚未关联远程上游分支',
+      titleEn: 'No upstream tracking branch configured',
+      hintZh: '请确认仓库已配置远程仓库，或在推送时自动建立上游追踪关联。',
+      hintEn: 'Make sure a remote is configured or publish this branch with upstream tracking.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('is not fully merged')) {
+    return {
+      code: 'BRANCH_NOT_MERGED',
+      titleZh: '该分支包含尚未合并的提交',
+      titleEn: 'Branch is not fully merged',
+      hintZh: '普通删除已被阻止以保护提交历史。如确认不再需要这些提交，可选择强制删除。',
+      hintEn: 'Safe delete was blocked to preserve unmerged commits. Use force delete only if sure.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('already exists')) {
+    return {
+      code: 'BRANCH_EXISTS',
+      titleZh: '同名的分支或标签已存在',
+      titleEn: 'Branch or tag already exists',
+      hintZh: '请更换其他名称后重试。',
+      hintEn: 'Please pick a different name and try again.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('index.lock') || lower.includes('unable to create') && lower.includes('.lock')) {
+    return {
+      code: 'LOCK_FAILED',
+      titleZh: '仓库当前被其他 Git 进程锁定',
+      titleEn: 'Repository is locked by another Git process',
+      hintZh: '可能正有 IDE 或终端在执行 Git 写操作，请稍后重试。',
+      hintEn: 'Another Git process may be writing to this repository. Retry shortly.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('hook') || lower.includes('pre-commit') || lower.includes('commit-msg')) {
+    return {
+      code: 'HOOK_FAILED',
+      titleZh: 'Git 钩子脚本 (Hook) 检查未通过',
+      titleEn: 'Git hook rejected the operation',
+      hintZh: '请展开底部命令日志查看钩子脚本返回的具体检查错误。',
+      hintEn: 'Open the command log drawer to inspect the hook output.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('patch does not apply') || lower.includes('corrupt patch')) {
+    return {
+      code: 'PATCH_FAILED',
+      titleZh: '局部改动应用失败',
+      titleEn: 'Failed to apply partial patch',
+      hintZh: '文件内容可能已发生变化，请刷新差异后重新选择代码块或行。',
+      hintEn: 'File contents may have changed. Refresh the diff and try again.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (lower.includes('nothing to commit')) {
+    return {
+      code: 'NOTHING_TO_COMMIT',
+      titleZh: '暂存区没有可提交的更改',
+      titleEn: 'Nothing staged to commit',
+      hintZh: '请先将需要提交的文件或代码块添加到“已暂存”区域。',
+      hintEn: 'Stage at least one file or hunk before committing.',
+      rawMessage,
+      command
+    }
+  }
+
+  return {
+    code: 'UNKNOWN',
+    titleZh: 'Git 命令执行失败',
+    titleEn: 'Git command failed',
+    hintZh: '可展开底部命令日志查看原始 Git 输出，快速定位具体原因。',
+    hintEn: 'Expand the command log drawer below to inspect the raw Git output.',
+    rawMessage,
+    command
+  }
+}

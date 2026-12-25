@@ -1,0 +1,733 @@
+import { execFile, spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { classifyGitError } from '@shared/error-codes'
+import type { IpcResult } from '@shared/ipc'
+import type {
+  AvatarLookupRequest,
+  CommitQueryOptions,
+  ConflictResolutionStrategy,
+  PatchActionRequest,
+  ResetMode,
+  TerminalProfileId,
+  WorkflowControlAction
+} from '@shared/git-types'
+import type {
+  AppSettings,
+  GlobalGitIdentity,
+  TerminalPreference
+} from '@shared/settings-types'
+import type {
+  ForgeCreateIssueInput,
+  ForgeListQuery,
+  ForgeProviderId,
+  ForgeRepoTarget,
+  ForgeUpdateItemInput
+} from '@shared/forge-types'
+import { GitCommandError } from '../git/executor'
+import { GitService } from '../git/service'
+import { RepoWatcher } from '../git/watcher'
+import { SettingsStore } from '../store/settings'
+import { IntegratedTerminalManager } from '../terminal/manager'
+import { AvatarService } from '../avatar/service'
+import { ForgeService } from '../forge/service'
+import { RepoFsService } from '../fs/service'
+import { UpdaterService } from '../updater/service'
+
+async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
+  try {
+    const data = await fn()
+    return { ok: true, data }
+  } catch (err) {
+    if (err instanceof GitCommandError) {
+      return {
+        ok: false,
+        error: classifyGitError(err.message, err.command)
+      }
+    }
+    const raw = err instanceof Error ? err.message : String(err)
+    return {
+      ok: false,
+      error: classifyGitError(raw)
+    }
+  }
+}
+
+let cachedSystemFonts: string[] | null = null
+
+function queryInstalledSystemFonts(): Promise<string[]> {
+  if (cachedSystemFonts) return Promise.resolve(cachedSystemFonts)
+
+  return new Promise((resolveFonts) => {
+    if (process.platform === 'win32') {
+      execFile(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name | Sort-Object -Unique'
+        ],
+        { windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8' },
+        (err, stdout) => {
+          if (err || !stdout) {
+            resolveFonts([])
+            return
+          }
+          const list = stdout
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter((s) => Boolean(s) && !s.startsWith('@'))
+          cachedSystemFonts = Array.from(new Set(list))
+          resolveFonts(cachedSystemFonts)
+        }
+      )
+      return
+    }
+
+    execFile(
+      'fc-list',
+      [':', 'family'],
+      { maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8' },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolveFonts([])
+          return
+        }
+        const names = new Set<string>()
+        for (const line of stdout.split(/\r?\n/)) {
+          for (const part of line.split(',')) {
+            const clean = part.trim()
+            if (clean) names.add(clean)
+          }
+        }
+        cachedSystemFonts = Array.from(names).sort((a, b) => a.localeCompare(b))
+        resolveFonts(cachedSystemFonts)
+      }
+    )
+  })
+}
+
+function openExternalTerminal(cwd: string, pref: TerminalPreference = 'auto'): void {
+  if (process.platform === 'win32') {
+    const escapedCwd = cwd.replace(/'/g, "''")
+    let args: string[]
+    if (pref === 'wt') {
+      args = ['/c', 'start', 'wt.exe', '-d', cwd]
+    } else if (pref === 'cmd') {
+      args = ['/c', 'start', 'cmd.exe', '/K', `cd /d "${cwd}"`]
+    } else if (pref === 'git-bash') {
+      args = ['/c', 'start', '', 'C:\\Program Files\\Git\\git-bash.exe', `--cd=${cwd}`]
+    } else if (pref === 'powershell') {
+      args = [
+        '/c',
+        'start',
+        'powershell.exe',
+        '-NoExit',
+        '-Command',
+        `Set-Location -LiteralPath '${escapedCwd}'`
+      ]
+    } else if (pref === 'wsl') {
+      args = ['/c', 'start', 'wsl.exe', '--cd', cwd]
+    } else {
+      args = [
+        '/c',
+        'start',
+        'pwsh.exe',
+        '-NoExit',
+        '-Command',
+        `Set-Location -LiteralPath '${escapedCwd}'`
+      ]
+    }
+    const child = spawn('cmd.exe', args, {
+      cwd,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false
+    })
+    child.unref()
+  } else if (process.platform === 'darwin') {
+    const child = spawn('open', ['-a', 'Terminal', cwd], { detached: true, stdio: 'ignore' })
+    child.unref()
+  } else {
+    const child = spawn('x-terminal-emulator', [], { cwd, detached: true, stdio: 'ignore' })
+    child.unref()
+  }
+}
+
+export function registerIpcHandlers(
+  gitService: GitService,
+  watcher: RepoWatcher,
+  terminalManager: IntegratedTerminalManager,
+  avatarService: AvatarService,
+  forgeService: ForgeService,
+  repoFsService: RepoFsService,
+  updaterService: UpdaterService,
+  settingsStore: SettingsStore,
+  getMainWindow: () => BrowserWindow | null,
+  onAppearanceUpdated?: (settings: AppSettings) => void
+): void {
+  const broadcast = (channel: string, payload: unknown): void => {
+    const win = getMainWindow()
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(channel, payload)
+    }
+  }
+
+  gitService.executor.subscribeLogs((entry) => broadcast('event:commandLog', entry))
+  gitService.scheduler.subscribe((event) => broadcast('event:taskStatus', event))
+  watcher.subscribe((event) => broadcast('event:repoChanged', event))
+  terminalManager.subscribe((event) => broadcast('event:terminalEvent', event))
+  updaterService.subscribe((state) => broadcast('event:updateState', state))
+
+  // Window controls
+  ipcMain.handle('window:minimize', () => {
+    getMainWindow()?.minimize()
+  })
+  ipcMain.handle('window:toggleMaximize', () => {
+    const win = getMainWindow()
+    if (!win) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+  ipcMain.handle('window:close', () => {
+    getMainWindow()?.close()
+  })
+  ipcMain.handle('window:isMaximized', () => Boolean(getMainWindow()?.isMaximized()))
+
+  // App info & auto-updater
+  ipcMain.handle('app:getInfo', () => updaterService.getAppInfo())
+  ipcMain.handle('updater:getState', () => updaterService.getState())
+  ipcMain.handle('updater:check', () => updaterService.checkForUpdates({ silent: false }))
+  ipcMain.handle('updater:download', () => wrapIpc(() => updaterService.downloadUpdate()))
+  ipcMain.handle('updater:install', () => {
+    updaterService.installUpdate()
+  })
+
+  // Settings & repo management
+  ipcMain.handle('app:getSettings', () => settingsStore.get())
+  ipcMain.handle('app:updateSettings', (_e, partial: Partial<AppSettings>) => {
+    const next = settingsStore.update(partial)
+    if (partial.theme) {
+      nativeTheme.themeSource = next.theme
+    }
+    if (
+      partial.glassEnabled !== undefined ||
+      partial.theme !== undefined ||
+      partial.layoutMode !== undefined ||
+      partial.zoomFactor !== undefined ||
+      partial.closeToTray !== undefined ||
+      partial.locale !== undefined
+    ) {
+      onAppearanceUpdated?.(next)
+    }
+    return next
+  })
+
+  ipcMain.handle('git:getGlobalIdentity', () => wrapIpc(() => gitService.getGlobalGitIdentity()))
+  ipcMain.handle('git:setGlobalIdentity', (_e, identity: GlobalGitIdentity) =>
+    wrapIpc(() => gitService.setGlobalGitIdentity(identity))
+  )
+
+  ipcMain.handle('repo:listSummaries', async (_e, paths: string[]) => {
+    return Promise.all(paths.map((p) => gitService.getRepoSummary(p)))
+  })
+
+  ipcMain.handle('dialog:pickRepoFolder', async () => {
+    const win = getMainWindow()
+    const result = win
+      ? await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+      : await dialog.showOpenDialog({ properties: ['openDirectory'] })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+
+  ipcMain.handle('repo:validate', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.validateRepo(repoPath))
+  )
+
+  ipcMain.handle('repo:scan', (_e, targetPath: string, maxDepth?: number) =>
+    wrapIpc(() =>
+      gitService.scanRepoPath(targetPath, maxDepth ?? settingsStore.get().repoScanDepth ?? 2)
+    )
+  )
+
+  ipcMain.handle('repo:clone', (_e, url: string, parentDir: string, folderName?: string) =>
+    wrapIpc(() => gitService.cloneRepo(url, parentDir, folderName))
+  )
+
+  ipcMain.handle('repo:init', (_e, targetDir: string, initialBranch?: string) =>
+    wrapIpc(() => gitService.initRepo(targetDir, initialBranch))
+  )
+
+  ipcMain.handle('repo:watch', async (_e, repoPath: string | null) => {
+    await watcher.watch(repoPath)
+  })
+
+  // System actions
+  ipcMain.handle('system:openInTerminal', (_e, repoPath: string) =>
+    wrapIpc(async () => {
+      openExternalTerminal(repoPath, settingsStore.get().preferredTerminal)
+    })
+  )
+
+  ipcMain.handle('system:showInExplorer', (_e, targetPath: string) =>
+    wrapIpc(async () => {
+      shell.showItemInFolder(targetPath)
+    })
+  )
+
+  ipcMain.handle('system:openFile', (_e, repoPath: string, relativePath: string) =>
+    wrapIpc(async () => {
+      const errMsg = await shell.openPath(join(repoPath, relativePath))
+      if (errMsg) throw new Error(errMsg)
+    })
+  )
+
+  ipcMain.handle('system:openExternalUrl', (_e, url: string) =>
+    wrapIpc(async () => {
+      if (!/^https?:\/\//i.test(url)) {
+        throw new Error('Only HTTP/HTTPS URLs are supported')
+      }
+      await shell.openExternal(url)
+    })
+  )
+
+  ipcMain.handle('system:copyClipboard', (_e, text: string) => {
+    clipboard.writeText(text)
+  })
+
+  ipcMain.handle('system:readClipboard', () => clipboard.readText())
+
+  ipcMain.handle('system:listFonts', () => queryInstalledSystemFonts())
+  ipcMain.handle('avatar:resolve', (_e, requests: AvatarLookupRequest[]) =>
+    avatarService.resolveMany(requests)
+  )
+
+  ipcMain.handle('logs:get', (_e, repoPath?: string) => gitService.executor.getLogs(repoPath))
+  ipcMain.handle('logs:clear', () => gitService.executor.clearLogs())
+
+  // Integrated terminal handlers (real PTY)
+  ipcMain.handle('terminal:listProfiles', () => terminalManager.listProfiles())
+  ipcMain.handle(
+    'terminal:create',
+    (
+      _e,
+      repoPath: string,
+      options?: { profileId?: TerminalProfileId; cols?: number; rows?: number }
+    ) =>
+      wrapIpc(async () =>
+        terminalManager.createSession(repoPath, settingsStore.get().preferredTerminal, options)
+      )
+  )
+  ipcMain.handle('terminal:write', (_e, sessionId: string, data: string) => {
+    terminalManager.write(sessionId, data)
+  })
+  ipcMain.handle('terminal:resize', (_e, sessionId: string, cols: number, rows: number) => {
+    terminalManager.resize(sessionId, cols, rows)
+  })
+  ipcMain.handle('terminal:kill', (_e, sessionId: string) => {
+    terminalManager.kill(sessionId)
+  })
+
+  // Git read handlers
+  ipcMain.handle('git:getStatus', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.getStatus(repoPath))
+  )
+
+  ipcMain.handle('git:getRefs', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.getRefs(repoPath))
+  )
+
+  ipcMain.handle(
+    'git:getFileDiff',
+    (
+      _e,
+      repoPath: string,
+      filePath: string,
+      options: {
+        staged: boolean
+        untracked?: boolean
+        ignoreWhitespace?: boolean
+        contextLines?: number
+      }
+    ) => wrapIpc(() => gitService.getFileDiff(repoPath, filePath, options))
+  )
+
+  ipcMain.handle('git:getCommitGraph', (_e, repoPath: string, options: CommitQueryOptions) =>
+    wrapIpc(() => gitService.getCommitGraph(repoPath, options))
+  )
+
+  ipcMain.handle('git:getCommitDetail', (_e, repoPath: string, hash: string) =>
+    wrapIpc(() => gitService.getCommitDetail(repoPath, hash))
+  )
+
+  ipcMain.handle(
+    'git:getCommitFileDiff',
+    (
+      _e,
+      repoPath: string,
+      hash: string,
+      filePath: string,
+      ignoreWhitespace?: boolean,
+      contextLines?: number
+    ) =>
+      wrapIpc(() =>
+        gitService.getCommitFileDiff(repoPath, hash, filePath, ignoreWhitespace, contextLines)
+      )
+  )
+
+  ipcMain.handle('git:getStashDetail', (_e, repoPath: string, stashRef: string) =>
+    wrapIpc(() => gitService.getStashDetail(repoPath, stashRef))
+  )
+
+  ipcMain.handle(
+    'git:getStashFileDiff',
+    (
+      _e,
+      repoPath: string,
+      stashRef: string,
+      filePath: string,
+      ignoreWhitespace?: boolean,
+      contextLines?: number
+    ) =>
+      wrapIpc(() =>
+        gitService.getStashFileDiff(repoPath, stashRef, filePath, ignoreWhitespace, contextLines)
+      )
+  )
+
+  ipcMain.handle('git:getLastCommitMessage', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.getLastCommitMessage(repoPath))
+  )
+
+  ipcMain.handle('git:getReflog', (_e, repoPath: string, limit?: number) =>
+    wrapIpc(() => gitService.getReflog(repoPath, limit))
+  )
+
+  ipcMain.handle('git:getFileHistory', (_e, repoPath: string, filePath: string, limit?: number) =>
+    wrapIpc(() => gitService.getFileHistory(repoPath, filePath, limit))
+  )
+
+  // Git write handlers
+  ipcMain.handle('git:stageFiles', (_e, repoPath: string, paths: string[]) =>
+    wrapIpc(() => gitService.stageFiles(repoPath, paths))
+  )
+
+  ipcMain.handle('git:unstageFiles', (_e, repoPath: string, paths: string[]) =>
+    wrapIpc(() => gitService.unstageFiles(repoPath, paths))
+  )
+
+  ipcMain.handle('git:stageAll', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.stageAll(repoPath))
+  )
+
+  ipcMain.handle('git:unstageAll', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.unstageAll(repoPath))
+  )
+
+  ipcMain.handle(
+    'git:discardFiles',
+    (_e, repoPath: string, files: Array<{ path: string; untracked?: boolean }>) =>
+      wrapIpc(() => gitService.discardFiles(repoPath, files))
+  )
+
+  ipcMain.handle('git:applyPatchAction', (_e, req: PatchActionRequest) =>
+    wrapIpc(() => gitService.applyPatchAction(req))
+  )
+
+  ipcMain.handle(
+    'git:commit',
+    (
+      _e,
+      repoPath: string,
+      options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
+    ) => wrapIpc(() => gitService.commit(repoPath, options))
+  )
+
+  ipcMain.handle('git:addToGitignore', (_e, repoPath: string, pattern: string) =>
+    wrapIpc(() => gitService.addToGitignore(repoPath, pattern))
+  )
+
+  ipcMain.handle(
+    'git:resolveConflict',
+    (_e, repoPath: string, filePath: string, strategy: ConflictResolutionStrategy) =>
+      wrapIpc(() => gitService.resolveConflict(repoPath, filePath, strategy))
+  )
+
+  ipcMain.handle('git:workflowControl', (_e, repoPath: string, action: WorkflowControlAction) =>
+    wrapIpc(() => gitService.workflowControl(repoPath, action))
+  )
+
+  ipcMain.handle('git:checkout', (_e, repoPath: string, target: string, isRemoteBranch?: boolean) =>
+    wrapIpc(() => gitService.checkout(repoPath, target, isRemoteBranch))
+  )
+
+  ipcMain.handle(
+    'git:createBranch',
+    (_e, repoPath: string, name: string, startPoint?: string, checkoutAfter?: boolean) =>
+      wrapIpc(() => gitService.createBranch(repoPath, name, startPoint, checkoutAfter))
+  )
+
+  ipcMain.handle('git:renameBranch', (_e, repoPath: string, oldName: string, newName: string) =>
+    wrapIpc(() => gitService.renameBranch(repoPath, oldName, newName))
+  )
+
+  ipcMain.handle('git:deleteBranch', (_e, repoPath: string, name: string, force?: boolean) =>
+    wrapIpc(() => gitService.deleteBranch(repoPath, name, force))
+  )
+
+  ipcMain.handle(
+    'git:deleteRemoteBranch',
+    (_e, repoPath: string, remoteName: string, branchName: string) =>
+      wrapIpc(() => gitService.deleteRemoteBranch(repoPath, remoteName, branchName))
+  )
+
+  ipcMain.handle('git:merge', (_e, repoPath: string, sourceRef: string) =>
+    wrapIpc(() => gitService.merge(repoPath, sourceRef))
+  )
+
+  ipcMain.handle('git:rebase', (_e, repoPath: string, targetRef: string) =>
+    wrapIpc(() => gitService.rebase(repoPath, targetRef))
+  )
+
+  ipcMain.handle(
+    'git:createTag',
+    (_e, repoPath: string, name: string, targetHash: string, message?: string) =>
+      wrapIpc(() => gitService.createTag(repoPath, name, targetHash, message))
+  )
+
+  ipcMain.handle('git:deleteTag', (_e, repoPath: string, name: string) =>
+    wrapIpc(() => gitService.deleteTag(repoPath, name))
+  )
+
+  ipcMain.handle('git:pushTag', (_e, repoPath: string, tagName: string, remote?: string) =>
+    wrapIpc(() => gitService.pushTag(repoPath, tagName, remote))
+  )
+
+  ipcMain.handle('git:pushAllTags', (_e, repoPath: string, remote?: string) =>
+    wrapIpc(() => gitService.pushAllTags(repoPath, remote))
+  )
+
+  ipcMain.handle('git:deleteRemoteTag', (_e, repoPath: string, tagName: string, remote?: string) =>
+    wrapIpc(() => gitService.deleteRemoteTag(repoPath, tagName, remote))
+  )
+
+  ipcMain.handle('git:cherryPick', (_e, repoPath: string, hash: string) =>
+    wrapIpc(() => gitService.cherryPick(repoPath, hash))
+  )
+
+  ipcMain.handle('git:revertCommit', (_e, repoPath: string, hash: string) =>
+    wrapIpc(() => gitService.revertCommit(repoPath, hash))
+  )
+
+  ipcMain.handle('git:resetToCommit', (_e, repoPath: string, hash: string, mode: ResetMode) =>
+    wrapIpc(() => gitService.resetToCommit(repoPath, hash, mode))
+  )
+
+  ipcMain.handle(
+    'git:stashPush',
+    (
+      _e,
+      repoPath: string,
+      options: {
+        message?: string
+        includeUntracked?: boolean
+        keepIndex?: boolean
+        paths?: string[]
+      }
+    ) => wrapIpc(() => gitService.stashPush(repoPath, options))
+  )
+
+  ipcMain.handle('git:stashApply', (_e, repoPath: string, stashRef: string) =>
+    wrapIpc(() => gitService.stashApply(repoPath, stashRef))
+  )
+
+  ipcMain.handle('git:stashPop', (_e, repoPath: string, stashRef: string) =>
+    wrapIpc(() => gitService.stashPop(repoPath, stashRef))
+  )
+
+  ipcMain.handle('git:stashDrop', (_e, repoPath: string, stashRef: string) =>
+    wrapIpc(() => gitService.stashDrop(repoPath, stashRef))
+  )
+
+  ipcMain.handle('git:stashBranch', (_e, repoPath: string, branchName: string, stashRef: string) =>
+    wrapIpc(() => gitService.stashBranch(repoPath, branchName, stashRef))
+  )
+
+  ipcMain.handle('git:stashClear', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.stashClear(repoPath))
+  )
+
+  ipcMain.handle('git:addRemote', (_e, repoPath: string, name: string, url: string) =>
+    wrapIpc(() => gitService.addRemote(repoPath, name, url))
+  )
+
+  ipcMain.handle('git:setRemoteUrl', (_e, repoPath: string, name: string, url: string) =>
+    wrapIpc(() => gitService.setRemoteUrl(repoPath, name, url))
+  )
+
+  ipcMain.handle('git:removeRemote', (_e, repoPath: string, name: string) =>
+    wrapIpc(() => gitService.removeRemote(repoPath, name))
+  )
+
+  ipcMain.handle(
+    'git:addWorktree',
+    (
+      _e,
+      repoPath: string,
+      targetPath: string,
+      branch: string,
+      createNewBranch?: boolean,
+      startPoint?: string
+    ) => wrapIpc(() => gitService.addWorktree(repoPath, targetPath, branch, createNewBranch, startPoint))
+  )
+
+  ipcMain.handle('git:removeWorktree', (_e, repoPath: string, worktreePath: string, force?: boolean) =>
+    wrapIpc(() => gitService.removeWorktree(repoPath, worktreePath, force))
+  )
+
+  ipcMain.handle('git:pruneWorktrees', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.pruneWorktrees(repoPath))
+  )
+
+  ipcMain.handle('git:fetch', (_e, repoPath: string, remote?: string) =>
+    wrapIpc(() => gitService.fetch(repoPath, remote))
+  )
+
+  ipcMain.handle('git:pull', (_e, repoPath: string) => wrapIpc(() => gitService.pull(repoPath)))
+
+  ipcMain.handle(
+    'git:push',
+    (_e, repoPath: string, options?: { forceWithLease?: boolean; setUpstream?: boolean }) =>
+      wrapIpc(() => gitService.push(repoPath, options))
+  )
+
+  // Repository file explorer (read-only)
+  ipcMain.handle('fs:readDir', (_e, repoPath: string, relPath?: string) =>
+    wrapIpc(() => repoFsService.readDirectory(repoPath, relPath))
+  )
+
+  ipcMain.handle('fs:searchFiles', (_e, repoPath: string, query: string) =>
+    wrapIpc(() => repoFsService.searchFiles(repoPath, query))
+  )
+
+  ipcMain.handle('fs:readFile', (_e, repoPath: string, relPath: string) =>
+    wrapIpc(() => repoFsService.readFileContent(repoPath, relPath))
+  )
+
+  ipcMain.handle(
+    'fs:writeFile',
+    (
+      _e,
+      repoPath: string,
+      relPath: string,
+      content: string,
+      options?: { expectedMtimeMs?: number; force?: boolean }
+    ) => wrapIpc(() => repoFsService.writeFileContent(repoPath, relPath, content, options))
+  )
+
+  // Multi-forge (GitHub / Gitee / GitLab / extensible) handlers
+  ipcMain.handle('forge:detectRepo', (_e, repoPath: string) =>
+    wrapIpc(async () => {
+      const refs = await gitService.getRefs(repoPath)
+      return forgeService.detectFromRemotes(refs.remoteDetails, settingsStore.get().forgeTokens)
+    })
+  )
+
+  ipcMain.handle(
+    'forge:testAuth',
+    (_e, provider: ForgeProviderId, token?: string, host?: string) =>
+      forgeService.testAuth(provider, settingsStore.get().forgeTokens, token, host)
+  )
+
+  ipcMain.handle(
+    'forge:listPullRequests',
+    (_e, target: ForgeRepoTarget, query: ForgeListQuery) =>
+      wrapIpc(() => forgeService.listPullRequests(target, query, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle('forge:getPullRequestDetail', (_e, target: ForgeRepoTarget, number: number) =>
+    wrapIpc(() =>
+      forgeService.getPullRequestDetail(target, number, settingsStore.get().forgeTokens)
+    )
+  )
+
+  ipcMain.handle('forge:listIssues', (_e, target: ForgeRepoTarget, query: ForgeListQuery) =>
+    wrapIpc(() => forgeService.listIssues(target, query, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle('forge:getIssueDetail', (_e, target: ForgeRepoTarget, number: number) =>
+    wrapIpc(() => forgeService.getIssueDetail(target, number, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle(
+    'forge:createIssue',
+    (_e, target: ForgeRepoTarget, input: ForgeCreateIssueInput) =>
+      wrapIpc(() => forgeService.createIssue(target, input, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle(
+    'forge:createComment',
+    (_e, target: ForgeRepoTarget, kind: 'pr' | 'issue', number: number, body: string) =>
+      wrapIpc(() =>
+        forgeService.createComment(target, kind, number, body, settingsStore.get().forgeTokens)
+      )
+  )
+
+  ipcMain.handle(
+    'forge:updateItem',
+    (
+      _e,
+      target: ForgeRepoTarget,
+      kind: 'pr' | 'issue',
+      number: number,
+      input: ForgeUpdateItemInput
+    ) =>
+      wrapIpc(() =>
+        forgeService.updateItem(target, kind, number, input, settingsStore.get().forgeTokens)
+      )
+  )
+
+  ipcMain.handle(
+    'forge:updateComment',
+    (
+      _e,
+      target: ForgeRepoTarget,
+      kind: 'pr' | 'issue',
+      number: number,
+      commentId: string,
+      body: string
+    ) =>
+      wrapIpc(() =>
+        forgeService.updateComment(
+          target,
+          kind,
+          number,
+          commentId,
+          body,
+          settingsStore.get().forgeTokens
+        )
+      )
+  )
+
+  ipcMain.handle(
+    'forge:deleteComment',
+    (_e, target: ForgeRepoTarget, kind: 'pr' | 'issue', number: number, commentId: string) =>
+      wrapIpc(() =>
+        forgeService.deleteComment(
+          target,
+          kind,
+          number,
+          commentId,
+          settingsStore.get().forgeTokens
+        )
+      )
+  )
+
+  ipcMain.handle(
+    'forge:checkoutPr',
+    (_e, repoPath: string, target: ForgeRepoTarget, number: number, fetchRef: string) =>
+      wrapIpc(() =>
+        gitService.checkoutForgePr(repoPath, target.remoteName, fetchRef, `pr-${number}`)
+      )
+  )
+}

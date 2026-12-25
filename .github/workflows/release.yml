@@ -1,0 +1,162 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish artifacts to GitHub Release (otherwise upload as workflow artifacts only)'
+        type: boolean
+        default: false
+      notes_file:
+        description: 'Optional relative path to a custom Markdown release notes file (e.g. release-notes/v0.2.0.md)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Draft Release & Sync Notes
+    if: github.event_name == 'push' || inputs.publish_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Create or update draft release from local notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NOTES_FILE: ${{ inputs.notes_file }}
+        run: node scripts/sync-release-notes.mjs prepare
+
+  build:
+    name: Build & Package (${{ matrix.name }})
+    needs: prepare
+    if: always() && (needs.prepare.result == 'success' || needs.prepare.result == 'skipped')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            platform_args: --win nsis portable --x64
+          - name: macOS arm64 & x64
+            os: macos-latest
+            platform_args: --mac dmg zip --arm64 --x64
+          - name: Linux x64
+            os: ubuntu-latest
+            platform_args: --linux AppImage deb --x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Linux native build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential python3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Rebuild node-pty on Linux
+        if: runner.os == 'Linux'
+        run: pnpm rebuild node-pty
+
+      - name: Typecheck & build bundles
+        run: |
+          pnpm run typecheck
+          pnpm run build
+
+      - name: Package installers (Windows custom OS-adaptive installer + portable)
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          node scripts/build-win-installer.mjs --out "release/${VER}"
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.publish_release }}" = "true" ]; then
+            node scripts/sync-release-notes.mjs upload \
+              "release/${VER}/ClearGit-Setup-${VER}-win-x64.exe" \
+              "release/${VER}/ClearGit-Portable-${VER}-win-x64.exe" \
+              "release/${VER}/latest.yml"
+          fi
+        shell: bash
+
+      - name: Package installers (macOS & Linux via electron-builder)
+        if: runner.os != 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_GH_IGNORE_TIME: true
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.publish_release }}" = "true" ]; then
+            pnpm exec electron-builder ${{ matrix.platform_args }} --publish always
+          else
+            pnpm exec electron-builder ${{ matrix.platform_args }} --publish never
+          fi
+        shell: bash
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cleargit-${{ runner.os }}
+          path: |
+            release/**/*.exe
+            release/**/*.dmg
+            release/**/*.zip
+            release/**/*.AppImage
+            release/**/*.deb
+            release/**/*.yml
+            release/**/*.blockmap
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    if: github.event_name == 'push' || inputs.publish_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Finalize and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/sync-release-notes.mjs publish

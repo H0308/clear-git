@@ -1,0 +1,359 @@
+export type FileStatusKind =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'untracked'
+  | 'unmerged'
+  | 'typechange'
+
+export interface FileChange {
+  path: string
+  oldPath?: string
+  status: FileStatusKind
+  staged: boolean
+  indexCode: string
+  worktreeCode: string
+}
+
+export interface RepoStatus {
+  repoPath: string
+  branch: string | null
+  headOid: string | null
+  detached: boolean
+  upstream: string | null
+  ahead: number
+  behind: number
+  staged: FileChange[]
+  unstaged: FileChange[]
+  untracked: FileChange[]
+  conflicted: FileChange[]
+  isMerging: boolean
+  isRebasing: boolean
+  isCherryPicking: boolean
+  isReverting: boolean
+  totalChanges: number
+}
+
+export interface BranchInfo {
+  name: string
+  fullName: string
+  isRemote: boolean
+  remoteName?: string
+  current: boolean
+  upstream?: string
+  ahead: number
+  behind: number
+  commitHash: string
+  subject: string
+  committerDate: string
+}
+
+export interface TagInfo {
+  name: string
+  hash: string
+  targetHash: string
+  message?: string
+  date?: string
+  isAnnotated: boolean
+}
+
+export interface StashEntry {
+  index: number
+  ref: string
+  message: string
+  branch: string
+  hash: string
+  date: string
+}
+
+export interface RemoteInfo {
+  name: string
+  fetchUrl: string
+  pushUrl: string
+}
+
+export interface WorktreeInfo {
+  path: string
+  head: string
+  branch: string | null
+  bare: boolean
+  detached: boolean
+  isMain: boolean
+}
+
+export interface ReflogEntry {
+  hash: string
+  shortHash: string
+  selector: string
+  action: string
+  subject: string
+  date: string
+}
+
+export interface FileHistoryEntry {
+  hash: string
+  shortHash: string
+  authorName: string
+  authorEmail: string
+  authorDate: string
+  subject: string
+  status: FileStatusKind
+  path: string
+}
+
+export type ConflictResolutionStrategy = 'ours' | 'theirs'
+
+export type WorkflowControlAction =
+  | 'merge-abort'
+  | 'rebase-abort'
+  | 'rebase-continue'
+  | 'cherry-pick-abort'
+  | 'revert-abort'
+
+export interface RepoRefs {
+  localBranches: BranchInfo[]
+  remoteBranches: BranchInfo[]
+  tags: TagInfo[]
+  stashes: StashEntry[]
+  remotes: string[]
+  remoteDetails: RemoteInfo[]
+  worktrees: WorktreeInfo[]
+}
+
+export type DiffLineType = 'context' | 'add' | 'del'
+
+export interface DiffLine {
+  id: string
+  type: DiffLineType
+  content: string
+  oldLineNumber: number | null
+  newLineNumber: number | null
+  noNewline?: boolean
+}
+
+export interface DiffHunk {
+  index: number
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  sectionHeading: string
+  lines: DiffLine[]
+}
+
+export interface FileDiff {
+  path: string
+  oldPath?: string
+  isBinary: boolean
+  isImage: boolean
+  isTooLarge: boolean
+  fileSizeBytes?: number
+  status: FileStatusKind
+  additions: number
+  deletions: number
+  hunks: DiffHunk[]
+  oldImageDataUrl?: string
+  newImageDataUrl?: string
+  language: string
+}
+
+export interface GraphRefBadge {
+  name: string
+  type: 'head' | 'local' | 'remote' | 'tag'
+  current?: boolean
+}
+
+export interface GraphEdge {
+  fromLane: number
+  toLane: number
+  colorIndex: number
+}
+
+export interface CommitNode {
+  hash: string
+  shortHash: string
+  parents: string[]
+  authorName: string
+  authorEmail: string
+  authorDate: string
+  timestamp: number
+  subject: string
+  body: string
+  refs: GraphRefBadge[]
+  lane: number
+  colorIndex: number
+  lanesIn: Array<{ lane: number; colorIndex: number }>
+  lanesOut: Array<{ lane: number; colorIndex: number }>
+  edgesToParents: GraphEdge[]
+  isHead: boolean
+  maxLanes: number
+}
+
+export interface CommitFileChange {
+  path: string
+  oldPath?: string
+  status: FileStatusKind
+  additions: number
+  deletions: number
+  isBinary: boolean
+}
+
+export interface CommitDetail {
+  hash: string
+  shortHash: string
+  parents: string[]
+  authorName: string
+  authorEmail: string
+  authorDate: string
+  committerName: string
+  committerEmail: string
+  committerDate: string
+  subject: string
+  body: string
+  files: CommitFileChange[]
+}
+
+export interface CommandLogEntry {
+  id: string
+  repoPath: string
+  command: string
+  args: string[]
+  cwd: string
+  startedAt: number
+  durationMs: number
+  exitCode: number | null
+  stdout: string
+  stderr: string
+  isWrite: boolean
+  status: 'running' | 'success' | 'error'
+}
+
+export interface RepoSummary {
+  path: string
+  name: string
+  branch: string | null
+  detached: boolean
+  changesCount: number
+  ahead: number
+  behind: number
+  exists: boolean
+}
+
+export interface RepoAddResolution {
+  kind: 'repo' | 'folder'
+  rootPath: string
+  rootName: string
+  repos: RepoSummary[]
+  truncated?: boolean
+}
+
+export type RefreshScope = 'status' | 'refs' | 'history' | 'stashes'
+
+export interface RepoChangeEvent {
+  repoPath: string
+  scopes: RefreshScope[]
+  timestamp: number
+}
+
+export interface TaskStatusEvent {
+  repoPath: string
+  activeWriteTasks: number
+  currentLabel?: string
+}
+
+export type ResetMode = 'soft' | 'mixed' | 'hard'
+
+export interface PatchActionRequest {
+  repoPath: string
+  filePath: string
+  staged: boolean
+  action: 'stage' | 'unstage' | 'discard'
+  hunkIndex: number
+  lineIds?: string[]
+  ignoreWhitespace?: boolean
+}
+
+export interface CommitQueryOptions {
+  scope: 'all' | 'current'
+  search?: string
+  author?: string
+  limit?: number
+  skip?: number
+}
+
+export interface LastCommitMessage {
+  subject: string
+  body: string
+}
+
+export type TerminalProfileId =
+  | 'pwsh'
+  | 'powershell'
+  | 'cmd'
+  | 'git-bash'
+  | 'wsl'
+  | 'zsh'
+  | 'bash'
+  | 'sh'
+
+export interface TerminalProfile {
+  id: TerminalProfileId
+  label: string
+  executable: string
+  args: string[]
+}
+
+export interface TerminalEvent {
+  sessionId: string
+  kind: 'data' | 'exit'
+  data: string
+  exitCode?: number
+}
+
+export interface TerminalSessionInfo {
+  sessionId: string
+  repoPath: string
+  profileId: TerminalProfileId
+  label: string
+  cwd: string
+}
+
+export interface AvatarLookupRequest {
+  email: string
+  name?: string
+  remoteUrl?: string
+  commitHash?: string
+  commitHashes?: string[]
+}
+
+export type AvatarSource = 'github' | 'gravatar' | 'cravatar' | 'none'
+
+export interface AvatarResolveResult {
+  dataUrl: string | null
+  source: AvatarSource
+}
+
+export interface RepoFsEntry {
+  name: string
+  relPath: string
+  kind: 'dir' | 'file'
+  size?: number
+  muted?: boolean
+}
+
+export interface RepoFileContent {
+  relPath: string
+  name: string
+  size: number
+  language: string
+  isBinary: boolean
+  isImage: boolean
+  isLarge: boolean
+  imageDataUrl?: string
+  content?: string
+  lineCount?: number
+  mtimeMs: number
+}

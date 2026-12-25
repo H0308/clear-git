@@ -1,0 +1,493 @@
+import { useEffect, useRef, useState } from 'react'
+import * as TooltipPrimitive from '@radix-ui/react-tooltip'
+import { Compass, Download, FolderPlus, Plus } from 'lucide-react'
+import { useAppStore } from '@renderer/stores/appStore'
+import { useI18n } from '@renderer/hooks/useI18n'
+import { RepoRail } from '@renderer/components/layout/RepoRail'
+import { RepoSidebar } from '@renderer/components/layout/RepoSidebar'
+import { TopToolbar } from '@renderer/components/layout/TopToolbar'
+import { StatusBarAndLogDrawer } from '@renderer/components/layout/StatusBarAndLogDrawer'
+import { ChangesView } from '@renderer/components/changes/ChangesView'
+import { HistoryView } from '@renderer/components/history/HistoryView'
+import { StashView } from '@renderer/components/history/StashView'
+import { ReflogView } from '@renderer/components/history/ReflogView'
+import { FileHistoryView } from '@renderer/components/history/FileHistoryView'
+import { FilesView } from '@renderer/components/files/FilesView'
+import { ForgeView } from '@renderer/components/forge/ForgeView'
+import { AppModals } from '@renderer/components/modals/AppModals'
+import { Button, ToastContainer } from '@renderer/components/ui/primitives'
+import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
+import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
+import { applyAppearanceToDocument } from '@renderer/utils/appearance'
+import { cn } from '@renderer/utils/cn'
+
+export function App() {
+  const { t, fmt } = useI18n()
+  const initApp = useAppStore((s) => s.initApp)
+  const initialized = useAppStore((s) => s.initialized)
+  const settings = useAppStore((s) => s.settings)
+  const activeRepoPath = settings.activeRepoPath
+  const activeView = useAppStore((s) => s.activeView)
+  const upsertCommandLog = useAppStore((s) => s.upsertCommandLog)
+  const setTaskStatus = useAppStore((s) => s.setTaskStatus)
+  const setUpdateState = useAppStore((s) => s.setUpdateState)
+  const pushToast = useAppStore((s) => s.pushToast)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+  const addRepository = useAppStore((s) => s.addRepository)
+  const setCloneModalOpen = useAppStore((s) => s.setCloneModalOpen)
+  const setInitModalOpen = useAppStore((s) => s.setInitModalOpen)
+  const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
+  const setOnboardingModalOpen = useAppStore((s) => s.setOnboardingModalOpen)
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
+  const setActiveView = useAppStore((s) => s.setActiveView)
+  const openReflog = useAppStore((s) => s.openReflog)
+  const setLogDrawerOpen = useAppStore((s) => s.setLogDrawerOpen)
+  const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
+  const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed)
+  const updateSettings = useAppStore((s) => s.updateSettings)
+
+  const [railWidth, setRailWidth] = useState(228)
+  const [draggingRail, setDraggingRail] = useState(false)
+  const railDragRef = useRef<{ x: number; startW: number } | null>(null)
+  const railElRef = useRef<HTMLElement>(null)
+
+  const [sidebarWidth, setSidebarWidth] = useState(224)
+  const [draggingSidebar, setDraggingSidebar] = useState(false)
+  const dragStartRef = useRef<{ x: number; startW: number } | null>(null)
+  const sidebarOuterRef = useRef<HTMLDivElement>(null)
+  const sidebarInnerRef = useRef<HTMLDivElement>(null)
+  const notifiedVersionRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const saved = settings.panelSizes.rail
+    if (saved && saved >= 180 && saved <= 340) {
+      setRailWidth(saved)
+    }
+  }, [settings.panelSizes.rail])
+
+  useEffect(() => {
+    const saved = settings.panelSizes.sidebar
+    if (saved && saved >= 185 && saved <= 320) {
+      setSidebarWidth(saved)
+    } else if (saved && saved > 320) {
+      setSidebarWidth(320)
+    }
+  }, [settings.panelSizes.sidebar])
+
+  const startRailResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    railDragRef.current = { x: e.clientX, startW: railWidth }
+    if (railElRef.current) railElRef.current.style.transition = 'none'
+    setDraggingRail(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    let latestW = railWidth
+    let rafId = 0
+
+    const applyWidth = () => {
+      rafId = 0
+      if (railElRef.current) railElRef.current.style.width = `${latestW}px`
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (!railDragRef.current) return
+      const next = Math.min(
+        340,
+        Math.max(180, railDragRef.current.startW + (ev.clientX - railDragRef.current.x))
+      )
+      latestW = Math.round(next)
+      if (!rafId) rafId = requestAnimationFrame(applyWidth)
+    }
+
+    const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      applyWidth()
+      if (railElRef.current) railElRef.current.style.transition = ''
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      setRailWidth(latestW)
+      setDraggingRail(false)
+      railDragRef.current = null
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      void updateSettings({
+        panelSizes: {
+          ...useAppStore.getState().settings.panelSizes,
+          rail: latestW
+        }
+      })
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startSidebarResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    dragStartRef.current = { x: e.clientX, startW: sidebarWidth }
+    if (sidebarOuterRef.current) sidebarOuterRef.current.style.transition = 'none'
+    setDraggingSidebar(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    let latestW = sidebarWidth
+    let rafId = 0
+
+    const applyWidth = () => {
+      rafId = 0
+      if (sidebarOuterRef.current) sidebarOuterRef.current.style.width = `${latestW}px`
+      if (sidebarInnerRef.current) sidebarInnerRef.current.style.width = `${latestW}px`
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return
+      const next = Math.min(
+        320,
+        Math.max(185, dragStartRef.current.startW + (ev.clientX - dragStartRef.current.x))
+      )
+      latestW = Math.round(next)
+      if (!rafId) rafId = requestAnimationFrame(applyWidth)
+    }
+
+    const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      applyWidth()
+      if (sidebarOuterRef.current) sidebarOuterRef.current.style.transition = ''
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      setSidebarWidth(latestW)
+      setDraggingSidebar(false)
+      dragStartRef.current = null
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      void updateSettings({
+        panelSizes: {
+          ...useAppStore.getState().settings.panelSizes,
+          sidebar: latestW
+        }
+      })
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  useEffect(() => {
+    void initApp()
+
+    const unsubLog = window.gitDesktop.onCommandLog((entry) => {
+      upsertCommandLog(entry)
+    })
+    const unsubTask = window.gitDesktop.onTaskStatus((event) => {
+      setTaskStatus(event.activeWriteTasks > 0 ? event : null)
+    })
+    const unsubRepo = window.gitDesktop.onRepoChanged((event) => {
+      const currentRepo = useAppStore.getState().settings.activeRepoPath
+      if (currentRepo && currentRepo.toLowerCase() === event.repoPath.toLowerCase()) {
+        void refreshActiveRepo(event.scopes)
+      }
+    })
+
+    let unsubUpdate: (() => void) | undefined
+    if (typeof window.gitDesktop.updaterGetState === 'function') {
+      void window.gitDesktop.updaterGetState().then((snapshot) => {
+        setUpdateState(snapshot)
+      })
+    }
+    if (typeof window.gitDesktop.onUpdateState === 'function') {
+      unsubUpdate = window.gitDesktop.onUpdateState((snapshot) => {
+        setUpdateState(snapshot)
+        if (
+          snapshot.status === 'available' &&
+          snapshot.release?.version &&
+          notifiedVersionRef.current !== snapshot.release.version
+        ) {
+          notifiedVersionRef.current = snapshot.release.version
+          pushToast({
+            kind: 'info',
+            title: t.toast.updateAvailableTitle,
+            detail: fmt(t.toast.updateAvailableDetail, { version: snapshot.release.tagName })
+          })
+        }
+      })
+    }
+
+    return () => {
+      unsubLog()
+      unsubTask()
+      unsubRepo()
+      unsubUpdate?.()
+    }
+  }, [initApp, upsertCommandLog, setTaskStatus, setUpdateState, pushToast, refreshActiveRepo, t, fmt])
+
+  // Follow OS dark/light preference dynamically when theme === 'system'
+  useEffect(() => {
+    if (settings.theme !== 'system' || !window.matchMedia) return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => applyAppearanceToDocument(useAppStore.getState().settings)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [settings.theme])
+
+  // Optional background auto-fetch
+  useEffect(() => {
+    if (!activeRepoPath || settings.autoFetchMinutes <= 0) return
+    const ms = settings.autoFetchMinutes * 60 * 1000
+    const timer = setInterval(async () => {
+      const state = useAppStore.getState()
+      if (!state.settings.activeRepoPath) return
+      if ((state.taskStatus?.activeWriteTasks ?? 0) > 0) return
+      if ((state.refs?.remotes.length ?? 0) === 0) return
+      const res = await window.gitDesktop.fetch(state.settings.activeRepoPath)
+      if (res.ok) {
+        await state.refreshActiveRepo(['status', 'refs', 'history'])
+      }
+    }, ms)
+    return () => clearInterval(timer)
+  }, [activeRepoPath, settings.autoFetchMinutes])
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod) return
+      const key = e.key.toLowerCase()
+      if (key === 'k') {
+        e.preventDefault()
+        setCommandPaletteOpen(!useAppStore.getState().commandPaletteOpen)
+      } else if (key === ',') {
+        e.preventDefault()
+        setSettingsModalOpen(!useAppStore.getState().settingsModalOpen)
+      } else if (key === '1') {
+        e.preventDefault()
+        setActiveView('changes')
+      } else if (key === '2') {
+        e.preventDefault()
+        setActiveView('history')
+      } else if (key === '3') {
+        e.preventDefault()
+        void openReflog()
+      } else if (key === '4') {
+        e.preventDefault()
+        setActiveView('files')
+      } else if (key === 'j') {
+        e.preventDefault()
+        setLogDrawerOpen(!useAppStore.getState().logDrawerOpen)
+      } else if (key === '`' || e.code === 'Backquote') {
+        e.preventDefault()
+        toggleBottomDrawer('terminal')
+      } else if (key === 'b') {
+        e.preventDefault()
+        void toggleSidebarCollapsed()
+      } else if (key === '=' || key === '+') {
+        e.preventDefault()
+        const cur = useAppStore.getState().settings.zoomFactor ?? 1
+        const next = Math.min(1.3, Math.round((cur + 0.05) * 100) / 100)
+        void updateSettings({ zoomFactor: next })
+      } else if (key === '-') {
+        e.preventDefault()
+        const cur = useAppStore.getState().settings.zoomFactor ?? 1
+        const next = Math.max(0.8, Math.round((cur - 0.05) * 100) / 100)
+        void updateSettings({ zoomFactor: next })
+      } else if (key === '0') {
+        e.preventDefault()
+        void updateSettings({ zoomFactor: 1 })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    setCommandPaletteOpen,
+    setSettingsModalOpen,
+    setActiveView,
+    openReflog,
+    setLogDrawerOpen,
+    toggleBottomDrawer,
+    toggleSidebarCollapsed,
+    updateSettings
+  ])
+
+  if (!initialized) {
+    return <div className="h-full w-full bg-bg-app" />
+  }
+
+  const isIslands = settings.layoutMode === 'islands'
+  const railCollapsed = Boolean(settings.railCollapsed)
+  const sidebarCollapsed = Boolean(settings.sidebarCollapsed)
+
+  return (
+    <TooltipPrimitive.Provider delayDuration={300}>
+      <div
+        className={cn(
+          'glass-shell flex h-full w-full flex-col overflow-hidden text-fg-primary',
+          isIslands ? 'bg-canvas' : 'bg-bg-app'
+        )}
+      >
+        {/* Top single-line modern toolbar */}
+        <TopToolbar />
+
+        {/* Middle main workspace area */}
+        <div className={cn('flex flex-1 min-h-0', isIslands && 'px-2 pb-2')}>
+          {/* Zone 1: Resizable & collapsible multi-repo rail */}
+          <RepoRail ref={railElRef} expandedWidth={railWidth} dragging={draggingRail} />
+
+          {/* Resize handle / Islands gap between RepoRail and right workspace */}
+          <div
+            role={railCollapsed ? undefined : 'separator'}
+            aria-orientation={railCollapsed ? undefined : 'vertical'}
+            onPointerDown={railCollapsed ? undefined : startRailResize}
+            className={cn(
+              'group relative z-20 shrink-0 select-none',
+              isIslands
+                ? railCollapsed
+                  ? 'w-2 bg-transparent'
+                  : 'w-2 cursor-col-resize bg-transparent'
+                : railCollapsed
+                  ? 'w-0'
+                  : 'w-0 cursor-col-resize before:absolute before:inset-y-0 before:-left-[4px] before:-right-[3px] before:content-[""]'
+            )}
+          >
+            {!railCollapsed && (
+              <span
+                className={cn(
+                  'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
+                  isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
+                  draggingRail ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                )}
+              />
+            )}
+          </div>
+
+          {/* Zone 2 & 3: Resizable sidebar + active content view */}
+          {!activeRepoPath ? (
+            <main
+              className={cn(
+                'flex flex-1 flex-col items-center justify-center bg-bg-app px-8 text-center',
+                isIslands && 'island-card'
+              )}
+            >
+              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-border-default bg-bg-surface text-accent shadow-sm">
+                <ClearGitMark className="h-8 w-8" />
+              </div>
+              <div className="mb-2 text-sm font-semibold tracking-[-0.025em] text-accent">
+                {t.app.name}
+              </div>
+              <h1 className="text-base font-semibold text-fg-primary">{t.app.welcomeTitle}</h1>
+              <p className="mt-2 max-w-[400px] text-xs text-fg-muted leading-relaxed">
+                {t.app.welcomeDesc}
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <Button variant="primary" size="md" onClick={() => void addRepository()}>
+                  <Plus className="h-4 w-4" />
+                  {t.app.addRepo}
+                </Button>
+                <Button size="md" onClick={() => setCloneModalOpen(true)}>
+                  <Download className="h-4 w-4" />
+                  {t.app.cloneRepo}
+                </Button>
+                <Button size="md" onClick={() => setInitModalOpen(true)}>
+                  <FolderPlus className="h-4 w-4" />
+                  {t.app.initRepo}
+                </Button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnboardingModalOpen(true)}
+                className="mt-4 inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-accent transition-colors"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>{t.onboarding.openGuideBtn}</span>
+              </button>
+            </main>
+          ) : (
+            <div className="flex flex-1 min-w-0 h-full">
+              {/* Smoothly animated collapsible & resizable RepoSidebar */}
+              <div
+                ref={sidebarOuterRef}
+                style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
+                className={cn(
+                  'h-full shrink-0 overflow-x-clip overflow-y-visible',
+                  !draggingSidebar &&
+                    'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+                )}
+              >
+                <div
+                  ref={sidebarInnerRef}
+                  style={{ width: sidebarWidth }}
+                  className={cn(
+                    'h-full transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    sidebarCollapsed
+                      ? 'opacity-0 -translate-x-4 pointer-events-none'
+                      : 'opacity-100 translate-x-0'
+                  )}
+                >
+                  <RepoSidebar />
+                </div>
+              </div>
+
+              {/* Resize handle between RepoSidebar and main workspace */}
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                onPointerDown={sidebarCollapsed ? undefined : startSidebarResize}
+                className={cn(
+                  'group relative z-20 shrink-0 select-none',
+                  !draggingSidebar &&
+                    'transition-[width,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
+                  sidebarCollapsed
+                    ? 'w-0 opacity-0 pointer-events-none'
+                    : isIslands
+                      ? 'w-2 cursor-col-resize bg-transparent'
+                      : 'w-[1px] cursor-col-resize bg-border-subtle hover:bg-accent before:absolute before:inset-y-0 before:-left-[3px] before:-right-[3px] before:content-[""]'
+                )}
+              >
+                {isIslands && !sidebarCollapsed && (
+                  <span
+                    className={cn(
+                      'pointer-events-none absolute inset-y-0 left-1/2 my-auto h-9 w-[2px] -translate-x-1/2 rounded-full transition-colors duration-150',
+                      draggingSidebar ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                    )}
+                  />
+                )}
+              </div>
+
+              {/* Main workspace view */}
+              <div className="flex-1 min-w-0 h-full">
+                <div key={activeView} className="ui-view-enter h-full w-full">
+                  {activeView === 'changes' ? (
+                    <ChangesView />
+                  ) : activeView === 'history' ? (
+                    <HistoryView />
+                  ) : activeView === 'files' ? (
+                    <FilesView />
+                  ) : activeView === 'stash' ? (
+                    <StashView />
+                  ) : activeView === 'reflog' ? (
+                    <ReflogView />
+                  ) : activeView === 'prs' ? (
+                    <ForgeView kind="pr" />
+                  ) : activeView === 'issues' ? (
+                    <ForgeView kind="issue" />
+                  ) : (
+                    <FileHistoryView />
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Zone 4: Bottom status bar & collapsible command log drawer */}
+        <StatusBarAndLogDrawer />
+
+        {/* Global modals, command palette, tooltips & toast notifications */}
+        <AppModals />
+        <ToastContainer />
+        <GlobalTooltip />
+      </div>
+    </TooltipPrimitive.Provider>
+  )
+}
