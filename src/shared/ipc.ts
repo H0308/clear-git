@@ -29,6 +29,7 @@ import type {
 import type { CommitGraphWire } from './commit-graph-codec'
 import type { FriendlyGitError } from './error-codes'
 import type { AppSettings, GlobalGitIdentity } from './settings-types'
+import type { AiModelInfo, AiSecretStatus, AiTaskEvent, AiTaskRequest } from './ai-types'
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
 import type {
   ForgeAuthTestResult,
@@ -339,7 +340,18 @@ export interface GitDesktopAPI {
     action: ForgeCiRunAction
   ) => Promise<IpcResult>
 
+  // AI (API keys stay in the main process; the renderer only sees whether one is stored)
+  aiGetSecretStatus: () => Promise<AiSecretStatus>
+  /** Empty `apiKey` removes the stored key */
+  aiSetApiKey: (providerId: string, apiKey: string) => Promise<IpcResult>
+  aiTestProvider: (providerId: string) => Promise<IpcResult<string>>
+  aiListModels: (providerId: string) => Promise<IpcResult<AiModelInfo[]>>
+  /** Output arrives through `onAiEvent` under the caller-chosen `taskId` */
+  aiStart: (taskId: string, request: AiTaskRequest) => Promise<IpcResult>
+  aiCancel: (taskId: string) => Promise<void>
+
   // Push events from main process
+  onAiEvent: (listener: (event: AiTaskEvent) => void) => () => void
   onCommandLog: (listener: (entry: CommandLogEntry) => void) => () => void
   onRepoChanged: (listener: (event: RepoChangeEvent) => void) => () => void
   onTaskStatus: (listener: (event: TaskStatusEvent) => void) => () => void

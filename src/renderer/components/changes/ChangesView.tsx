@@ -16,6 +16,7 @@ import {
   FileClock,
   FolderOpen,
   GitCommitHorizontal,
+  Loader2,
   Minus,
   Play,
   Plus,
@@ -33,6 +34,8 @@ import { AppCheckbox, Button, StatusBadge } from '@renderer/components/ui/primit
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, splitFilePath } from '@renderer/utils/cn'
+import { parseCommitMessage, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
+import { aiRepoKey } from '@shared/ai-types'
 
 interface VirtualFileListProps {
   items: FileChange[]
@@ -439,6 +442,65 @@ const CommitFormPanel = memo(function CommitFormPanel({
   const [commitMode, setCommitMode] = useState<CommitActionMode>(defaultCommitAction)
   const [submitting, setSubmitting] = useState(false)
 
+  const locale = useAppStore((s) => s.settings.locale)
+  const aiEnabled = useAppStore((s) => s.settings.ai?.enabled ?? false)
+  const aiRepoDisabled = useAppStore(
+    (s) => s.settings.ai?.disabledRepos.includes(aiRepoKey(repoPath)) ?? false
+  )
+  const [generating, setGenerating] = useState(false)
+  const aiTaskRef = useRef<RunningAiTask | null>(null)
+
+  // Switching repository or leaving the view stops a generation still writing into the old draft
+  useEffect(() => {
+    return () => {
+      aiTaskRef.current?.cancel()
+      aiTaskRef.current = null
+    }
+  }, [repoPath])
+
+  const runGenerate = async () => {
+    const task = startAiTask(
+      { feature: 'commitMessage', repoPath, locale, summaryLimit: commitSummaryLimit },
+      (fullText) => {
+        const parsed = parseCommitMessage(fullText)
+        setCommitDraft(repoPath, {
+          subject: parsed.subject.slice(0, MAX_COMMIT_SUMMARY_LEN),
+          body: parsed.body.slice(0, MAX_COMMIT_BODY_LEN)
+        })
+      }
+    )
+    aiTaskRef.current = task
+    setGenerating(true)
+    try {
+      const res = await task.done
+      if (!res.ok) handleGitResult(res)
+    } finally {
+      if (aiTaskRef.current === task) aiTaskRef.current = null
+      if (!aiTaskRef.current) setGenerating(false)
+    }
+  }
+
+  const handleGenerate = () => {
+    if (aiTaskRef.current) {
+      aiTaskRef.current.cancel()
+      return
+    }
+    if (summary.trim() || body.trim()) {
+      openConfirm({
+        title: t.ai.overwriteDraftTitle,
+        description: t.ai.overwriteDraftDesc,
+        confirmLabel: t.ai.overwriteDraftConfirm,
+        onConfirm: () => {
+          void runGenerate()
+        }
+      })
+      return
+    }
+    void runGenerate()
+  }
+
+  const canGenerate = generating || (stagedCount > 0 && !aiRepoDisabled && !submitting)
+
   useEffect(() => {
     setCommitMode(defaultCommitAction)
   }, [defaultCommitAction])
@@ -456,7 +518,8 @@ const CommitFormPanel = memo(function CommitFormPanel({
     }
   }
 
-  const canCommit = summary.trim().length > 0 && (stagedCount > 0 || amend) && !submitting
+  const canCommit =
+    summary.trim().length > 0 && (stagedCount > 0 || amend) && !submitting && !generating
 
   const headCommit = commits.find((c) => c.isHead)
   const isDetachedRoot =
@@ -537,6 +600,7 @@ const CommitFormPanel = memo(function CommitFormPanel({
           type="text"
           maxLength={MAX_COMMIT_SUMMARY_LEN}
           value={summary}
+          readOnly={generating}
           onChange={(e) => setSummary(e.target.value)}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -558,12 +622,37 @@ const CommitFormPanel = memo(function CommitFormPanel({
         >
           {summary.length}
         </span>
+        {aiEnabled && (
+          <button
+            type="button"
+            disabled={!canGenerate}
+            onClick={handleGenerate}
+            title={
+              generating
+                ? t.ai.generatingStop
+                : aiRepoDisabled
+                  ? t.ai.generateRepoDisabled
+                  : stagedCount === 0
+                    ? t.ai.generateNeedsStaged
+                    : t.ai.generateCommit
+            }
+            aria-label={generating ? t.ai.generatingStop : t.ai.generateCommit}
+            className="ui-press -mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-fg-muted transition-colors hover:bg-bg-hover hover:text-accent disabled:pointer-events-none disabled:opacity-40"
+          >
+            {generating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
       </div>
 
       <textarea
         rows={4}
         maxLength={MAX_COMMIT_BODY_LEN}
         value={body}
+        readOnly={generating}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {

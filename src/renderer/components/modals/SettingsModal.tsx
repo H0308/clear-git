@@ -47,6 +47,7 @@ import { useAppStore, type SettingsTab } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
+import { AiSettingsPanel } from '@renderer/components/modals/AiSettingsPanel'
 import {
   AppSelect,
   AppSwitch,
@@ -486,6 +487,7 @@ export function SettingsModal() {
     { id: 'diff', label: t.settings.tabDiff, icon: <FileDiff className="h-4 w-4" /> },
     { id: 'git', label: t.settings.tabGit, icon: <GitBranch className="h-4 w-4" /> },
     { id: 'forge', label: t.settings.tabForge, icon: <Globe className="h-4 w-4" /> },
+    { id: 'ai', label: t.settings.tabAi, icon: <Sparkles className="h-4 w-4" /> },
     { id: 'general', label: t.settings.tabGeneral, icon: <Keyboard className="h-4 w-4" /> },
     {
       id: 'about',
@@ -1810,6 +1812,8 @@ export function SettingsModal() {
                   <p className="text-2xs text-fg-subtle">{t.settings.forgeExtensibleTip}</p>
                 </div>
               )}
+
+              {tab === 'ai' && <AiSettingsPanel />}
 
               {/* TAB 5: GENERAL, WINDOW & SHORTCUTS */}
               {tab === 'general' && (

@@ -37,6 +37,8 @@ import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
+import type { AiTaskRequest } from '@shared/ai-types'
+import type { AiService } from '../ai/service'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
   try {
@@ -170,6 +172,7 @@ export function registerIpcHandlers(
   repoFsService: RepoFsService,
   updaterService: UpdaterService,
   settingsStore: SettingsStore,
+  aiService: AiService,
   getMainWindow: () => BrowserWindow | null,
   onAppearanceUpdated?: (settings: AppSettings) => void
 ): void {
@@ -185,6 +188,7 @@ export function registerIpcHandlers(
   watcher.subscribe((event) => broadcast('event:repoChanged', event))
   terminalManager.subscribe((event) => broadcast('event:terminalEvent', event))
   updaterService.subscribe((state) => broadcast('event:updateState', state))
+  aiService.subscribe((event) => broadcast('event:aiEvent', event))
 
   // Window controls
   ipcMain.handle('window:minimize', () => {
@@ -775,4 +779,36 @@ export function registerIpcHandlers(
         await forgeService.runCiAction(target, runId, ref, action, settingsStore.get().forgeTokens)
       })
   )
+
+  // AI
+  ipcMain.handle('ai:getSecretStatus', () => aiService.secrets.getStatus())
+  ipcMain.handle('ai:setApiKey', (_e, providerId: string, apiKey: string) =>
+    wrapIpc(async () => {
+      if (typeof providerId !== 'string' || !providerId || typeof apiKey !== 'string') {
+        throw new Error('AI_ERROR:REQUEST_FAILED:invalid arguments')
+      }
+      aiService.secrets.set(providerId, apiKey)
+    })
+  )
+  ipcMain.handle('ai:testProvider', (_e, providerId: string) =>
+    wrapIpc(() => aiService.testProvider(providerId))
+  )
+  ipcMain.handle('ai:listModels', (_e, providerId: string) =>
+    wrapIpc(() => aiService.listModels(providerId))
+  )
+  ipcMain.handle('ai:start', (_e, taskId: string, request: AiTaskRequest) =>
+    wrapIpc(async () => {
+      if (
+        typeof taskId !== 'string' ||
+        request?.feature !== 'commitMessage' ||
+        typeof request.repoPath !== 'string'
+      ) {
+        throw new Error('AI_ERROR:REQUEST_FAILED:invalid request')
+      }
+      await aiService.start(taskId, request)
+    })
+  )
+  ipcMain.handle('ai:cancel', (_e, taskId: string) => {
+    aiService.cancel(taskId)
+  })
 }

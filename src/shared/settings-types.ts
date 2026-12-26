@@ -1,3 +1,5 @@
+import { DEFAULT_AI_SETTINGS, type AiSettings } from './ai-types'
+
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type ResolvedTheme = 'dark' | 'light'
 export type AccentColor = 'indigo' | 'blue' | 'emerald' | 'teal' | 'amber' | 'rose' | 'slate'
@@ -119,6 +121,7 @@ export interface AppSettings {
   defaultInitBranch: string
   repoScanDepth: number
   forgeTokens: ForgeTokensConfig
+  ai: AiSettings
   preferredTerminal: TerminalPreference
   railCollapsed: boolean
   sidebarCollapsed: boolean
@@ -185,6 +188,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     gitlabToken: '',
     gitlabHosts: ''
   },
+  ai: DEFAULT_AI_SETTINGS,
   preferredTerminal: 'auto',
   railCollapsed: false,
   sidebarCollapsed: false,

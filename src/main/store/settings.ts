@@ -56,6 +56,11 @@ export class SettingsStore {
             ...DEFAULT_SETTINGS.toolbarItems,
             ...(raw.toolbarItems ?? {})
           },
+          // Replaced wholesale on update; only fill fields missing from older files here
+          ai: {
+            ...DEFAULT_SETTINGS.ai,
+            ...(raw.ai ?? {})
+          },
           // Replaced wholesale on update (so a cleared seed stays cleared); only fill missing groups here
           customColors: {
             light: { ...(raw.customColors?.light ?? {}) },

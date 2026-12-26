@@ -7,6 +7,7 @@ import type {
   TerminalEvent
 } from '@shared/git-types'
 import type { UpdateStateSnapshot } from '@shared/updater-types'
+import type { AiTaskEvent } from '@shared/ai-types'
 
 const api: GitDesktopAPI = {
   platform: process.platform,
@@ -187,6 +188,18 @@ const api: GitDesktopAPI = {
   forgeRunCiAction: (target, runId, ref, action) =>
     ipcRenderer.invoke('forge:runCiAction', target, runId, ref, action),
 
+  aiGetSecretStatus: () => ipcRenderer.invoke('ai:getSecretStatus'),
+  aiSetApiKey: (providerId, apiKey) => ipcRenderer.invoke('ai:setApiKey', providerId, apiKey),
+  aiTestProvider: (providerId) => ipcRenderer.invoke('ai:testProvider', providerId),
+  aiListModels: (providerId) => ipcRenderer.invoke('ai:listModels', providerId),
+  aiStart: (taskId, request) => ipcRenderer.invoke('ai:start', taskId, request),
+  aiCancel: (taskId) => ipcRenderer.invoke('ai:cancel', taskId),
+
+  onAiEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: AiTaskEvent) => listener(event)
+    ipcRenderer.on('event:aiEvent', handler)
+    return () => ipcRenderer.removeListener('event:aiEvent', handler)
+  },
   onCommandLog: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, entry: CommandLogEntry) => listener(entry)
     ipcRenderer.on('event:commandLog', handler)

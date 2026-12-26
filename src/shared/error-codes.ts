@@ -25,6 +25,90 @@ export interface FriendlyGitError {
   command?: string
 }
 
+type LocalizedErrorText = Pick<FriendlyGitError, 'titleZh' | 'titleEn' | 'hintZh' | 'hintEn'>
+
+/** `AI_ERROR:<code>:<detail>` thrown by the main-process AI service; `{detail}` is substituted */
+const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
+  DISABLED: {
+    titleZh: 'AI 功能未开启',
+    titleEn: 'AI features are turned off',
+    hintZh: '请在「设置 → AI 助手」中开启 AI 功能并配置模型。',
+    hintEn: 'Turn on AI features and add a model in Settings → AI Assistant.'
+  },
+  NO_PROVIDER: {
+    titleZh: '未配置 AI 模型',
+    titleEn: 'No AI model configured',
+    hintZh: '请在「设置 → AI 助手」中添加模型并设为默认。',
+    hintEn: 'Add a model in Settings → AI Assistant and set it as the default.'
+  },
+  NO_MODEL: {
+    titleZh: '模型名称为空',
+    titleEn: 'Model name is empty',
+    hintZh: '「{detail}」还没有填写模型名称。',
+    hintEn: '"{detail}" has no model name yet.'
+  },
+  NO_BASE_URL: {
+    titleZh: '缺少接口地址',
+    titleEn: 'Base URL is missing',
+    hintZh: '「{detail}」是 OpenAI 兼容服务，需要填写 Base URL。',
+    hintEn: '"{detail}" is an OpenAI-compatible service and needs a Base URL.'
+  },
+  NO_API_KEY: {
+    titleZh: '未设置 API Key',
+    titleEn: 'API key not set',
+    hintZh: '请在「设置 → AI 助手」中为「{detail}」保存 API Key。',
+    hintEn: 'Save an API key for "{detail}" in Settings → AI Assistant.'
+  },
+  REPO_DISABLED: {
+    titleZh: '当前仓库已禁用 AI',
+    titleEn: 'AI is disabled for this repository',
+    hintZh: '该仓库的内容不会发送给模型，可在「设置 → AI 助手」中重新启用。',
+    hintEn: 'Content of this repository is never sent to a model. Re-enable it in Settings → AI Assistant.'
+  },
+  NO_STAGED: {
+    titleZh: '暂存区为空',
+    titleEn: 'Nothing is staged',
+    hintZh: '请先暂存要提交的改动，再生成提交信息。',
+    hintEn: 'Stage the changes you want to commit before generating a message.'
+  },
+  ENCRYPTION_UNAVAILABLE: {
+    titleZh: '系统加密不可用',
+    titleEn: 'System encryption unavailable',
+    hintZh: '无法使用系统钥匙串加密 API Key，因此未保存。',
+    hintEn: 'The API key could not be encrypted with the system keychain, so it was not saved.'
+  },
+  AUTH: {
+    titleZh: 'AI 服务认证失败',
+    titleEn: 'AI service rejected the credentials',
+    hintZh: '请检查 API Key 是否正确、是否有该模型的访问权限。{detail}',
+    hintEn: 'Check the API key and that it has access to this model. {detail}'
+  },
+  NOT_FOUND: {
+    titleZh: '模型或接口不存在',
+    titleEn: 'Model or endpoint not found',
+    hintZh: '请检查模型名称和 Base URL。{detail}',
+    hintEn: 'Check the model name and Base URL. {detail}'
+  },
+  RATE_LIMIT: {
+    titleZh: 'AI 请求受限',
+    titleEn: 'AI request was rate limited',
+    hintZh: '请求过于频繁或账户额度不足，请稍后重试。{detail}',
+    hintEn: 'Too many requests or insufficient quota. Retry later. {detail}'
+  },
+  EMPTY: {
+    titleZh: '模型没有返回内容',
+    titleEn: 'The model returned nothing',
+    hintZh: '可以重试一次，或换一个模型。',
+    hintEn: 'Try again or switch to another model.'
+  },
+  REQUEST_FAILED: {
+    titleZh: 'AI 请求失败',
+    titleEn: 'AI request failed',
+    hintZh: '{detail}',
+    hintEn: '{detail}'
+  }
+}
+
 export function classifyGitError(rawMessage: string, command?: string): FriendlyGitError {
   const lower = rawMessage.toLowerCase()
 
@@ -120,6 +204,24 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
       titleEn: `Unable to reach ${provider} API`,
       hintZh: `网络请求失败（${detail || '连接异常'}），请检查网络连接或系统代理配置后重试。`,
       hintEn: `Network request failed (${detail || 'connection error'}). Check your network or proxy settings and retry.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('AI_ERROR:')) {
+    const rest = rawMessage.slice('AI_ERROR:'.length)
+    const idx = rest.indexOf(':')
+    const aiCode = idx >= 0 ? rest.slice(0, idx) : rest
+    const detail = idx >= 0 ? rest.slice(idx + 1) : ''
+    const text = AI_ERROR_TEXT[aiCode] ?? AI_ERROR_TEXT.REQUEST_FAILED
+    const fill = (s: string) => s.replace('{detail}', detail)
+    return {
+      code: 'UNKNOWN',
+      titleZh: fill(text.titleZh),
+      titleEn: fill(text.titleEn),
+      hintZh: fill(text.hintZh),
+      hintEn: fill(text.hintEn),
       rawMessage,
       command
     }

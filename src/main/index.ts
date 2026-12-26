@@ -12,6 +12,8 @@ import { ForgeService } from './forge/service'
 import { RepoFsService } from './fs/service'
 import { UpdaterService } from './updater/service'
 import { registerIpcHandlers } from './ipc/register'
+import { AiSecretStore } from './ai/secrets'
+import { AiService } from './ai/service'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -278,6 +280,7 @@ if (!singleInstanceLock) {
       repoFsService,
       updaterService,
       settingsStore,
+      new AiService(gitService, settingsStore, new AiSecretStore()),
       () => mainWindow,
       (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
     )
