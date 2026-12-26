@@ -1666,7 +1666,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                   </Button>
                 </div>
               ) : items.length === 0 ? (
-                <div className="flex h-full items-center justify-center p-6 text-xs text-fg-muted">
+                <div className="flex h-full items-center justify-center p-6 text-center text-xs text-fg-muted">
                   {t.forge.noItems}
                 </div>
               ) : (
@@ -1782,7 +1782,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                 <span>Loading...</span>
               </div>
             ) : !activeDetail ? (
-              <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+              <div className="flex h-full items-center justify-center px-6 text-center text-xs text-fg-muted">
                 {t.forge.selectItemHint}
               </div>
             ) : (

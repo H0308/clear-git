@@ -144,7 +144,7 @@ const CiLogViewer = React.memo(function CiLogViewer({
 
   if (lines.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+      <div className="flex h-full items-center justify-center px-6 text-center text-xs text-fg-muted">
         {t.ci.logEmpty}
       </div>
     )
@@ -609,7 +609,7 @@ export function CiView() {
                   </Button>
                 </div>
               ) : runs.length === 0 ? (
-                <div className="flex h-full items-center justify-center p-6 text-xs text-fg-muted">
+                <div className="flex h-full items-center justify-center p-6 text-center text-xs text-fg-muted">
                   {t.ci.noRuns}
                 </div>
               ) : (
@@ -702,7 +702,7 @@ export function CiView() {
                 )}
               </div>
             ) : !detail ? (
-              <div className="flex h-full items-center justify-center text-xs text-fg-muted">
+              <div className="flex h-full items-center justify-center px-6 text-center text-xs text-fg-muted">
                 {t.ci.selectRunHint}
               </div>
             ) : (
