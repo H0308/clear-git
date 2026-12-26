@@ -493,6 +493,20 @@ html[data-glass='on'][data-theme='light'] .ui-tooltip-anim {
   container-type: inline-size;
 }
 
+/* CompactSearchBox: inline field on wide toolbars, a button + floating field on narrow ones */
+.compact-search-toggle {
+  display: none;
+}
+
+@container (max-width: 680px) {
+  .compact-search-inline {
+    display: none;
+  }
+  .compact-search-toggle {
+    display: inline-flex;
+  }
+}
+
 @container (max-width: 720px) {
   .forge-repo-pill {
     display: none;

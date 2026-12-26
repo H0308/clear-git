@@ -24,10 +24,17 @@ import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { applyAppearanceToDocument } from '@renderer/utils/appearance'
 import { cn } from '@renderer/utils/cn'
 
-const ASSISTANT_MIN_WIDTH = 300
+const ASSISTANT_MIN_WIDTH = 260
 const ASSISTANT_MAX_WIDTH = 600
 /** Cap relative to the window so narrow windows keep a usable main view */
 const ASSISTANT_MAX_VW = 35
+/** Main view width the assistant yields to: changes list (212) + handle + ~320px of diff */
+const MAIN_VIEW_PREFERRED_WIDTH = 540
+/**
+ * Basis = preferred width with a near-zero shrink factor: when space runs out the assistant
+ * (shrink 1) gives way first down to its minimum, and only then does the main view shrink.
+ */
+const MAIN_VIEW_FLEX: React.CSSProperties = { flex: `1 0.001 ${MAIN_VIEW_PREFERRED_WIDTH}px` }
 
 const assistantWidthCss = (width: number) =>
   `clamp(${ASSISTANT_MIN_WIDTH}px, ${width}px, ${ASSISTANT_MAX_VW}vw)`
@@ -74,6 +81,7 @@ export function App() {
   const [assistantWidth, setAssistantWidth] = useState(360)
   const [draggingAssistant, setDraggingAssistant] = useState(false)
   const assistantElRef = useRef<HTMLDivElement>(null)
+  const mainViewRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const saved = settings.panelSizes.rail
@@ -205,9 +213,12 @@ export function App() {
     const startX = e.clientX
     // Start from the rendered width: the vw cap can hold it below the stored value
     const startW = assistantElRef.current?.getBoundingClientRect().width ?? assistantWidth
+    // Past the main view's preferred width the flex layout would not let the panel grow anyway
+    const mainW = mainViewRef.current?.getBoundingClientRect().width ?? MAIN_VIEW_PREFERRED_WIDTH
+    const roomW = startW + Math.max(0, mainW - MAIN_VIEW_PREFERRED_WIDTH)
     const maxW = Math.max(
       ASSISTANT_MIN_WIDTH,
-      Math.min(ASSISTANT_MAX_WIDTH, (window.innerWidth * ASSISTANT_MAX_VW) / 100)
+      Math.min(ASSISTANT_MAX_WIDTH, (window.innerWidth * ASSISTANT_MAX_VW) / 100, roomW)
     )
     setDraggingAssistant(true)
     document.body.style.cursor = 'col-resize'
@@ -560,7 +571,7 @@ export function App() {
               </div>
 
               {/* Main workspace view */}
-              <div className="flex-1 min-w-0 h-full">
+              <div ref={mainViewRef} className="min-w-0 h-full" style={MAIN_VIEW_FLEX}>
                 <div key={activeView} className="ui-view-enter h-full w-full">
                   {activeView === 'changes' ? (
                     <ChangesView />
@@ -609,8 +620,12 @@ export function App() {
                   </div>
                   <div
                     ref={assistantElRef}
-                    style={{ width: assistantWidthCss(assistantWidth) }}
-                    className="h-full shrink-0"
+                    // Shrinks (down to the minimum) before the main view does, see MAIN_VIEW_FLEX
+                    className="h-full"
+                    style={{
+                      width: assistantWidthCss(assistantWidth),
+                      minWidth: ASSISTANT_MIN_WIDTH
+                    }}
                   >
                     <AssistantPanel />
                   </div>

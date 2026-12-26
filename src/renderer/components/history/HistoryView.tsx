@@ -25,6 +25,7 @@ import type { CommitNode, LanePairs, ResetMode } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { DIFF_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { formatRelativeTime } from '@renderer/i18n'
 import { StatusBadge } from '@renderer/components/ui/primitives'
 import { AuthorAvatar } from '@renderer/components/ui/AuthorAvatar'
@@ -1093,6 +1094,8 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
   authorCommitHashes: Map<string, string[]>
 }) {
   const { t } = useI18n()
+  // Cap leaves the detail column its 26% minimum
+  const diffPane = usePanelMinSize(DIFF_PANE_MIN_PX, 42, 74)
   const selectedCommitDetail = useAppStore((s) => s.selectedCommitDetail)
   const selectedCommitFile = useAppStore((s) => s.selectedCommitFile)
   const commitFileDiff = useAppStore((s) => s.commitFileDiff)
@@ -1120,6 +1123,8 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
   }
 
   return (
+    // Measured to turn the diff pane's pixel minimum into a percentage
+    <div ref={diffPane.ref} className="h-full">
     <PanelGroup direction="horizontal" autoSaveId="history-detail-split-v2" className="h-full">
       {/* Metadata & Changed Files */}
       <Panel
@@ -1267,10 +1272,11 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
       <PanelResizeHandle className="w-[1px]" />
 
       {/* Reused Diff Viewer */}
-      <Panel defaultSize={66} minSize={42} className="min-w-0">
+      <Panel defaultSize={66} minSize={diffPane.minSize} className="min-w-0">
         <DiffViewer diff={commitFileDiff} loading={commitDiffLoading} interactive={false} />
       </Panel>
     </PanelGroup>
+    </div>
   )
 })
 

@@ -30,6 +30,7 @@ import type { ConflictResolutionStrategy, FileChange, WorkflowControlAction } fr
 import type { CommitActionMode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { DIFF_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { AppCheckbox, Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
@@ -784,6 +785,8 @@ const CommitFormPanel = memo(function CommitFormPanel({
 
 export function ChangesView() {
   const { t, fmt } = useI18n()
+  // Cap leaves the list its 26% minimum
+  const diffPane = usePanelMinSize(DIFF_PANE_MIN_PX, 42, 74)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const status = useAppStore((s) => s.status)
@@ -974,6 +977,8 @@ export function ChangesView() {
   }
 
   return (
+    // Measured to turn the diff pane's pixel minimum into a percentage
+    <div ref={diffPane.ref} className="h-full">
     <PanelGroup
       direction="horizontal"
       autoSaveId="changes-main-split-v2"
@@ -1186,7 +1191,7 @@ export function ChangesView() {
       {/* Right column: Modern Diff Viewer */}
       <Panel
         defaultSize={66}
-        minSize={42}
+        minSize={diffPane.minSize}
         className={cn('min-w-0', isIslands && 'island-card bg-bg-app')}
       >
         <DiffViewer
@@ -1200,5 +1205,6 @@ export function ChangesView() {
         />
       </Panel>
     </PanelGroup>
+    </div>
   )
 }

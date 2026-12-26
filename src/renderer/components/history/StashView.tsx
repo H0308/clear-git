@@ -2,6 +2,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { Archive, ArrowLeft, GitBranch, Play, Trash2 } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { DIFF_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
@@ -9,6 +10,8 @@ import { cn, splitFilePath } from '@renderer/utils/cn'
 
 export function StashView() {
   const { t, fmt } = useI18n()
+  // Cap leaves the file list its 26% minimum
+  const diffPane = usePanelMinSize(DIFF_PANE_MIN_PX, 42, 74)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const selectedStashRef = useAppStore((s) => s.selectedStashRef)
@@ -98,7 +101,7 @@ export function StashView() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0">
+      <div ref={diffPane.ref} className="flex-1 min-h-0">
         <PanelGroup direction="horizontal" className="h-full">
           <Panel
             defaultSize={34}
@@ -139,7 +142,7 @@ export function StashView() {
             </div>
           </Panel>
           <PanelResizeHandle className="w-[1px]" />
-          <Panel defaultSize={66} minSize={42} className="min-w-0">
+          <Panel defaultSize={66} minSize={diffPane.minSize} className="min-w-0">
             <DiffViewer diff={stashFileDiff} loading={stashDiffLoading} interactive={false} />
           </Panel>
         </PanelGroup>

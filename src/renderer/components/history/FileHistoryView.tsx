@@ -2,6 +2,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { ArrowLeft, Crosshair, FileClock } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { DIFF_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { AuthorAvatar } from '@renderer/components/ui/AuthorAvatar'
@@ -10,6 +11,8 @@ import { cn } from '@renderer/utils/cn'
 
 export function FileHistoryView() {
   const { t, locale } = useI18n()
+  // Cap leaves the entry list its 26% minimum
+  const diffPane = usePanelMinSize(DIFF_PANE_MIN_PX, 42, 74)
   const filePath = useAppStore((s) => s.fileHistoryPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const refs = useAppStore((s) => s.refs)
@@ -54,7 +57,7 @@ export function FileHistoryView() {
         )}
       </div>
 
-      <div className="flex-1 min-h-0">
+      <div ref={diffPane.ref} className="flex-1 min-h-0">
         <PanelGroup direction="horizontal" className="h-full">
           <Panel
             defaultSize={34}
@@ -115,7 +118,7 @@ export function FileHistoryView() {
 
           <PanelResizeHandle className="w-[1px]" />
 
-          <Panel defaultSize={66} minSize={42} className="min-w-0">
+          <Panel defaultSize={66} minSize={diffPane.minSize} className="min-w-0">
             <DiffViewer diff={diff} loading={diffLoading} interactive={false} />
           </Panel>
         </PanelGroup>

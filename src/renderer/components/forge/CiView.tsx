@@ -15,11 +15,9 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
-  Search,
   SkipForward,
   Sparkles,
   Workflow,
-  X,
   XCircle
 } from 'lucide-react'
 import type {
@@ -37,6 +35,8 @@ import { aiRepoKey } from '@shared/ai-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { AiResultCard, useAiTask } from '@renderer/components/ai/AiResultCard'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
+import { CompactSearchBox } from '@renderer/components/ui/CompactSearchBox'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
 import { ForgeUserAvatar } from '@renderer/components/forge/ForgeView'
@@ -95,47 +95,6 @@ const CiStatusIcon = React.memo(function CiStatusIcon({
     default:
       return <Clock className={cn(cls, 'text-status-modified')} />
   }
-})
-
-/** Branch filter input, isolated so typing never re-renders the run list */
-const BranchFilterBox = React.memo(function BranchFilterBox({
-  onDebouncedChange
-}: {
-  onDebouncedChange: (value: string) => void
-}) {
-  const { t } = useI18n()
-  const [value, setValue] = useState('')
-
-  useEffect(() => {
-    const timer = setTimeout(() => onDebouncedChange(value.trim()), 400)
-    return () => clearTimeout(timer)
-  }, [value, onDebouncedChange])
-
-  return (
-    <div className="relative flex-1 min-w-[110px] max-w-[260px]">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-      <input
-        type="text"
-        value={value}
-        maxLength={255}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder={t.ci.branchPlaceholder}
-        className={cn(
-          'h-7 w-full rounded-md border border-border-default bg-bg-app pl-8 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none',
-          value ? 'pr-7' : 'pr-2.5'
-        )}
-      />
-      {value && (
-        <button
-          type="button"
-          onClick={() => setValue('')}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      )}
-    </div>
-  )
 })
 
 const CiLogViewer = React.memo(function CiLogViewer({
@@ -220,6 +179,8 @@ const CiLogViewer = React.memo(function CiLogViewer({
 
 export function CiView() {
   const { t, locale, fmt } = useI18n()
+  // Cap = the list's maxSize
+  const listPane = usePanelMinSize(LIST_PANE_MIN_PX, 24, 50)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const forgeTarget = useAppStore((s) => s.forgeTarget)
   const forgeTokens = useAppStore((s) => s.settings.forgeTokens)
@@ -544,7 +505,13 @@ export function CiView() {
       <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0">
         {apiSupported && (
           <>
-            <BranchFilterBox onDebouncedChange={setBranch} />
+            <CompactSearchBox
+              placeholder={t.ci.branchPlaceholder}
+              debounceMs={400}
+              maxLength={255}
+              inlineClassName="max-w-[260px]"
+              onDebouncedChange={setBranch}
+            />
             <Button size="sm" onClick={() => void loadList()} disabled={loadingList} title={t.ci.refresh}>
               <RefreshCw className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')} />
             </Button>
@@ -590,10 +557,10 @@ export function CiView() {
     <div className={cn('forge-view-container flex h-full flex-col bg-bg-app min-w-0', isIslands && 'island-card')}>
       {header}
 
-      <div className="flex-1 min-h-0">
+      <div ref={listPane.ref} className="flex-1 min-h-0">
         <PanelGroup direction="horizontal" autoSaveId="forge-ci-split" className="h-full">
           {/* Left: run list */}
-          <Panel defaultSize={35} minSize={24} maxSize={50} className="flex flex-col bg-bg-sidebar/35 min-w-0">
+          <Panel defaultSize={35} minSize={listPane.minSize} maxSize={50} className="flex flex-col bg-bg-sidebar/35 min-w-0">
             <div
               ref={listScrollRef}
               onScroll={maybeLoadMore}
@@ -730,7 +697,8 @@ export function CiView() {
                       </h2>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {/* Shrinkable so the buttons wrap instead of running past the pane edge */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {isActiveStatus(detail.status) ? (
                         <Button
                           size="sm"

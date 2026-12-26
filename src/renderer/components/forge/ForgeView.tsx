@@ -21,10 +21,8 @@ import {
   RefreshCw,
   Reply,
   RotateCcw,
-  Search,
   Send,
   Trash2,
-  X,
   XCircle
 } from 'lucide-react'
 import type {
@@ -43,6 +41,8 @@ import type {
 import type { FriendlyGitError } from '@shared/error-codes'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
+import { CompactSearchBox } from '@renderer/components/ui/CompactSearchBox'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
@@ -316,7 +316,9 @@ const OriginalPostCard = React.memo(function OriginalPostCard({
               · {kind === 'pr' ? t.forge.postLabelPr : t.forge.postLabelIssue}
             </span>
           </span>
-          <span className="flex flex-wrap items-center gap-1.5 shrink-0 text-fg-muted">
+          {/* Shrinkable (not shrink-0): on a narrow card it takes its own line and wraps inside
+              instead of overflowing the clipped card */}
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-fg-muted">
             <span className="whitespace-nowrap" title={createdAt}>
               {formatRelativeTime(createdAt, locale)}
             </span>
@@ -539,7 +541,8 @@ const CommentCard = React.memo(function CommentCard({
               </span>
             )}
           </span>
-          <span className="flex flex-wrap items-center gap-1.5 shrink-0 text-fg-muted">
+          {/* Shrinkable so the actions wrap inside the clipped card on narrow widths */}
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-fg-muted">
             <span className="whitespace-nowrap" title={comment.createdAt}>
               {formatRelativeTime(comment.createdAt, locale)}
             </span>
@@ -959,50 +962,10 @@ const CreateIssueModal = React.memo(function CreateIssueModal({
   )
 })
 
-/**
- * Isolated search input so typing into the filter box never re-renders the detail Markdown pane.
- */
-const ForgeSearchBox = React.memo(function ForgeSearchBox({
-  onDebouncedChange
-}: {
-  onDebouncedChange: (value: string) => void
-}) {
-  const { t } = useI18n()
-  const [value, setValue] = useState('')
-
-  useEffect(() => {
-    const timer = setTimeout(() => onDebouncedChange(value.trim()), 260)
-    return () => clearTimeout(timer)
-  }, [value, onDebouncedChange])
-
-  return (
-    <div className="relative flex-1 min-w-[110px] max-w-[300px]">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder={t.forge.searchPlaceholder}
-        className={cn(
-          'h-7 w-full rounded-md border border-border-default bg-bg-app pl-8 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none',
-          value ? 'pr-7' : 'pr-2.5'
-        )}
-      />
-      {value && (
-        <button
-          type="button"
-          onClick={() => setValue('')}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
-        >
-          <X className="h-3 w-3" />
-        </button>
-      )}
-    </div>
-  )
-})
-
 export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   const { t, locale, fmt } = useI18n()
+  // Cap = the list's maxSize
+  const listPane = usePanelMinSize(LIST_PANE_MIN_PX, 24, 50)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const forgeTarget = useAppStore((s) => s.forgeTarget)
@@ -1604,7 +1567,12 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         </div>
 
         <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0">
-          <ForgeSearchBox onDebouncedChange={setDebouncedSearch} />
+          <CompactSearchBox
+            placeholder={t.forge.searchPlaceholder}
+            debounceMs={260}
+            inlineClassName="max-w-[300px]"
+            onDebouncedChange={setDebouncedSearch}
+          />
 
           <Button size="sm" onClick={() => void loadList()} disabled={loadingList} title={t.forge.refresh}>
             <RefreshCw className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')} />
@@ -1630,12 +1598,12 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
       </div>
 
       {/* Main 2-pane master-detail split */}
-      <div className="flex-1 min-h-0">
+      <div ref={listPane.ref} className="flex-1 min-h-0">
         <PanelGroup direction="horizontal" autoSaveId={`forge-${kind}-split`} className="h-full">
           {/* Left: Item list */}
           <Panel
             defaultSize={35}
-            minSize={24}
+            minSize={listPane.minSize}
             maxSize={50}
             className="flex flex-col bg-bg-sidebar/35 min-w-0"
           >
@@ -1714,8 +1682,10 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
 
                       <div className="flex items-center justify-between gap-2 pl-5 text-2xs text-fg-muted">
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-fg-subtle">#{item.number}</span>
-                          <ForgeUserAvatar user={item.author} size="xs" />
+                          <span className="shrink-0 font-mono text-fg-subtle">#{item.number}</span>
+                          <span className="flex shrink-0">
+                            <ForgeUserAvatar user={item.author} size="xs" />
+                          </span>
                           <span className="truncate">{item.author.login}</span>
                         </span>
                         <span className="flex items-center gap-2 shrink-0">
@@ -1804,7 +1774,8 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                       </h2>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {/* Shrinkable so the buttons wrap instead of running past the pane edge */}
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       {activeDetail.state !== 'merged' && (
                         <Button
                           size="sm"
