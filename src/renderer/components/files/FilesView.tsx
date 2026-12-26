@@ -400,6 +400,7 @@ export function FilesView() {
   // Multi-tab editor state
   const [openTabs, setOpenTabs] = useState<string[]>([])
   const [activeFile, setActiveFile] = useState<string | null>(null)
+  const tabScrollRef = useRef<HTMLDivElement>(null)
   const [fileCache, setFileCache] = useState<Record<string, RepoFileContent>>({})
   const [draftCache, setDraftCache] = useState<Record<string, string>>({})
   const [eolCache, setEolCache] = useState<Record<string, '\r\n' | '\n'>>({})
@@ -421,6 +422,11 @@ export function FilesView() {
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
   const findInputRef = useRef<HTMLInputElement>(null)
   const treeScrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const tab = tabScrollRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [activeFile, openTabs.length])
 
   const repoName = useMemo(() => {
     if (!repoPath) return ''
@@ -1201,7 +1207,13 @@ export function FilesView() {
           {/* Modern Floating Pill Tabs Bar */}
           {openTabs.length > 0 && (
             <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle bg-bg-sidebar/45 px-1.5">
-              <div className="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto px-1 py-1">
+              <div
+                ref={tabScrollRef}
+                onWheel={(e) => {
+                  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
+                }}
+                className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
                 {openTabs.map((tabPath) => {
                   const { name, dir } = splitFilePath(tabPath)
                   const isAct = tabPath === activeFile
