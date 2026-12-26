@@ -907,7 +907,9 @@ export function ChangesView() {
         {(status.isMerging || status.isRebasing || status.isCherryPicking || status.isReverting) && (
           <div className="shrink-0 border-b border-status-modified/30 bg-status-modifiedBg px-3 py-2 text-[11px] text-status-modified space-y-2">
             <div className="flex items-start gap-2">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span className="flex h-[1lh] shrink-0 items-center">
+                <AlertTriangle className="h-3.5 w-3.5" />
+              </span>
               <span>
                 {status.isMerging
                   ? t.changes.mergingBanner

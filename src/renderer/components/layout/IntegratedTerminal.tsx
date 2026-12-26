@@ -516,7 +516,7 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
                         e.stopPropagation()
                         closeSession(sess.sessionId)
                       }}
-                      className="rounded p-0.5 text-fg-muted opacity-60 hover:bg-bg-active hover:text-fg-primary hover:opacity-100"
+                      className="flex shrink-0 items-center justify-center rounded p-0.5 text-fg-muted opacity-60 hover:bg-bg-active hover:text-fg-primary hover:opacity-100"
                     >
                       <X className="h-2.5 w-2.5" />
                     </button>

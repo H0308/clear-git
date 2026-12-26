@@ -1677,7 +1677,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                       )}
                     >
                       <div className="flex items-start gap-2">
-                        <span className="mt-0.5 shrink-0">
+                        <span className="flex h-[1lh] shrink-0 items-center text-xs leading-snug">
                           {item.state === 'merged' ? (
                             <GitMerge className="h-3.5 w-3.5 text-accent" />
                           ) : item.state === 'closed' ? (

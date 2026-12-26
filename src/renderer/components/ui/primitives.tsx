@@ -115,28 +115,31 @@ export function AppCheckbox({
       disabled={disabled}
       onClick={() => !disabled && onCheckedChange(!checked)}
       className={cn(
-        'group inline-flex min-w-0 max-w-full items-center gap-2 text-left select-none focus-visible:outline-none',
+        'group inline-flex min-w-0 max-w-full items-start gap-2 text-left leading-snug select-none focus-visible:outline-none',
         disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer',
         className
       )}
     >
-      <span
-        className={cn(
-          'ui-press flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-[4.5px] border transition-colors group-focus-visible:ring-1 group-focus-visible:ring-accent',
-          checked
-            ? 'border-accent-solid bg-accent-solid text-accent-fg shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
-            : 'border-border-strong bg-bg-app shadow-[inset_0_1px_1px_rgba(0,0,0,0.06)] group-hover:border-accent'
-        )}
-      >
-        <Check
+      {/* 外层高度取标签首行行高（1lh），标签换行时勾选框仍对准第一行 */}
+      <span className="flex h-[1lh] shrink-0 items-center">
+        <span
           className={cn(
-            'h-3 w-3 stroke-[2.75] transition-[transform,opacity] duration-150',
-            checked ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
+            'ui-press flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-[4.5px] border transition-colors group-focus-visible:ring-1 group-focus-visible:ring-accent',
+            checked
+              ? 'border-accent-solid bg-accent-solid text-accent-fg shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
+              : 'border-border-strong bg-bg-app shadow-[inset_0_1px_1px_rgba(0,0,0,0.06)] group-hover:border-accent'
           )}
-        />
+        >
+          <Check
+            className={cn(
+              'h-3 w-3 stroke-[2.75] transition-[transform,opacity] duration-150',
+              checked ? 'scale-100 opacity-100' : 'scale-50 opacity-0'
+            )}
+          />
+        </span>
       </span>
       {label !== undefined && (
-        <span className="min-w-0 break-words leading-snug text-fg-secondary transition-colors group-hover:text-fg-primary">
+        <span className="min-w-0 break-words text-fg-secondary transition-colors group-hover:text-fg-primary">
           {label}
         </span>
       )}
@@ -470,7 +473,7 @@ export function FontPicker({
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="text-fg-muted hover:text-fg-primary"
+                className="flex shrink-0 items-center justify-center text-fg-muted hover:text-fg-primary"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -576,7 +579,8 @@ export function ToastContainer() {
                 : 'border-border-default'
           )}
         >
-          <div className="mt-0.5 shrink-0">
+          {/* 高度取标题首行行高（1lh），图标在其中居中，对准标题首行中线 */}
+          <div className="flex h-[1lh] shrink-0 items-center text-xs leading-snug">
             {toast.kind === 'error' ? (
               <AlertCircle className="h-4 w-4 text-status-deleted" />
             ) : toast.kind === 'success' ? (
@@ -608,7 +612,7 @@ export function ToastContainer() {
           <button
             type="button"
             onClick={() => dismissToast(toast.id)}
-            className="text-fg-muted hover:text-fg-primary p-0.5 rounded"
+            className="flex h-[1lh] shrink-0 items-center justify-center rounded px-0.5 text-xs leading-snug text-fg-muted hover:text-fg-primary"
           >
             <X className="h-3.5 w-3.5" />
           </button>

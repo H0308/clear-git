@@ -196,7 +196,7 @@ export const MentionTextarea = React.memo(function MentionTextarea({
                         : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
                     )}
                   >
-                    <span className="shrink-0">
+                    <span className="flex shrink-0 items-center">
                       {refItem.state === 'merged' ? (
                         <GitMerge className="h-3.5 w-3.5 text-accent" />
                       ) : refItem.state === 'closed' ? (

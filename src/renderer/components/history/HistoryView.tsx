@@ -1136,19 +1136,22 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
             >
               {selectedCommitDetail.subject}
             </h3>
-            <button
-              type="button"
-              onClick={() => void copyHash(selectedCommitDetail.hash)}
-              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded border border-border-default bg-bg-app px-1.5 py-0.5 font-mono text-[10px] text-fg-secondary hover:text-fg-primary"
-              title={`${t.history.copyFullHash}: ${selectedCommitDetail.hash}`}
-            >
-              {copiedHash ? (
-                <Check className="h-3 w-3 text-status-added" />
-              ) : (
-                <Copy className="h-3 w-3" />
-              )}
-              {selectedCommitDetail.shortHash}
-            </button>
+            {/* 高度取标题首行行高（1lh），哈希按钮在其中居中，对准标题首行中线 */}
+            <div className="flex h-[1lh] shrink-0 items-center text-xs leading-snug">
+              <button
+                type="button"
+                onClick={() => void copyHash(selectedCommitDetail.hash)}
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded border border-border-default bg-bg-app px-1.5 py-0.5 font-mono text-[10px] text-fg-secondary hover:text-fg-primary"
+                title={`${t.history.copyFullHash}: ${selectedCommitDetail.hash}`}
+              >
+                {copiedHash ? (
+                  <Check className="h-3 w-3 text-status-added" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {selectedCommitDetail.shortHash}
+              </button>
+            </div>
           </div>
 
           {selectedCommitDetail.body && (
