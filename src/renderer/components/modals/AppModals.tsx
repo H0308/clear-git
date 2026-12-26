@@ -31,7 +31,7 @@ import {
 } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { AppCheckbox, AppSelect, Button } from '@renderer/components/ui/primitives'
+import { AppCheckbox, AppSelect, Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { SettingsModal } from '@renderer/components/modals/SettingsModal'
 import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
 import { cn } from '@renderer/utils/cn'
@@ -107,6 +107,7 @@ export function AppModals() {
       <MergeBranchModal />
       <CreateTagModal />
       <CreateStashModal />
+      <DiscardModal />
       <StashBranchModal />
       <CloneRepoModal />
       <InitRepoModal />
@@ -591,6 +592,301 @@ function CreateTagModal() {
               {t.modals.confirm}
             </Button>
           </div>
+          </Dialog.Content>
+        </div>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+function DiscardModal() {
+  const { t, fmt } = useI18n()
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const status = useAppStore((s) => s.status)
+  const open = useAppStore((s) => s.discardModalOpen)
+  const setOpen = useAppStore((s) => s.setDiscardModalOpen)
+  const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const pushToast = useAppStore((s) => s.pushToast)
+  const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const latest = useAppStore.getState().status
+    const initial = new Set<string>()
+    for (const file of latest?.unstaged ?? []) {
+      initial.add(`t:${file.path}`)
+    }
+    setSelectedKeys(initial)
+  }, [open])
+
+  if (!open || !repoPath) return null
+
+  const trackedFiles = status?.unstaged ?? []
+  const untrackedFiles = status?.untracked ?? []
+  const allFiles = [...trackedFiles, ...untrackedFiles]
+  const stagedCount = status?.staged.length ?? 0
+  const conflictedCount = status?.conflicted.length ?? 0
+
+  const fileKey = (path: string, isUntracked: boolean) => `${isUntracked ? 'u' : 't'}:${path}`
+
+  const selectedTracked = trackedFiles.filter((file) => selectedKeys.has(fileKey(file.path, false)))
+  const selectedUntracked = untrackedFiles.filter((file) =>
+    selectedKeys.has(fileKey(file.path, true))
+  )
+  const totalSelected = selectedTracked.length + selectedUntracked.length
+  const allTrackedSelected =
+    trackedFiles.length > 0 && selectedTracked.length === trackedFiles.length
+  const allUntrackedSelected =
+    untrackedFiles.length > 0 && selectedUntracked.length === untrackedFiles.length
+
+  const toggleFile = (key: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const toggleCategory = (isUntracked: boolean) => {
+    const targetFiles = isUntracked ? untrackedFiles : trackedFiles
+    const allSelected = isUntracked ? allUntrackedSelected : allTrackedSelected
+    setSelectedKeys((prev) => {
+      const next = new Set(prev)
+      for (const file of targetFiles) {
+        const key = fileKey(file.path, isUntracked)
+        if (allSelected) next.delete(key)
+        else next.add(key)
+      }
+      return next
+    })
+  }
+
+  const selectAllFiles = () => {
+    const next = new Set<string>()
+    for (const file of trackedFiles) next.add(fileKey(file.path, false))
+    for (const file of untrackedFiles) next.add(fileKey(file.path, true))
+    setSelectedKeys(next)
+  }
+
+  const clearSelection = () => {
+    setSelectedKeys(new Set())
+  }
+
+  const keptHints: string[] = []
+  if (stagedCount > 0) keptHints.push(fmt(t.modals.discardKeptStaged, { count: stagedCount }))
+  if (conflictedCount > 0) {
+    keptHints.push(fmt(t.modals.discardKeptConflicted, { count: conflictedCount }))
+  }
+
+  const submit = async () => {
+    if (busy || !status || totalSelected === 0) return
+    const snapshotHeadOid = status.headOid
+    const snapshotBranch = status.branch
+    const targetTracked = [...selectedTracked]
+    const targetUntracked = [...selectedUntracked]
+
+    setBusy(true)
+    try {
+      const checkRes = await window.gitDesktop.getStatus(repoPath)
+      if (!handleGitResult(checkRes) || !checkRes.data) return
+      const current = checkRes.data
+      const latestTrackedMap = new Map(current.unstaged.map((file) => [file.path, file]))
+      const latestUntrackedSet = new Set(current.untracked.map((file) => file.path))
+
+      const workspaceChanged =
+        useAppStore.getState().settings.activeRepoPath !== repoPath ||
+        current.headOid !== snapshotHeadOid ||
+        current.branch !== snapshotBranch ||
+        targetTracked.some((file) => {
+          const latest = latestTrackedMap.get(file.path)
+          return (
+            !latest ||
+            latest.indexCode !== file.indexCode ||
+            latest.worktreeCode !== file.worktreeCode
+          )
+        }) ||
+        targetUntracked.some((file) => !latestUntrackedSet.has(file.path))
+
+      if (workspaceChanged) {
+        pushToast({ kind: 'info', title: t.modals.discardAllStatusChanged })
+        await refreshActiveRepo(['status'])
+        const refreshed = useAppStore.getState().status
+        if (!refreshed || (refreshed.unstaged.length === 0 && refreshed.untracked.length === 0)) {
+          setOpen(false)
+        }
+        return
+      }
+
+      const payload = [
+        ...targetTracked.map((file) => ({ path: file.path })),
+        ...targetUntracked.map((file) => ({ path: file.path, untracked: true }))
+      ]
+      const res = await window.gitDesktop.discardFiles(repoPath, payload)
+      const ok = handleGitResult(res, fmt(t.toast.discardSuccess, { count: payload.length }))
+      await refreshActiveRepo(['status'])
+      if (ok) setOpen(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog.Root open={open} onOpenChange={(v) => !busy && setOpen(v)}>
+      <Dialog.Portal>
+        <Dialog.Overlay className={overlayCls} />
+        <div className={dialogFrameCls}>
+          <Dialog.Content className={cn(contentCls, 'max-w-[480px]')}>
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-status-deletedBg text-status-deleted">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <Dialog.Title className="text-sm font-semibold text-fg-primary">
+                  {t.modals.discardModalTitle}
+                </Dialog.Title>
+                <Dialog.Description className="mt-1 text-xs text-fg-secondary leading-relaxed">
+                  {t.modals.discardModalDesc}
+                </Dialog.Description>
+              </div>
+            </div>
+
+            <fieldset disabled={busy} className="mt-4 space-y-3 border-0 p-0 min-w-0 disabled:opacity-60">
+              <div className="space-y-2 rounded-lg border border-border-subtle bg-bg-app p-3">
+                {trackedFiles.length > 0 && (
+                  <AppCheckbox
+                    checked={allTrackedSelected}
+                    onCheckedChange={() => toggleCategory(false)}
+                    label={
+                      <span className="flex flex-col gap-0.5">
+                        <span className="text-xs font-medium text-fg-primary">
+                          {fmt(t.modals.discardTrackedLabel, {
+                            selected: selectedTracked.length,
+                            count: trackedFiles.length
+                          })}
+                        </span>
+                        <span className="text-2xs text-fg-muted">
+                          {t.modals.discardModalTrackedDesc}
+                        </span>
+                      </span>
+                    }
+                  />
+                )}
+                {untrackedFiles.length > 0 && (
+                  <AppCheckbox
+                    checked={allUntrackedSelected}
+                    onCheckedChange={() => toggleCategory(true)}
+                    className={trackedFiles.length > 0 ? 'pt-2 border-t border-border-subtle w-full' : undefined}
+                    label={
+                      <span className="flex flex-col gap-0.5">
+                        <span className="text-xs font-medium text-fg-primary">
+                          {fmt(t.modals.discardUntrackedLabel, {
+                            selected: selectedUntracked.length,
+                            count: untrackedFiles.length
+                          })}
+                        </span>
+                        <span className="text-2xs text-fg-muted">
+                          {t.modals.discardModalUntrackedDesc}
+                        </span>
+                      </span>
+                    }
+                  />
+                )}
+              </div>
+
+              {keptHints.length > 0 && (
+                <p className="text-2xs text-fg-muted px-0.5">
+                  {keptHints.join('；')}
+                </p>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-2xs font-medium text-fg-secondary px-0.5">
+                  <span>
+                    {fmt(t.modals.discardPreviewTitle, {
+                      selected: totalSelected,
+                      total: allFiles.length
+                    })}
+                  </span>
+                  {allFiles.length > 0 && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={totalSelected === allFiles.length}
+                        onClick={selectAllFiles}
+                        className="rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent-soft disabled:opacity-40 disabled:hover:bg-transparent"
+                      >
+                        {t.modals.discardSelectAll}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={totalSelected === 0}
+                        onClick={clearSelection}
+                        className="rounded px-1.5 py-0.5 text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+                      >
+                        {t.modals.discardClearSelection}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="max-h-[220px] overflow-y-auto rounded-lg border border-border-subtle bg-bg-sidebar p-1 space-y-0.5">
+                  {allFiles.length === 0 ? (
+                    <div className="px-2.5 py-5 text-center text-2xs text-fg-muted">
+                      {t.modals.discardSelectHint}
+                    </div>
+                  ) : (
+                    allFiles.map((file) => {
+                      const isUntracked = file.status === 'untracked'
+                      const key = fileKey(file.path, isUntracked)
+                      const checked = selectedKeys.has(key)
+                      return (
+                        <AppCheckbox
+                          key={key}
+                          checked={checked}
+                          onCheckedChange={() => toggleFile(key)}
+                          className={cn(
+                            'flex w-full items-center rounded-md px-2 py-1 text-2xs hover:bg-bg-hover [&>span:last-child]:flex-1 [&>span:last-child]:min-w-0',
+                            !checked && 'opacity-70'
+                          )}
+                          label={
+                            <span
+                              title={file.path}
+                              className="flex min-w-0 items-center gap-2"
+                            >
+                              <StatusBadge status={file.status} />
+                              <span className="font-mono text-fg-primary truncate flex-1 min-w-0">
+                                {file.path}
+                              </span>
+                              {isUntracked && (
+                                <Trash2 className="h-3 w-3 shrink-0 text-fg-subtle" />
+                              )}
+                            </span>
+                          }
+                        />
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+            </fieldset>
+
+            <div className={footerCls}>
+              {busy && <BusyHint text={t.modals.busyWait} />}
+              <Button variant="default" disabled={busy} onClick={() => setOpen(false)}>
+                {t.modals.cancel}
+              </Button>
+              <Button
+                variant="danger"
+                loading={busy}
+                disabled={totalSelected === 0}
+                onClick={() => void submit()}
+              >
+                {fmt(t.modals.discardConfirmBtn, { count: totalSelected })}
+              </Button>
+            </div>
           </Dialog.Content>
         </div>
       </Dialog.Portal>

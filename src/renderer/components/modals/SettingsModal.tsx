@@ -1140,6 +1140,7 @@ export function SettingsModal() {
                             { key: 'newBranch', label: t.toolbar.newBranch },
                             { key: 'merge', label: t.toolbar.merge },
                             { key: 'stash', label: t.toolbar.stash },
+                            { key: 'discard', label: t.toolbar.discard },
                             { key: 'fetch', label: t.toolbar.fetch },
                             { key: 'pull', label: t.toolbar.pull },
                             { key: 'push', label: t.toolbar.push },

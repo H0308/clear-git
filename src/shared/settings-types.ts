@@ -50,6 +50,7 @@ export interface ToolbarItemsConfig {
   newBranch: boolean
   merge: boolean
   stash: boolean
+  discard: boolean
   fetch: boolean
   pull: boolean
   push: boolean
@@ -153,6 +154,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     newBranch: true,
     merge: true,
     stash: true,
+    discard: true,
     fetch: true,
     pull: true,
     push: true,

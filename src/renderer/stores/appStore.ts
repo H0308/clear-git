@@ -128,6 +128,7 @@ interface AppState {
   mergeModalOpen: boolean
   createTagModal: { open: boolean; targetHash?: string }
   stashModalOpen: boolean
+  discardModalOpen: boolean
   stashBranchModal: { open: boolean; stashRef?: string }
   cloneModalOpen: boolean
   initModalOpen: boolean
@@ -215,6 +216,7 @@ interface AppState {
   openCreateTag: (targetHash?: string) => void
   closeCreateTag: () => void
   setStashModalOpen: (open: boolean) => void
+  setDiscardModalOpen: (open: boolean) => void
   openStashBranch: (stashRef: string) => void
   closeStashBranch: () => void
   setCloneModalOpen: (open: boolean) => void
@@ -373,6 +375,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   mergeModalOpen: false,
   createTagModal: { open: false },
   stashModalOpen: false,
+  discardModalOpen: false,
   stashBranchModal: { open: false },
   cloneModalOpen: false,
   initModalOpen: false,
@@ -1377,6 +1380,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   openCreateTag: (targetHash) => set({ createTagModal: { open: true, targetHash } }),
   closeCreateTag: () => set({ createTagModal: { open: false } }),
   setStashModalOpen: (stashModalOpen) => set({ stashModalOpen }),
+  setDiscardModalOpen: (discardModalOpen) => set({ discardModalOpen }),
   openStashBranch: (stashRef) => set({ stashBranchModal: { open: true, stashRef } }),
   closeStashBranch: () => set({ stashBranchModal: { open: false } }),
   setCloneModalOpen: (cloneModalOpen) => set({ cloneModalOpen }),

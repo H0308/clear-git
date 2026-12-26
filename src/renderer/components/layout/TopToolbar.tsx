@@ -25,6 +25,7 @@ import {
   Tag,
   Terminal,
   Download,
+  Undo2,
   X
 } from 'lucide-react'
 import { DEFAULT_SETTINGS } from '@shared/settings-types'
@@ -53,6 +54,7 @@ export function TopToolbar() {
   const openCreateBranch = useAppStore((s) => s.openCreateBranch)
   const setMergeModalOpen = useAppStore((s) => s.setMergeModalOpen)
   const setStashModalOpen = useAppStore((s) => s.setStashModalOpen)
+  const setDiscardModalOpen = useAppStore((s) => s.setDiscardModalOpen)
   const setRemotesModalOpen = useAppStore((s) => s.setRemotesModalOpen)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
@@ -141,7 +143,15 @@ export function TopToolbar() {
 
   const isIslands = settings.layoutMode === 'islands'
   const toolbar = settings.toolbarItems ?? DEFAULT_SETTINGS.toolbarItems
-  const showWorkflowGroup = toolbar.newBranch || toolbar.merge || toolbar.stash
+  const hasWorkflowPrimary = toolbar.newBranch || toolbar.merge || toolbar.stash
+  const showWorkflowGroup = hasWorkflowPrimary || toolbar.discard
+  const discardableCount =
+    (status?.unstaged.length ?? 0) + (status?.untracked.length ?? 0)
+  const discardTitle = busy
+    ? actionTitle(t.toolbar.discard)
+    : discardableCount === 0
+      ? t.toolbar.discardEmptyHint
+      : fmt(t.toolbar.discardWithCount, { count: discardableCount })
   const showSyncGroup =
     toolbar.fetch || toolbar.pull || toolbar.push || toolbar.moreActions !== false
   const showRepoUtilityGroup = Boolean(
@@ -277,6 +287,22 @@ export function TopToolbar() {
                 >
                   <Archive className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden min-[1180px]:inline">{t.toolbar.stash}</span>
+                </button>
+              )}
+              {hasWorkflowPrimary && toolbar.discard && (
+                <div className="mx-0.5 h-3.5 w-px bg-border-subtle shrink-0" />
+              )}
+              {toolbar.discard && (
+                <button
+                  type="button"
+                  disabled={busy || discardableCount === 0}
+                  aria-label={t.toolbar.discard}
+                  title={discardTitle}
+                  onClick={() => setDiscardModalOpen(true)}
+                  className={cn(actionBtnCls, 'hover:enabled:text-status-deleted')}
+                >
+                  <Undo2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[1180px]:inline">{t.toolbar.discard}</span>
                 </button>
               )}
             </div>
