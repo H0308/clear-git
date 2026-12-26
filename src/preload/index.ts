@@ -97,9 +97,11 @@ const api: GitDesktopAPI = {
   unstageFiles: (repoPath, paths) => ipcRenderer.invoke('git:unstageFiles', repoPath, paths),
   stageAll: (repoPath) => ipcRenderer.invoke('git:stageAll', repoPath),
   unstageAll: (repoPath) => ipcRenderer.invoke('git:unstageAll', repoPath),
-  discardFiles: (repoPath, files) => ipcRenderer.invoke('git:discardFiles', repoPath, files),
+  discardFiles: (repoPath, files, options) =>
+    ipcRenderer.invoke('git:discardFiles', repoPath, files, options),
   applyPatchAction: (req) => ipcRenderer.invoke('git:applyPatchAction', req),
   commit: (repoPath, options) => ipcRenderer.invoke('git:commit', repoPath, options),
+  undoCommit: (repoPath, req) => ipcRenderer.invoke('git:undoCommit', repoPath, req),
   addToGitignore: (repoPath, pattern) =>
     ipcRenderer.invoke('git:addToGitignore', repoPath, pattern),
   resolveConflict: (repoPath, filePath, strategy) =>
@@ -127,8 +129,10 @@ const api: GitDesktopAPI = {
   pushAllTags: (repoPath, remote) => ipcRenderer.invoke('git:pushAllTags', repoPath, remote),
   deleteRemoteTag: (repoPath, tagName, remote) =>
     ipcRenderer.invoke('git:deleteRemoteTag', repoPath, tagName, remote),
-  cherryPick: (repoPath, hash) => ipcRenderer.invoke('git:cherryPick', repoPath, hash),
-  revertCommit: (repoPath, hash) => ipcRenderer.invoke('git:revertCommit', repoPath, hash),
+  cherryPick: (repoPath, hash, options) =>
+    ipcRenderer.invoke('git:cherryPick', repoPath, hash, options),
+  revertCommit: (repoPath, hash, options) =>
+    ipcRenderer.invoke('git:revertCommit', repoPath, hash, options),
   resetToCommit: (repoPath, hash, mode) =>
     ipcRenderer.invoke('git:resetToCommit', repoPath, hash, mode),
 
@@ -179,8 +183,8 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('forge:updateComment', target, kind, number, commentId, body),
   forgeDeleteComment: (target, kind, number, commentId) =>
     ipcRenderer.invoke('forge:deleteComment', target, kind, number, commentId),
-  forgeCheckoutPr: (repoPath, target, number, fetchRef) =>
-    ipcRenderer.invoke('forge:checkoutPr', repoPath, target, number, fetchRef),
+  forgeCheckoutPr: (repoPath, target, number, fetchRef, options) =>
+    ipcRenderer.invoke('forge:checkoutPr', repoPath, target, number, fetchRef, options),
   forgeListCiRuns: (target, query) => ipcRenderer.invoke('forge:listCiRuns', target, query),
   forgeGetCiRunDetail: (target, runId) =>
     ipcRenderer.invoke('forge:getCiRunDetail', target, runId),

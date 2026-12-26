@@ -86,12 +86,18 @@ export const enUS: TranslationSchema = {
     ignoreExtension: 'Add to .gitignore (*{ext})',
     useOurs: 'Accept Current (Ours)',
     useTheirs: 'Accept Incoming (Theirs)',
+    useOursRebase: 'Keep Target Branch (Ours)',
+    useTheirsRebase: 'Apply Rebased Commit (Theirs)',
     markResolved: 'Mark Resolved & Stage',
     abortMerge: 'Abort Merge',
+    continueMerge: 'Continue Merge',
     abortRebase: 'Abort Rebase',
     continueRebase: 'Continue Rebase',
+    skipRebase: 'Skip Commit',
     abortCherryPick: 'Abort Cherry-pick',
+    continueCherryPick: 'Continue Cherry-pick',
     abortRevert: 'Abort Revert',
+    continueRevert: 'Continue Revert',
     cleanTitle: 'Working tree clean',
     cleanDesc: 'No uncommitted changes. Edits to tracked or new files will appear here automatically.',
     emptyUnstagedTitle: 'No unstaged changes',
@@ -145,6 +151,8 @@ export const enUS: TranslationSchema = {
     unmergedNoDiffHint:
       'Git still marks this file as conflicted in the index (e.g. after a stash apply or merge). Once the file contents look right, stage the file (+) or right-click to choose a resolution strategy to clear the conflict badge.',
     selectLineTip: 'Click line numbers or checkboxes on changed lines to stage, unstage, or discard individual lines',
+    ignoreWhitespacePatchHint:
+      'Partial staging/discarding is disabled while Ignore Whitespace is enabled to prevent line mismatches.',
     collapsedLines: '{count} unchanged lines collapsed (click to expand)'
   },
   history: {
@@ -280,7 +288,7 @@ export const enUS: TranslationSchema = {
     discardFileDesc:
       'All unstaged edits in {path} will be permanently reverted. This cannot be undone.',
     discardUntrackedDesc:
-      'Untracked file {path} will be permanently deleted from disk and cannot be recovered via Git.',
+      'Untracked file {path} will be moved to the system Trash. If Trash is unavailable, the action aborts without deleting permanently.',
     discardHunkTitle: 'Discard selected hunk or lines?',
     discardHunkDesc:
       'Selected changes in {path} will be permanently reverted in your working tree.',
@@ -319,7 +327,11 @@ export const enUS: TranslationSchema = {
       'The last commit has already been pushed to the remote branch. Undoing it (reset --soft HEAD~1) safely returns all changes to Staged without losing code, but pushing again will require a force push.',
     undoCommitRangeTitle: 'Undo this and later commits?',
     undoCommitRangeDesc:
-      'Soft-reset the current branch to before {hash} ({subject}), undoing this commit and any commits after it. All changes remain safely in Staged.'
+      'Soft-reset the current branch to before {hash} ({subject}), undoing this commit and any commits after it. All changes remain safely in Staged.',
+    prConflictTitle: 'Local PR branch has diverged',
+    prConflictDesc:
+      'Local branch {branch} ({localHash}) has commits that differ from the remote PR ({prHash}). To protect your local commits, overwriting was stopped. Confirm to check out the PR into a new branch {suggested} while keeping {branch} intact.',
+    prConflictCreateNew: 'Create {suggested}'
   },
   statusbar: {
     ready: 'Ready',
@@ -354,6 +366,7 @@ export const enUS: TranslationSchema = {
     copied: 'Copied to clipboard',
     commitSuccess: 'Commit created',
     commitAndPushSuccess: 'Committed and pushed',
+    commitSucceededPushFailed: 'Commit created locally, but push failed (retry Push without committing again)',
     undoLastCommitSuccess: 'Undid last commit; changes returned to Staged',
     fetchSuccess: 'Fetch completed',
     pullSuccess: 'Pull completed',

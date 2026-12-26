@@ -38,7 +38,7 @@ const tasks = new Map<string, RunningAiTask>()
 const loading = new Map<string, Promise<void>>()
 
 /** Runs one confirmed step through the existing IPC calls (the same paths the UI buttons use) */
-function runPlanStep(repoPath: string, step: AiPlanStep): Promise<IpcResult> {
+function runPlanStep(repoPath: string, step: AiPlanStep): Promise<IpcResult<unknown>> {
   const api = window.gitDesktop
   switch (step.kind) {
     case 'checkout':

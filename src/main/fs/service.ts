@@ -2,6 +2,7 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join, relative, resolve, sep } from 'node:path'
 import type { RepoFileContent, RepoFsEntry } from '@shared/git-types'
 import { detectLanguage, getImageMime, isImageFile } from '../git/parsers/diff'
+import { resolveSafeRepoPath } from './path-guard'
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024 // 2 MB
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5 MB
@@ -47,17 +48,13 @@ function toPosix(p: string): string {
   return p.split(sep).join('/')
 }
 
-function resolveSafePath(repoPath: string, relPath = ''): string {
-  const root = resolve(repoPath)
+function resolveSafePath(repoPath: string, relPath = '', allowRoot = true): string {
   const cleanRel = relPath.replace(/^[/\\]+/, '')
-  const target = cleanRel ? resolve(root, cleanRel) : root
-
-  const normRoot = process.platform === 'win32' ? root.toLowerCase() : root
-  const normTarget = process.platform === 'win32' ? target.toLowerCase() : target
-  if (normTarget !== normRoot && !normTarget.startsWith(normRoot + sep)) {
-    throw new Error('Access denied: path escapes repository root')
-  }
-  return target
+  return resolveSafeRepoPath(repoPath, cleanRel, {
+    allowRoot,
+    allowGitDir: false,
+    followFinalSymlink: true
+  })
 }
 
 function looksBinary(buf: Buffer): boolean {
@@ -166,7 +163,7 @@ export class RepoFsService {
 
   async readFileContent(repoPath: string, relPath: string): Promise<RepoFileContent> {
     const root = resolve(repoPath)
-    const absPath = resolveSafePath(root, relPath)
+    const absPath = resolveSafePath(root, relPath, false)
     const cleanRel = toPosix(relative(root, absPath))
     const name = basename(absPath)
     const info = await stat(absPath)
@@ -275,7 +272,7 @@ export class RepoFsService {
     options?: { expectedMtimeMs?: number; force?: boolean }
   ): Promise<{ size: number; lineCount: number; mtimeMs: number }> {
     const root = resolve(repoPath)
-    const absPath = resolveSafePath(root, relPath)
+    const absPath = resolveSafePath(root, relPath, false)
     const cleanRel = toPosix(relative(root, absPath))
     if (!cleanRel || cleanRel === '.git' || cleanRel.startsWith('.git/')) {
       throw new Error('Access denied: cannot write inside .git directory')

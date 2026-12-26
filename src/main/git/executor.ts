@@ -24,12 +24,15 @@ export interface GitExecOptions {
   stdin?: string
   allowNonZeroExit?: boolean
   maxOutputBytes?: number
+  timeoutMs?: number
   skipLog?: boolean
 }
 
 export interface GitExecResult {
   stdout: string
   stderr: string
+  stdoutTruncated: boolean
+  stderrTruncated: boolean
   exitCode: number
   durationMs: number
   command: string
@@ -55,6 +58,8 @@ type LogListener = (entry: CommandLogEntry) => void
 
 const MAX_LOG_HISTORY = 300
 const MAX_LOG_TEXT_LEN = 4000
+const DEFAULT_READ_TIMEOUT_MS = 60_000
+const DEFAULT_WRITE_TIMEOUT_MS = 120_000
 
 /** Keeps the head (what the command started with) and the tail (where errors and results land). */
 function truncateLog(text: string): string {
@@ -85,9 +90,18 @@ function collapseCarriageReturns(text: string): string {
     .join('\n')
 }
 
+/** Strips embedded URL userinfo credentials and common access tokens before logging or surfacing errors. */
+export function redactSecrets(text: string): string {
+  if (!text) return text
+  return text
+    .replace(/(https?|ssh|ftp|git):\/\/[^\s/@]+@/gi, '$1://***@')
+    .replace(/\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b/g, '[REDACTED]')
+    .replace(/\b(Bearer|PRIVATE-TOKEN:)\s+[A-Za-z0-9._~+/-]{12,}/gi, '$1 [REDACTED]')
+}
+
 /** Final, display-ready log text */
 const formatLogText = (text: string) =>
-  truncateLog(collapseCarriageReturns(text).replace(/\r/g, ''))
+  truncateLog(redactSecrets(collapseCarriageReturns(text).replace(/\r/g, '')))
 
 /** Running commands push their output to the log this often */
 const LIVE_LOG_INTERVAL_MS = 200
@@ -174,6 +188,7 @@ export class GitExecutor {
       stdin,
       allowNonZeroExit = false,
       maxOutputBytes = 12 * 1024 * 1024,
+      timeoutMs,
       skipLog = false
     } = options
 
@@ -182,7 +197,8 @@ export class GitExecutor {
       prefixArgs.unshift('--no-optional-locks')
     }
     const finalArgs = [...prefixArgs, ...args]
-    const displayCommand = `git ${finalArgs.map(formatArgForDisplay).join(' ')}`
+    const displayArgs = finalArgs.map(redactSecrets)
+    const displayCommand = `git ${displayArgs.map(formatArgForDisplay).join(' ')}`
     const startedAt = Date.now()
     const id = randomUUID()
 
@@ -191,7 +207,7 @@ export class GitExecutor {
         id,
         repoPath: cwd,
         command: displayCommand,
-        args: finalArgs,
+        args: displayArgs,
         cwd,
         startedAt,
         durationMs: 0,
@@ -225,6 +241,10 @@ export class GitExecutor {
       const stderrChunks: Buffer[] = []
       let stdoutSize = 0
       let stderrSize = 0
+      let stdoutTruncated = false
+      let stderrTruncated = false
+      let settled = false
+      let timeoutTimer: NodeJS.Timeout | null = null
 
       // Live output for logged commands: decoded incrementally (multi-byte safe), progress lines
       // collapsed, tail-capped, and pushed to the log at most every LIVE_LOG_INTERVAL_MS while running.
@@ -245,13 +265,13 @@ export class GitExecutor {
           id,
           repoPath: cwd,
           command: displayCommand,
-          args: finalArgs,
+          args: displayArgs,
           cwd,
           startedAt,
           durationMs: Date.now() - startedAt,
           exitCode: null,
-          stdout: live.out.replace(/\r/g, ''),
-          stderr: live.err.replace(/\r/g, ''),
+          stdout: redactSecrets(live.out.replace(/\r/g, '')),
+          stderr: redactSecrets(live.err.replace(/\r/g, '')),
           isWrite,
           status: 'running'
         })
@@ -276,36 +296,102 @@ export class GitExecutor {
 
       child.stdout.on('data', (chunk: Buffer) => {
         if (stdoutSize < maxOutputBytes) {
-          stdoutChunks.push(chunk)
-          stdoutSize += chunk.length
+          const remaining = maxOutputBytes - stdoutSize
+          if (chunk.length <= remaining) {
+            stdoutChunks.push(chunk)
+            stdoutSize += chunk.length
+          } else {
+            stdoutChunks.push(chunk.subarray(0, remaining))
+            stdoutSize += remaining
+            stdoutTruncated = true
+          }
+        } else {
+          stdoutTruncated = true
         }
         appendLive('out', chunk)
       })
 
       child.stderr.on('data', (chunk: Buffer) => {
         if (stderrSize < maxOutputBytes) {
-          stderrChunks.push(chunk)
-          stderrSize += chunk.length
+          const remaining = maxOutputBytes - stderrSize
+          if (chunk.length <= remaining) {
+            stderrChunks.push(chunk)
+            stderrSize += chunk.length
+          } else {
+            stderrChunks.push(chunk.subarray(0, remaining))
+            stderrSize += remaining
+            stderrTruncated = true
+          }
+        } else {
+          stderrTruncated = true
         }
         appendLive('err', chunk)
       })
 
+      const clearTimer = (): void => {
+        if (timeoutTimer) {
+          clearTimeout(timeoutTimer)
+          timeoutTimer = null
+        }
+      }
+
+      const effectiveTimeoutMs =
+        timeoutMs === undefined
+          ? isWrite
+            ? DEFAULT_WRITE_TIMEOUT_MS
+            : DEFAULT_READ_TIMEOUT_MS
+          : timeoutMs
+
+      if (effectiveTimeoutMs > 0) {
+        timeoutTimer = setTimeout(() => {
+          if (settled) return
+          settled = true
+          clearTimer()
+          stopLive()
+          if (tracked) this.foregroundChildren.delete(tracked)
+          try {
+            child.kill()
+          } catch {
+            // ignore kill errors
+          }
+          const durationMs = Date.now() - startedAt
+          const msg = `GIT_TIMEOUT: command timed out after ${effectiveTimeoutMs}ms`
+          if (!skipLog) {
+            this.emitLog({
+              id,
+              repoPath: cwd,
+              command: displayCommand,
+              args: displayArgs,
+              cwd,
+              startedAt,
+              durationMs,
+              exitCode: -1,
+              stdout: '',
+              stderr: msg,
+              isWrite,
+              status: 'error'
+            })
+          }
+          reject(new GitCommandError(msg, -1, '', msg, displayCommand))
+        }, effectiveTimeoutMs)
+      }
+
       // A killed read must settle as "canceled" (quietly logged), never as a git failure
-      let canceledSettled = false
       const settleCanceled = (): boolean => {
         if (!tracked) return false
         this.foregroundChildren.delete(tracked)
         if (!tracked.canceled) return false
+        clearTimer()
         stopLive()
         // `error` and `close` can both fire for a killed child: settle once
-        if (canceledSettled) return true
-        canceledSettled = true
+        if (settled) return true
+        settled = true
         if (!skipLog) {
           this.emitLog({
             id,
             repoPath: cwd,
             command: displayCommand,
-            args: finalArgs,
+            args: displayArgs,
             cwd,
             startedAt,
             durationMs: Date.now() - startedAt,
@@ -324,29 +410,36 @@ export class GitExecutor {
 
       child.on('error', (err) => {
         if (settleCanceled()) return
+        if (settled) return
+        settled = true
+        clearTimer()
         stopLive()
         const durationMs = Date.now() - startedAt
+        const safeMsg = redactSecrets(err.message)
         if (!skipLog) {
           this.emitLog({
             id,
             repoPath: cwd,
             command: displayCommand,
-            args: finalArgs,
+            args: displayArgs,
             cwd,
             startedAt,
             durationMs,
             exitCode: -1,
             stdout: '',
-            stderr: err.message,
+            stderr: safeMsg,
             isWrite,
             status: 'error'
           })
         }
-        reject(new GitCommandError(err.message, -1, '', err.message, displayCommand))
+        reject(new GitCommandError(safeMsg, -1, '', safeMsg, displayCommand))
       })
 
       child.on('close', (code) => {
         if (settleCanceled()) return
+        if (settled) return
+        settled = true
+        clearTimer()
         stopLive()
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
@@ -359,7 +452,7 @@ export class GitExecutor {
             id,
             repoPath: cwd,
             command: displayCommand,
-            args: finalArgs,
+            args: displayArgs,
             cwd,
             startedAt,
             durationMs,
@@ -372,14 +465,26 @@ export class GitExecutor {
         }
 
         if (!ok) {
-          const message = stderr.trim() || stdout.trim() || `git exited with code ${exitCode}`
-          reject(new GitCommandError(message, exitCode, stdout, stderr, displayCommand))
+          const message = redactSecrets(
+            stderr.trim() || stdout.trim() || `git exited with code ${exitCode}`
+          )
+          reject(
+            new GitCommandError(
+              message,
+              exitCode,
+              redactSecrets(stdout),
+              redactSecrets(stderr),
+              displayCommand
+            )
+          )
           return
         }
 
         resolve({
           stdout,
           stderr,
+          stdoutTruncated,
+          stderrTruncated,
           exitCode,
           durationMs,
           command: displayCommand
@@ -403,16 +508,25 @@ export class GitExecutor {
       })
       const chunks: Buffer[] = []
       let total = 0
+      let truncated = false
       const limit = 8 * 1024 * 1024
       child.stdout.on('data', (chunk: Buffer) => {
-        if (total < limit) {
+        if (total + chunk.length <= limit) {
           chunks.push(chunk)
           total += chunk.length
+        } else {
+          truncated = true
+          try {
+            child.kill()
+          } catch {
+            // ignore
+          }
         }
       })
+      child.stdin.on('error', () => {})
       child.on('error', () => resolve(null))
       child.on('close', (code) => {
-        if (code !== 0) {
+        if (code !== 0 || truncated) {
           resolve(null)
           return
         }

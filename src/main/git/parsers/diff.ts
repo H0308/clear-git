@@ -104,18 +104,21 @@ export function parseUnifiedDiff(
     }
   }
 
-  const lines = rawDiff.replace(/\r\n/g, '\n').split('\n')
+  const rawLines = rawDiff.split('\n')
   // Remove trailing empty line created by final newline
-  if (lines.length > 0 && lines[lines.length - 1] === '') {
-    lines.pop()
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') {
+    rawLines.pop()
   }
+  const lines = rawLines.map((l) =>
+    l.endsWith('\r') ? { text: l.slice(0, -1), crlf: true } : { text: l, crlf: false }
+  )
 
   let currentHunk: DiffHunk | null = null
   let oldLine = 0
   let newLine = 0
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]
+    const { text: line, crlf } = lines[i]
 
     if (line.startsWith('Binary files ') || line === 'GIT binary patch') {
       isBinary = true
@@ -180,7 +183,8 @@ export function parseUnifiedDiff(
         type: 'add',
         content,
         oldLineNumber: null,
-        newLineNumber: newLine
+        newLineNumber: newLine,
+        ...(crlf ? { crlf: true } : {})
       }
       newLine += 1
       additions += 1
@@ -191,7 +195,8 @@ export function parseUnifiedDiff(
         type: 'del',
         content,
         oldLineNumber: oldLine,
-        newLineNumber: null
+        newLineNumber: null,
+        ...(crlf ? { crlf: true } : {})
       }
       oldLine += 1
       deletions += 1
@@ -202,7 +207,8 @@ export function parseUnifiedDiff(
         type: 'context',
         content,
         oldLineNumber: oldLine,
-        newLineNumber: newLine
+        newLineNumber: newLine,
+        ...(crlf ? { crlf: true } : {})
       }
       oldLine += 1
       newLine += 1

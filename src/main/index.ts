@@ -248,7 +248,9 @@ function createMainWindow(): void {
 if (!singleInstanceLock) {
   app.quit()
 } else {
-  const gitService = new GitService()
+  const gitService = new GitService(undefined, undefined, {
+    trashItem: (targetPath) => shell.trashItem(targetPath)
+  })
   const repoWatcher = new RepoWatcher()
   const terminalManager = new IntegratedTerminalManager()
   const avatarService = new AvatarService()

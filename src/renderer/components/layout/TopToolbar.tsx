@@ -100,8 +100,17 @@ export function TopToolbar() {
 
   const doPush = async (forceWithLease = false) => {
     if (!repoPath) return
+    const upstreamBranchInfo =
+      forceWithLease && status?.upstream
+        ? refs?.remoteBranches.find((b) => b.name === status.upstream)
+        : undefined
+    const expectedRemoteOid = upstreamBranchInfo?.fullCommitHash || upstreamBranchInfo?.commitHash
     const execute = async () => {
-      const res = await window.gitDesktop.push(repoPath, { forceWithLease, setUpstream: true })
+      const res = await window.gitDesktop.push(repoPath, {
+        forceWithLease,
+        setUpstream: true,
+        expectedRemoteOid
+      })
       if (handleGitResult(res, t.toast.pushSuccess)) {
         await refreshActiveRepo(['status', 'refs', 'history'])
       }

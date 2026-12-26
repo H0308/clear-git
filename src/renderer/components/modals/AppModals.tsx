@@ -1456,7 +1456,12 @@ function CommandPaletteModal() {
           category: 'Git',
           icon: <Undo2 className="h-3.5 w-3.5 text-status-modified" />,
           run: async () => {
-            const res = await window.gitDesktop.resetToCommit(repoPath, 'HEAD~1', 'soft')
+            const headOid = useAppStore.getState().status?.headOid
+            if (!headOid) return
+            const res = await window.gitDesktop.undoCommit(repoPath, {
+              targetCommitHash: headOid,
+              expectedHeadOid: headOid
+            })
             if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
               setActiveView('changes')
               await refreshActiveRepo(['status', 'refs', 'history'])

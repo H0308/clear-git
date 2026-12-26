@@ -7,10 +7,12 @@ import type {
   AvatarLookupRequest,
   CommitQueryOptions,
   ConflictResolutionStrategy,
+  ForgeCheckoutPrOptions,
   PatchActionRequest,
   RemoteInfo,
   ResetMode,
   TerminalProfileId,
+  UndoCommitRequest,
   WorkflowControlAction
 } from '@shared/git-types'
 import type {
@@ -447,8 +449,12 @@ export function registerIpcHandlers(
 
   ipcMain.handle(
     'git:discardFiles',
-    (_e, repoPath: string, files: Array<{ path: string; untracked?: boolean }>) =>
-      wrapIpc(() => gitService.discardFiles(repoPath, files))
+    (
+      _e,
+      repoPath: string,
+      files: Array<{ path: string; untracked?: boolean }>,
+      options?: { permanent?: boolean }
+    ) => wrapIpc(() => gitService.discardFiles(repoPath, files, options))
   )
 
   ipcMain.handle('git:applyPatchAction', (_e, req: PatchActionRequest) =>
@@ -462,6 +468,10 @@ export function registerIpcHandlers(
       repoPath: string,
       options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
     ) => wrapIpc(() => gitService.commit(repoPath, options))
+  )
+
+  ipcMain.handle('git:undoCommit', (_e, repoPath: string, req: UndoCommitRequest) =>
+    wrapIpc(() => gitService.undoCommit(repoPath, req))
   )
 
   ipcMain.handle('git:addToGitignore', (_e, repoPath: string, pattern: string) =>
@@ -532,12 +542,16 @@ export function registerIpcHandlers(
     wrapIpc(() => gitService.deleteRemoteTag(repoPath, tagName, remote))
   )
 
-  ipcMain.handle('git:cherryPick', (_e, repoPath: string, hash: string) =>
-    wrapIpc(() => gitService.cherryPick(repoPath, hash))
+  ipcMain.handle(
+    'git:cherryPick',
+    (_e, repoPath: string, hash: string, options?: { mainline?: number }) =>
+      wrapIpc(() => gitService.cherryPick(repoPath, hash, options))
   )
 
-  ipcMain.handle('git:revertCommit', (_e, repoPath: string, hash: string) =>
-    wrapIpc(() => gitService.revertCommit(repoPath, hash))
+  ipcMain.handle(
+    'git:revertCommit',
+    (_e, repoPath: string, hash: string, options?: { mainline?: number }) =>
+      wrapIpc(() => gitService.revertCommit(repoPath, hash, options))
   )
 
   ipcMain.handle('git:resetToCommit', (_e, repoPath: string, hash: string, mode: ResetMode) =>
@@ -618,8 +632,16 @@ export function registerIpcHandlers(
 
   ipcMain.handle(
     'git:push',
-    (_e, repoPath: string, options?: { forceWithLease?: boolean; setUpstream?: boolean }) =>
-      wrapIpc(() => gitService.push(repoPath, options))
+    (
+      _e,
+      repoPath: string,
+      options?: {
+        forceWithLease?: boolean
+        setUpstream?: boolean
+        remote?: string
+        expectedRemoteOid?: string
+      }
+    ) => wrapIpc(() => gitService.push(repoPath, options))
   )
 
   // Repository file explorer (read-only)
@@ -750,9 +772,22 @@ export function registerIpcHandlers(
 
   ipcMain.handle(
     'forge:checkoutPr',
-    (_e, repoPath: string, target: ForgeRepoTarget, number: number, fetchRef: string) =>
+    (
+      _e,
+      repoPath: string,
+      target: ForgeRepoTarget,
+      number: number,
+      fetchRef: string,
+      options?: ForgeCheckoutPrOptions
+    ) =>
       wrapIpc(() =>
-        gitService.checkoutForgePr(repoPath, target.remoteName, fetchRef, `pr-${number}`)
+        gitService.checkoutForgePr(
+          repoPath,
+          target.remoteName,
+          fetchRef,
+          options?.localBranch || `pr-${number}`,
+          options
+        )
       )
   )
 

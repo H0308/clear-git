@@ -46,6 +46,7 @@ export interface BranchInfo {
   ahead: number
   behind: number
   commitHash: string
+  fullCommitHash?: string
   subject: string
   committerDate: string
 }
@@ -107,10 +108,14 @@ export type ConflictResolutionStrategy = 'ours' | 'theirs'
 
 export type WorkflowControlAction =
   | 'merge-abort'
+  | 'merge-continue'
   | 'rebase-abort'
   | 'rebase-continue'
+  | 'rebase-skip'
   | 'cherry-pick-abort'
+  | 'cherry-pick-continue'
   | 'revert-abort'
+  | 'revert-continue'
 
 export interface RepoRefs {
   localBranches: BranchInfo[]
@@ -131,6 +136,7 @@ export interface DiffLine {
   oldLineNumber: number | null
   newLineNumber: number | null
   noNewline?: boolean
+  crlf?: boolean
 }
 
 export interface DiffHunk {
@@ -158,6 +164,9 @@ export interface FileDiff {
   oldImageDataUrl?: string
   newImageDataUrl?: string
   language: string
+  rawDiffHash?: string
+  contextLines?: number
+  ignoreWhitespace?: boolean
 }
 
 export interface GraphRefBadge {
@@ -276,15 +285,51 @@ export interface TaskStatusEvent {
 
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 
+export interface PatchActionSelection {
+  hunkIndex: number
+  lineIds?: string[]
+}
+
 export interface PatchActionRequest {
   repoPath: string
   filePath: string
   staged: boolean
   action: 'stage' | 'unstage' | 'discard'
-  hunkIndex: number
+  hunkIndex?: number
   lineIds?: string[]
+  selections?: PatchActionSelection[]
+  contextLines?: number
   ignoreWhitespace?: boolean
+  expectedDiffHash?: string
 }
+
+export interface CommitResult {
+  commitSucceeded: boolean
+  commitOid?: string
+  pushSucceeded?: boolean
+  pushError?: import('./error-codes').FriendlyGitError
+}
+
+export interface UndoCommitRequest {
+  targetCommitHash: string
+  expectedHeadOid: string
+}
+
+export interface ForgeCheckoutPrOptions {
+  strategy?: 'safe' | 'force'
+  localBranch?: string
+  expectedLocalOid?: string
+}
+
+export type ForgeCheckoutPrResult =
+  | { status: 'checked-out'; branch: string; prOid: string }
+  | {
+      status: 'conflict'
+      branch: string
+      localOid: string
+      prOid: string
+      suggestedBranch: string
+    }
 
 export interface CommitQueryOptions {
   scope: 'all' | 'current'

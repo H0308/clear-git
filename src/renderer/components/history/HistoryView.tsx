@@ -651,15 +651,9 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   }
 
   const doUndoCommit = (node: CommitNode) => {
-    const target = node.isHead
-      ? node.parents.length > 0
-        ? 'HEAD~1'
-        : '__UNBORN_HEAD__'
-      : node.parents.length > 0
-        ? node.parents[0]
-        : '__UNBORN_HEAD__'
-
     const run = async () => {
+      const expectedHeadOid = status?.headOid
+      if (!expectedHeadOid) return
       let subject = node.subject
       let body = node.body
       if (node.isHead) {
@@ -676,7 +670,10 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
         }
       }
 
-      const res = await window.gitDesktop.resetToCommit(repoPath, target, 'soft')
+      const res = await window.gitDesktop.undoCommit(repoPath, {
+        targetCommitHash: node.hash,
+        expectedHeadOid
+      })
       if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
         const curDraft = useAppStore.getState().commitDrafts[repoPath.toLowerCase()]
         setCommitDraft(repoPath, {

@@ -8,6 +8,12 @@ interface RepoQueueState {
   currentLabel?: string
 }
 
+function normalizeRepoKey(repoPath: string): string {
+  const cleaned = repoPath.replace(/[\\/]+$/, '')
+  return process.platform === 'win32' || process.platform === 'darwin'
+    ? cleaned.toLowerCase()
+    : cleaned
+}
 export class RepoTaskScheduler {
   private queues = new Map<string, RepoQueueState>()
   private listeners = new Set<TaskStatusListener>()
@@ -24,14 +30,14 @@ export class RepoTaskScheduler {
     }
   }
 
-  private getState(repoPath: string): RepoQueueState {
-    const key = repoPath.toLowerCase()
+  private getState(repoPath: string): { key: string; state: RepoQueueState } {
+    const key = normalizeRepoKey(repoPath)
     let state = this.queues.get(key)
     if (!state) {
       state = { tail: Promise.resolve(), pendingCount: 0 }
       this.queues.set(key, state)
     }
-    return state
+    return { key, state }
   }
 
   /**
@@ -45,7 +51,7 @@ export class RepoTaskScheduler {
    * Write tasks are strictly serialized per repository to avoid index.lock races.
    */
   runWrite<T>(repoPath: string, label: string, task: () => Promise<T>): Promise<T> {
-    const state = this.getState(repoPath)
+    const { key, state } = this.getState(repoPath)
     state.pendingCount += 1
     if (state.pendingCount === 1) {
       state.currentLabel = label
@@ -61,6 +67,9 @@ export class RepoTaskScheduler {
         state.pendingCount = Math.max(0, state.pendingCount - 1)
         if (state.pendingCount === 0) {
           state.currentLabel = undefined
+          if (this.queues.get(key) === state) {
+            this.queues.delete(key)
+          }
         }
         this.emit(repoPath, state.pendingCount, state.currentLabel)
       }

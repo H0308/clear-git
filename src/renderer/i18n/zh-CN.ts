@@ -83,12 +83,18 @@ export const zhCN = {
     ignoreExtension: '添加到 .gitignore（忽略 *{ext}）',
     useOurs: '保留当前分支版本 (Ours)',
     useTheirs: '采用对方分支版本 (Theirs)',
+    useOursRebase: '保留目标分支版本（已重放）',
+    useTheirsRebase: '采用当前变基提交版本',
     markResolved: '标记为已解决并暂存',
     abortMerge: '中止合并',
+    continueMerge: '继续合并',
     abortRebase: '中止变基',
     continueRebase: '继续变基',
+    skipRebase: '跳过此提交',
     abortCherryPick: '中止 Cherry-pick',
+    continueCherryPick: '继续 Cherry-pick',
     abortRevert: '中止撤销',
+    continueRevert: '继续撤销',
     cleanTitle: '工作区暂无更改',
     cleanDesc: '当前没有未提交的文件改动，修改任意代码文件后会自动刷新。',
     emptyUnstagedTitle: '暂无未暂存更改',
@@ -142,6 +148,7 @@ export const zhCN = {
     unmergedNoDiffHint:
       'Git 索引仍记录着未解决的冲突状态（常见于储藏恢复或合并冲突）。若文件内容已核对无误，点击左侧文件右侧的「+」暂存或右键选择解决策略，即可解除红色「!」标记。',
     selectLineTip: '点击变更行的行号或勾选框，可进行单行级精准暂存、取消暂存或丢弃',
+    ignoreWhitespacePatchHint: '已开启“忽略空白符”，为避免行号错位已禁用局部暂存/丢弃。关闭此选项后可继续操作。',
     collapsedLines: '已折叠 {count} 行未修改上下文（点击展开）'
   },
   history: {
@@ -275,7 +282,7 @@ export const zhCN = {
     discardFileDesc:
       '即将撤销文件 {path} 的所有未暂存改动。该操作不可恢复，被丢弃的代码不会进入回收站，请确认不再需要这些修改。',
     discardUntrackedDesc:
-      '即将永久删除未跟踪的新文件 {path}。该文件尚未纳入 Git 历史，删除后无法找回。',
+      '即将把未跟踪的新文件 {path} 移至系统回收站。若系统回收站不可用，操作将中止且不会永久删除。',
     discardHunkTitle: '确认丢弃所选代码块的更改？',
     discardHunkDesc:
       '即将永久撤销 {path} 中选定的代码更改。该操作会直接改写工作区文件且不可撤销。',
@@ -314,7 +321,11 @@ export const zhCN = {
       '上次提交已经推送到远程分支。执行撤回（Reset --soft HEAD~1）会把改动安全放回“已暂存”区且不会丢失代码，但后续再次推送到远端时将需要执行“安全强制推送”。',
     undoCommitRangeTitle: '确认撤回此提交及后续提交？',
     undoCommitRangeDesc:
-      '将把当前分支软重置到 {hash}（{subject}）之前，撤回此提交及其之后的全部提交；所有改动都会保留在“已暂存”区，不会丢失代码。'
+      '将把当前分支软重置到 {hash}（{subject}）之前，撤回此提交及其之后的全部提交；所有改动都会保留在“已暂存”区，不会丢失代码。',
+    prConflictTitle: '本地 PR 分支存在分叉提交',
+    prConflictDesc:
+      '本地分支 {branch}（{localHash}）包含与远端 PR（{prHash}）不同的独有提交。为避免覆盖你的本地提交，已暂停直接更新。确认后将新建分支 {suggested} 检出该 PR，保留原分支不变。',
+    prConflictCreateNew: '新建 {suggested} 检出'
   },
   statusbar: {
     ready: '就绪',
@@ -349,6 +360,7 @@ export const zhCN = {
     copied: '已复制到剪贴板',
     commitSuccess: '提交成功',
     commitAndPushSuccess: '提交并推送成功',
+    commitSucceededPushFailed: '本地提交已完成，但推送失败（请勿重复提交，修复问题后重试推送）',
     undoLastCommitSuccess: '已撤回上次提交，改动已放回已暂存区',
     fetchSuccess: '已获取远程更新 (Fetch)',
     pullSuccess: '已完成拉取 (Pull)',

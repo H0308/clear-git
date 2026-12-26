@@ -1,15 +1,31 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { classifyGitError } from '../../shared/error-codes'
 import type {
   BranchInfo,
   CommitDetail,
   CommitFileChange,
   CommitNode,
   CommitQueryOptions,
+  CommitResult,
   ConflictResolutionStrategy,
   FileDiff,
   FileHistoryEntry,
   FileStatusKind,
+  ForgeCheckoutPrOptions,
+  ForgeCheckoutPrResult,
   LastCommitMessage,
   PatchActionRequest,
   ReflogEntry,
@@ -21,10 +37,12 @@ import type {
   ResetMode,
   StashEntry,
   TagInfo,
+  UndoCommitRequest,
   WorkflowControlAction,
   WorktreeInfo
 } from '@shared/git-types'
-import { GitExecutor } from './executor'
+import { resolveSafeRepoPath } from '../fs/path-guard'
+import { GitCommandError, GitExecutor, type GitExecResult } from './executor'
 import { RepoTaskScheduler } from './scheduler'
 import { parsePorcelainV2Status } from './parsers/status'
 import {
@@ -33,10 +51,60 @@ import {
   isImageFile,
   parseUnifiedDiff
 } from './parsers/diff'
-import { buildPartialUnifiedPatch } from './patch'
+import { buildMultiHunkUnifiedPatch } from './patch'
 import { parseRawLogAndBuildGraph } from './graph'
 
+export interface GitServiceOptions {
+  trashItem?: (absPath: string) => Promise<void>
+}
+
 const MAX_TEXT_DIFF_BYTES = 2 * 1024 * 1024
+const NETWORK_GIT_TIMEOUT_MS = 5 * 60_000
+
+function isFullOid(value: string): boolean {
+  return /^[0-9a-f]{40,64}$/i.test(value)
+}
+
+function sha256Hex(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+function withLiteralPathspecs(args: string[]): string[] {
+  return ['--literal-pathspecs', ...args]
+}
+
+function assertValidRefToken(value: string, kind: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    throw new Error(`INVALID_REF_NAME: ${kind} cannot be empty`)
+  }
+  if (trimmed.startsWith('-')) {
+    throw new Error(`INVALID_REF_NAME: ${kind} cannot start with '-'`)
+  }
+  if (/[\0\r\n]/.test(trimmed)) {
+    throw new Error(`INVALID_REF_NAME: ${kind} contains control characters`)
+  }
+  return trimmed
+}
+
+function assertNotTruncated(res: GitExecResult, context: string): void {
+  if (res.stdoutTruncated) {
+    throw new Error(`OUTPUT_TRUNCATED: ${context} output exceeded maximum size limit`)
+  }
+}
+
+function describeActiveWorkflow(status: RepoStatus): string | null {
+  if (status.isMerging) return '合并 (Merge)'
+  if (status.isRebasing) return '变基 (Rebase)'
+  if (status.isCherryPicking) return '拣选 (Cherry-pick)'
+  if (status.isReverting) return '撤销 (Revert)'
+  return null
+}
+
+function extractReflogDate(gdFull: string): string {
+  const match = gdFull.match(/@\{([^}]+)\}$/)
+  return match ? match[1] : ''
+}
 
 function mapStatusLetter(letter: string): FileStatusKind {
   switch (letter[0]) {
@@ -60,10 +128,12 @@ function mapStatusLetter(letter: string): FileStatusKind {
 export class GitService {
   readonly executor: GitExecutor
   readonly scheduler: RepoTaskScheduler
+  private readonly trashItem?: (absPath: string) => Promise<void>
 
-  constructor(executor?: GitExecutor, scheduler?: RepoTaskScheduler) {
+  constructor(executor?: GitExecutor, scheduler?: RepoTaskScheduler, options?: GitServiceOptions) {
     this.executor = executor ?? new GitExecutor()
     this.scheduler = scheduler ?? new RepoTaskScheduler()
+    this.trashItem = options?.trashItem
   }
 
   async validateRepo(repoPath: string): Promise<RepoSummary> {
@@ -254,28 +324,30 @@ export class GitService {
     }
   }
 
-  async getStatus(repoPath: string, skipLog = false): Promise<RepoStatus> {
-    return this.scheduler.runRead(repoPath, async () => {
-      const [statusRes, gitDirRes] = await Promise.all([
-        this.executor.exec({
+  private async readStatusDirect(repoPath: string, skipLog = true): Promise<RepoStatus> {
+    const [statusRes, gitDirRes] = await Promise.all([
+      this.executor.exec({
+        cwd: repoPath,
+        args: ['status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z'],
+        isWrite: false,
+        skipLog
+      }),
+      this.executor
+        .exec({
           cwd: repoPath,
-          args: ['status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z'],
+          args: ['rev-parse', '--git-dir'],
           isWrite: false,
-          skipLog
-        }),
-        this.executor
-          .exec({
-            cwd: repoPath,
-            args: ['rev-parse', '--git-dir'],
-            isWrite: false,
-            skipLog: true
-          })
-          .catch(() => null)
-      ])
+          skipLog: true
+        })
+        .catch(() => null)
+    ])
+    assertNotTruncated(statusRes, 'git status')
+    const gitDir = gitDirRes ? resolve(repoPath, gitDirRes.stdout.trim()) : undefined
+    return parsePorcelainV2Status(repoPath, statusRes.stdout, gitDir)
+  }
 
-      const gitDir = gitDirRes ? resolve(repoPath, gitDirRes.stdout.trim()) : undefined
-      return parsePorcelainV2Status(repoPath, statusRes.stdout, gitDir)
-    })
+  async getStatus(repoPath: string, skipLog = false): Promise<RepoStatus> {
+    return this.scheduler.runRead(repoPath, () => this.readStatusDirect(repoPath, skipLog))
   }
 
   async getRefs(repoPath: string): Promise<RepoRefs> {
@@ -285,7 +357,7 @@ export class GitService {
       // branches (vscode: 6.5k refs, 3.7s -> 0.5s). Stripping `refs/<kind>/` yields the same names
       // and is what branch/tag commands expect anyway (no `heads/` disambiguation prefix).
       const branchFormat =
-        '%(refname:lstrip=2)%1f%(refname)%1f%(HEAD)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1e'
+        '%(refname:lstrip=2)%1f%(refname)%1f%(HEAD)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1f%(objectname)%1e'
       const tagFormat =
         '%(refname:lstrip=2)%1f%(objectname:short)%1f%(*objectname:short)%1f%(objecttype)%1f%(contents:subject)%1f%(creatordate:iso-strict)%1e'
       const stashFormat = '%gd%x1f%H%x1f%gs%x1f%aI%x1e'
@@ -346,6 +418,10 @@ export class GitService {
             .catch(() => ({ stdout: '' }))
         ])
 
+      assertNotTruncated(localRes, 'local refs')
+      assertNotTruncated(remoteRes, 'remote refs')
+      assertNotTruncated(tagRes, 'tag refs')
+
       const parseBranches = (raw: string, isRemote: boolean): BranchInfo[] => {
         const list: BranchInfo[] = []
         for (const rec of raw.split('\x1e')) {
@@ -365,6 +441,7 @@ export class GitService {
           const commitHash = parts[5]?.trim() || ''
           const subject = parts[6]?.trim() || ''
           const committerDate = parts[7]?.trim() || ''
+          const fullCommitHash = parts[8]?.trim() || undefined
 
           list.push({
             name,
@@ -376,6 +453,7 @@ export class GitService {
             ahead: aheadMatch ? Number(aheadMatch[1]) : 0,
             behind: behindMatch ? Number(behindMatch[1]) : 0,
             commitHash,
+            fullCommitHash,
             subject,
             committerDate
           })
@@ -500,13 +578,25 @@ export class GitService {
         ignoreWhitespace = false,
         contextLines = 3
       } = options
-      const fullPath = join(repoPath, filePath)
+      const safeDiskPath =
+        untracked || !staged
+          ? resolveSafeRepoPath(repoPath, filePath, {
+              allowRoot: false,
+              allowGitDir: false,
+              followFinalSymlink: false
+            })
+          : join(repoPath, filePath)
 
       if (untracked && !staged) {
-        if (!existsSync(fullPath)) {
+        if (!existsSync(safeDiskPath)) {
           return parseUnifiedDiff('', filePath, 'untracked')
         }
-        const st = statSync(fullPath)
+        const safeReadPath = resolveSafeRepoPath(repoPath, filePath, {
+          allowRoot: false,
+          allowGitDir: false,
+          followFinalSymlink: true
+        })
+        const st = statSync(safeReadPath)
         if (st.size > MAX_TEXT_DIFF_BYTES && !isImageFile(filePath)) {
           return {
             path: filePath,
@@ -521,30 +611,35 @@ export class GitService {
             language: 'plaintext'
           }
         }
-        const buf = readFileSync(fullPath)
+        const buf = readFileSync(safeReadPath)
         return buildUntrackedFileDiff(filePath, buf, MAX_TEXT_DIFF_BYTES)
       }
 
-      // Check file size on disk before generating giant text diff
-      if (!staged && existsSync(fullPath) && !isImageFile(filePath)) {
-        const st = statSync(fullPath)
-        if (st.size > MAX_TEXT_DIFF_BYTES) {
-          return {
-            path: filePath,
-            isBinary: false,
-            isImage: false,
-            isTooLarge: true,
-            fileSizeBytes: st.size,
-            status: 'modified',
-            additions: 0,
-            deletions: 0,
-            hunks: [],
-            language: 'plaintext'
+      // Check file size on disk before generating giant text diff (skip symlinks so tracked external links still diff cleanly)
+      if (!staged && !isImageFile(filePath)) {
+        try {
+          const lst = lstatSync(safeDiskPath)
+          if (!lst.isSymbolicLink() && lst.size > MAX_TEXT_DIFF_BYTES) {
+            return {
+              path: filePath,
+              isBinary: false,
+              isImage: false,
+              isTooLarge: true,
+              fileSizeBytes: lst.size,
+              status: 'modified',
+              additions: 0,
+              deletions: 0,
+              hunks: [],
+              language: 'plaintext'
+            }
           }
+        } catch {
+          // File missing on disk (e.g. deleted); let git diff handle it
         }
       }
 
-      const args = ['diff', `--unified=${Math.max(1, contextLines)}`, '--no-color']
+      const clampedContext = Math.max(1, contextLines)
+      const args = withLiteralPathspecs(['diff', `--unified=${clampedContext}`, '--no-color'])
       if (staged) args.push('--cached')
       if (ignoreWhitespace) args.push('-w')
       args.push('--', filePath)
@@ -555,8 +650,12 @@ export class GitService {
         isWrite: false,
         skipLog: true
       })
+      assertNotTruncated(res, 'git diff')
 
       const diff = parseUnifiedDiff(res.stdout, filePath)
+      diff.rawDiffHash = sha256Hex(res.stdout)
+      diff.contextLines = clampedContext
+      diff.ignoreWhitespace = ignoreWhitespace
 
       // Populate image previews when comparing image files
       if (diff.isImage) {
@@ -572,8 +671,13 @@ export class GitService {
           if (newBuf && newBuf.length > 0) {
             diff.newImageDataUrl = `data:${mime};base64,${newBuf.toString('base64')}`
           }
-        } else if (existsSync(fullPath)) {
-          const newBuf = readFileSync(fullPath)
+        } else if (existsSync(safeDiskPath)) {
+          const safeImgPath = resolveSafeRepoPath(repoPath, filePath, {
+            allowRoot: false,
+            allowGitDir: false,
+            followFinalSymlink: true
+          })
+          const newBuf = readFileSync(safeImgPath)
           diff.newImageDataUrl = `data:${mime};base64,${newBuf.toString('base64')}`
         }
       }
@@ -672,6 +776,10 @@ export class GitService {
         })
       ])
 
+      assertNotTruncated(metaRes, 'commit metadata')
+      assertNotTruncated(numstatRes, 'commit numstat')
+      assertNotTruncated(statusRes, 'commit name-status')
+
       const fields = metaRes.stdout.split('\x1f')
       const numstatMap = new Map<string, { additions: number; deletions: number; isBinary: boolean }>()
 
@@ -743,13 +851,13 @@ export class GitService {
     contextLines = 3
   ): Promise<FileDiff> {
     return this.scheduler.runRead(repoPath, async () => {
-      const args = [
+      const args = withLiteralPathspecs([
         'show',
         '--format=',
         `--unified=${Math.max(1, contextLines)}`,
         '--no-color',
         '--first-parent'
-      ]
+      ])
       if (ignoreWhitespace) args.push('-w')
       args.push(hash, '--', filePath)
 
@@ -820,6 +928,10 @@ export class GitService {
           )
       ])
 
+      assertNotTruncated(metaRes, 'commit metadata')
+      assertNotTruncated(numstatRes, 'commit numstat')
+      assertNotTruncated(statusRes, 'commit name-status')
+
       const fields = metaRes.stdout.split('\x1f')
       const numstatMap = new Map<string, { additions: number; deletions: number; isBinary: boolean }>()
       for (const line of numstatRes.stdout.split(/\r?\n/)) {
@@ -881,7 +993,7 @@ export class GitService {
     contextLines = 3
   ): Promise<FileDiff> {
     return this.scheduler.runRead(repoPath, async () => {
-      const args = ['diff', `--unified=${Math.max(1, contextLines)}`, '--no-color']
+      const args = withLiteralPathspecs(['diff', `--unified=${Math.max(1, contextLines)}`, '--no-color'])
       if (ignoreWhitespace) args.push('-w')
       args.push(`${stashRef}^1`, stashRef, '--', filePath)
 
@@ -914,7 +1026,13 @@ export class GitService {
     return this.scheduler.runRead(repoPath, async () => {
       const res = await this.executor.exec({
         cwd: repoPath,
-        args: ['reflog', `-n`, `${limit}`, '--format=%H%x1f%h%x1f%gd%x1f%gs%x1f%aI%x1e'],
+        args: [
+          'reflog',
+          '-n',
+          `${limit}`,
+          '--date=iso-strict',
+          '--format=%H%x1f%h%x1f%gd%x1f%gD%x1f%gs%x1e'
+        ],
         isWrite: false,
         allowNonZeroExit: true,
         skipLog: true
@@ -928,8 +1046,9 @@ export class GitService {
         if (!hash) continue
         const shortHash = parts[1]?.trim() || hash.slice(0, 7)
         const selector = parts[2]?.trim() || ''
-        const gs = parts[3]?.trim() || ''
-        const date = parts[4]?.trim() || ''
+        const gdFull = parts[3]?.trim() || ''
+        const gs = parts[4]?.trim() || ''
+        const date = extractReflogDate(gdFull)
         const colonIdx = gs.indexOf(':')
         const action = colonIdx >= 0 ? gs.slice(0, colonIdx).trim() : gs
         const subject = colonIdx >= 0 ? gs.slice(colonIdx + 1).trim() : ''
@@ -947,7 +1066,7 @@ export class GitService {
     return this.scheduler.runRead(repoPath, async () => {
       const res = await this.executor.exec({
         cwd: repoPath,
-        args: [
+        args: withLiteralPathspecs([
           'log',
           '--follow',
           '--name-status',
@@ -956,11 +1075,12 @@ export class GitService {
           '--format=__COMMIT__%x1f%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s',
           '--',
           filePath
-        ],
+        ]),
         isWrite: false,
         allowNonZeroExit: true,
         skipLog: true
       })
+      assertNotTruncated(res, 'file history')
 
       const entries: FileHistoryEntry[] = []
       const lines = res.stdout.split(/\r?\n/)
@@ -1019,7 +1139,7 @@ export class GitService {
     await this.scheduler.runWrite(repoPath, '暂存文件', async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['add', '--', ...paths],
+        args: withLiteralPathspecs(['add', '--', ...paths]),
         isWrite: true
       })
     })
@@ -1027,19 +1147,21 @@ export class GitService {
 
   async unstageFiles(repoPath: string, paths: string[]): Promise<void> {
     if (paths.length === 0) return
+    const uniquePaths = Array.from(new Set(paths.filter(Boolean)))
+    if (uniquePaths.length === 0) return
     await this.scheduler.runWrite(repoPath, '取消暂存', async () => {
       // Works even on initial commit (unborn HEAD) by falling back to rm --cached
       const hasHead = await this.hasHeadCommit(repoPath)
       if (hasHead) {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['reset', 'HEAD', '--', ...paths],
+          args: withLiteralPathspecs(['reset', 'HEAD', '--', ...uniquePaths]),
           isWrite: true
         })
       } else {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['rm', '--cached', '--', ...paths],
+          args: withLiteralPathspecs(['rm', '--cached', '--', ...uniquePaths]),
           isWrite: true
         })
       }
@@ -1058,11 +1180,18 @@ export class GitService {
 
   async unstageAll(repoPath: string): Promise<void> {
     await this.scheduler.runWrite(repoPath, '全部取消暂存', async () => {
+      const status = await this.readStatusDirect(repoPath)
+      const activeFlow = describeActiveWorkflow(status)
+      if (activeFlow) {
+        throw new Error(
+          `WORKFLOW_IN_PROGRESS: 当前处于${activeFlow}流程中，为避免破坏流程状态已禁止全部取消暂存。`
+        )
+      }
       const hasHead = await this.hasHeadCommit(repoPath)
       if (hasHead) {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['reset', 'HEAD'],
+          args: ['restore', '--staged', '--', '.'],
           isWrite: true
         })
       } else {
@@ -1077,7 +1206,8 @@ export class GitService {
 
   async discardFiles(
     repoPath: string,
-    files: Array<{ path: string; untracked?: boolean }>
+    files: Array<{ path: string; untracked?: boolean }>,
+    options?: { permanent?: boolean }
   ): Promise<void> {
     if (files.length === 0) return
     await this.scheduler.runWrite(repoPath, '丢弃工作区更改', async () => {
@@ -1087,15 +1217,110 @@ export class GitService {
       if (tracked.length > 0) {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['checkout', '--', ...tracked],
+          args: withLiteralPathspecs(['restore', '--worktree', '--', ...tracked]),
           isWrite: true
         })
       }
-      for (const relPath of untracked) {
-        const abs = resolve(repoPath, relPath)
-        // Safety guard: ensure target stays inside repository root
-        if (abs.startsWith(resolve(repoPath)) && existsSync(abs)) {
-          rmSync(abs, { recursive: true, force: true })
+
+      if (untracked.length > 0) {
+        const realRoot = existsSync(resolve(repoPath)) ? realpathSync(resolve(repoPath)) : resolve(repoPath)
+        // First validate every path against the real repository boundary without following the final symlink.
+        const resolvedTargets = untracked.map((relPath) => {
+          const abs = resolveSafeRepoPath(repoPath, relPath, {
+            allowRoot: false,
+            allowGitDir: false,
+            followFinalSymlink: false
+          })
+          const canonicalRel = relative(realRoot, abs).split(sep).join('/')
+          return { relPath, canonicalRel, abs }
+        })
+
+        // Re-verify exact Git status so files that became staged/tracked after UI snapshot are never deleted.
+        const stRes = await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs([
+            'status',
+            '--porcelain=v2',
+            '--untracked-files=all',
+            '-z',
+            '--',
+            ...resolvedTargets.map((t) => t.canonicalRel)
+          ]),
+          isWrite: false,
+          skipLog: true
+        })
+        assertNotTruncated(stRes, 'git status (discard verification)')
+
+        const untrackedPaths = new Set<string>()
+        const nonUntrackedPaths = new Set<string>()
+        const tokens = stRes.stdout.split('\0')
+        let i = 0
+        while (i < tokens.length) {
+          const entry = tokens[i]
+          i += 1
+          if (!entry) continue
+          if (entry.startsWith('? ')) {
+            untrackedPaths.add(entry.slice(2).replace(/\\/g, '/'))
+          } else if (entry.startsWith('2 ')) {
+            const p = entry.split(' ').slice(9).join(' ').replace(/\\/g, '/')
+            nonUntrackedPaths.add(p)
+            const orig = tokens[i]
+            if (orig) nonUntrackedPaths.add(orig.replace(/\\/g, '/'))
+            i += 1
+          } else if (entry.startsWith('1 ')) {
+            nonUntrackedPaths.add(entry.split(' ').slice(8).join(' ').replace(/\\/g, '/'))
+          } else if (entry.startsWith('u ')) {
+            nonUntrackedPaths.add(entry.split(' ').slice(10).join(' ').replace(/\\/g, '/'))
+          }
+        }
+
+        for (const { relPath, canonicalRel } of resolvedTargets) {
+          const normRel = canonicalRel.replace(/\/+$/, '')
+          const hasNonUntracked =
+            nonUntrackedPaths.has(normRel) ||
+            Array.from(nonUntrackedPaths).some((p) => p.startsWith(`${normRel}/`))
+          const hasUntracked =
+            untrackedPaths.has(normRel) ||
+            Array.from(untrackedPaths).some((p) => p.startsWith(`${normRel}/`))
+          if (hasNonUntracked || !hasUntracked) {
+            throw new Error(`UNTRACKED_STATE_CHANGED:${relPath}`)
+          }
+        }
+
+        for (const { relPath, abs } of resolvedTargets) {
+          let lst
+          try {
+            lst = lstatSync(abs)
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException)?.code
+            if (code === 'ENOENT') continue
+            throw err
+          }
+
+          // Always unlink symlinks directly so we remove only the link itself without touching its target.
+          if (lst.isSymbolicLink()) {
+            unlinkSync(abs)
+            continue
+          }
+
+          if (options?.permanent) {
+            if (!lst.isDirectory()) {
+              unlinkSync(abs)
+            } else {
+              rmSync(abs, { recursive: true, force: false })
+            }
+            continue
+          }
+
+          if (!this.trashItem) {
+            throw new Error(`TRASH_FAILED: 系统回收站接口不可用 (${relPath})`)
+          }
+          try {
+            await this.trashItem(abs)
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            throw new Error(`TRASH_FAILED:${msg}`)
+          }
         }
       }
     })
@@ -1108,8 +1333,43 @@ export class GitService {
       discard: '局部丢弃补丁'
     }
 
+    // Direction validation
+    if (req.action === 'stage' && req.staged) {
+      throw new Error('Invalid patch action: cannot stage an already staged diff')
+    }
+    if (req.action === 'unstage' && !req.staged) {
+      throw new Error('Invalid patch action: cannot unstage an unstaged diff')
+    }
+    if (req.action === 'discard' && req.staged) {
+      throw new Error('Invalid patch action: cannot discard from a staged diff')
+    }
+    if (req.ignoreWhitespace) {
+      throw new Error('PATCH_IGNORE_WS: ignoreWhitespace is enabled')
+    }
+
+    const rawSelections =
+      req.selections !== undefined
+        ? req.selections
+        : req.hunkIndex !== undefined
+          ? [{ hunkIndex: req.hunkIndex, lineIds: req.lineIds }]
+          : []
+    if (rawSelections.length === 0) {
+      throw new Error('No changed lines selected for patch operation')
+    }
+    for (const sel of rawSelections) {
+      if (sel.lineIds !== undefined && sel.lineIds.length === 0) {
+        throw new Error('No changed lines selected for patch operation')
+      }
+    }
+
+    const clampedContext = Math.max(1, req.contextLines ?? 3)
+
     await this.scheduler.runWrite(req.repoPath, labelMap[req.action], async () => {
-      const diffArgs = ['diff', '--unified=3', '--no-color']
+      const diffArgs = withLiteralPathspecs([
+        'diff',
+        `--unified=${clampedContext}`,
+        '--no-color'
+      ])
       if (req.staged) diffArgs.push('--cached')
       diffArgs.push('--', req.filePath)
 
@@ -1119,33 +1379,59 @@ export class GitService {
         isWrite: false,
         skipLog: true
       })
+      assertNotTruncated(diffRes, 'git diff (patch)')
 
-      const parsed = parseUnifiedDiff(diffRes.stdout, req.filePath)
-      const hunk = parsed.hunks[req.hunkIndex]
-      if (!hunk) {
-        throw new Error('patch does not apply: hunk no longer exists')
+      if (req.expectedDiffHash) {
+        const currentHash = sha256Hex(diffRes.stdout)
+        if (currentHash !== req.expectedDiffHash) {
+          throw new Error('DIFF_STALE: diff content changed since last load')
+        }
       }
 
-      const patchText = buildPartialUnifiedPatch({
+      if (/^diff --(?:cc|combined) /m.test(diffRes.stdout)) {
+        throw new Error('patch does not apply: partial staging is not supported for conflicted files')
+      }
+
+      const parsed = parseUnifiedDiff(diffRes.stdout, req.filePath)
+      if (parsed.status === 'unmerged') {
+        throw new Error('patch does not apply: partial staging is not supported for conflicted files')
+      }
+      const hunkSelections = rawSelections.map((sel) => {
+        const hunk = parsed.hunks[sel.hunkIndex]
+        if (!hunk) {
+          throw new Error('DIFF_STALE: patch does not apply: hunk no longer exists')
+        }
+        return { hunk, selectedLineIds: sel.lineIds }
+      })
+
+      const patchText = buildMultiHunkUnifiedPatch({
         filePath: req.filePath,
         oldPath: parsed.oldPath,
-        hunk,
-        selectedLineIds: req.lineIds,
+        selections: hunkSelections,
         mode: req.action
       })
 
-      const applyArgs = ['apply', '--unidiff-zero', '--whitespace=nowarn']
+      const baseApplyArgs = ['apply', '--unidiff-zero', '--whitespace=nowarn']
       if (req.action === 'stage') {
-        applyArgs.push('--cached')
+        baseApplyArgs.push('--cached')
       } else if (req.action === 'unstage') {
-        applyArgs.push('-R', '--cached')
+        baseApplyArgs.push('-R', '--cached')
       } else {
-        applyArgs.push('-R')
+        baseApplyArgs.push('-R')
       }
+
+      // Pre-check with identical target/direction flags before applying.
+      await this.executor.exec({
+        cwd: req.repoPath,
+        args: ['apply', '--check', ...baseApplyArgs.slice(1)],
+        stdin: patchText,
+        isWrite: false,
+        skipLog: true
+      })
 
       await this.executor.exec({
         cwd: req.repoPath,
-        args: applyArgs,
+        args: baseApplyArgs,
         stdin: patchText,
         isWrite: true
       })
@@ -1155,7 +1441,8 @@ export class GitService {
   async commit(
     repoPath: string,
     options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
-  ): Promise<void> {
+  ): Promise<CommitResult> {
+    let commitOid: string | undefined
     await this.scheduler.runWrite(repoPath, options.amend ? '修改上次提交' : '提交更改', async () => {
       const subject = options.subject.trim()
       if (!subject) {
@@ -1171,18 +1458,51 @@ export class GitService {
         args,
         isWrite: true
       })
+      const oidRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--verify', 'HEAD'],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (oidRes.exitCode === 0) {
+        commitOid = oidRes.stdout.trim()
+      }
     })
 
     if (options.pushAfter) {
-      await this.push(repoPath, { setUpstream: true })
+      try {
+        await this.push(repoPath, { setUpstream: true })
+        return { commitSucceeded: true, commitOid, pushSucceeded: true }
+      } catch (err) {
+        const pushError =
+          err instanceof GitCommandError
+            ? classifyGitError(err.message, err.command)
+            : classifyGitError(err instanceof Error ? err.message : String(err))
+        return { commitSucceeded: true, commitOid, pushSucceeded: false, pushError }
+      }
     }
+
+    return { commitSucceeded: true, commitOid }
   }
 
   async checkout(repoPath: string, target: string, isRemoteBranch = false): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `切换到 ${target}`, async () => {
+    const cleanTarget = assertValidRefToken(target, 'branch/commit')
+    await this.scheduler.runWrite(repoPath, `切换到 ${cleanTarget}`, async () => {
+      const status = await this.readStatusDirect(repoPath)
+      const activeFlow = describeActiveWorkflow(status)
+      if (activeFlow) {
+        throw new Error(
+          `WORKFLOW_IN_PROGRESS: 当前处于${activeFlow}流程中，请先完成或中止后再切换分支。`
+        )
+      }
+
       if (isRemoteBranch) {
-        const localName = target.includes('/') ? target.slice(target.indexOf('/') + 1) : target
-        // If local branch already exists, switch directly; else create tracking branch
+        const slashIdx = cleanTarget.indexOf('/')
+        const remoteName = slashIdx > 0 ? cleanTarget.slice(0, slashIdx) : ''
+        const localName = slashIdx > 0 ? cleanTarget.slice(slashIdx + 1) : cleanTarget
+        assertValidRefToken(localName, 'branch')
+
         const check = await this.executor.exec({
           cwd: repoPath,
           args: ['show-ref', '--verify', '--quiet', `refs/heads/${localName}`],
@@ -1191,26 +1511,70 @@ export class GitService {
           skipLog: true
         })
         if (check.exitCode === 0) {
+          if (remoteName) {
+            const trackRes = await this.executor.exec({
+              cwd: repoPath,
+              args: ['config', '--get', `branch.${localName}.remote`],
+              isWrite: false,
+              allowNonZeroExit: true,
+              skipLog: true
+            })
+            const trackedRemote = trackRes.exitCode === 0 ? trackRes.stdout.trim() : ''
+            if (trackedRemote && trackedRemote !== remoteName) {
+              throw new Error(
+                `REMOTE_BRANCH_CONFLICT: 本地分支 ${localName} 已跟踪远端 ${trackedRemote}，与所选 ${cleanTarget} 不一致。`
+              )
+            }
+          }
           await this.executor.exec({
             cwd: repoPath,
-            args: ['checkout', localName],
+            args: ['switch', localName],
             isWrite: true
           })
         } else {
           await this.executor.exec({
             cwd: repoPath,
-            args: ['checkout', '-b', localName, '--track', target],
+            args: ['switch', '-c', localName, '--track', cleanTarget],
             isWrite: true
           })
         }
         return
       }
 
-      await this.executor.exec({
+      // Check local branch first; never fall back to `git checkout <arg>` which could restore a same-named file.
+      const localBranchCheck = await this.executor.exec({
         cwd: repoPath,
-        args: ['checkout', target],
-        isWrite: true
+        args: ['show-ref', '--verify', '--quiet', `refs/heads/${cleanTarget}`],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
       })
+      if (localBranchCheck.exitCode === 0) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['switch', cleanTarget],
+          isWrite: true
+        })
+        return
+      }
+
+      const commitCheck = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--verify', '--quiet', `${cleanTarget}^{commit}`],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (commitCheck.exitCode === 0) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['switch', '--detach', cleanTarget],
+          isWrite: true
+        })
+        return
+      }
+
+      throw new Error(`BRANCH_NOT_FOUND:${cleanTarget}`)
     })
   }
 
@@ -1220,10 +1584,14 @@ export class GitService {
     startPoint?: string,
     checkoutAfter = true
   ): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `新建分支 ${name}`, async () => {
-      const args = checkoutAfter ? ['checkout', '-b', name] : ['branch', name]
-      if (startPoint?.trim()) {
-        args.push(startPoint.trim())
+    const cleanName = assertValidRefToken(name, 'branch')
+    const cleanStart = startPoint?.trim()
+      ? assertValidRefToken(startPoint, 'start point')
+      : undefined
+    await this.scheduler.runWrite(repoPath, `新建分支 ${cleanName}`, async () => {
+      const args = checkoutAfter ? ['switch', '-c', cleanName] : ['branch', cleanName]
+      if (cleanStart) {
+        args.push(cleanStart)
       }
       await this.executor.exec({
         cwd: repoPath,
@@ -1234,20 +1602,22 @@ export class GitService {
   }
 
   async deleteBranch(repoPath: string, name: string, force = false): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `删除分支 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'branch')
+    await this.scheduler.runWrite(repoPath, `删除分支 ${cleanName}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['branch', force ? '-D' : '-d', name],
+        args: ['branch', force ? '-D' : '-d', cleanName],
         isWrite: true
       })
     })
   }
 
   async merge(repoPath: string, sourceRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `合并 ${sourceRef}`, async () => {
+    const cleanSource = assertValidRefToken(sourceRef, 'source ref')
+    await this.scheduler.runWrite(repoPath, `合并 ${cleanSource}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['merge', sourceRef],
+        args: ['merge', cleanSource],
         isWrite: true
       })
     })
@@ -1259,10 +1629,12 @@ export class GitService {
     targetHash: string,
     message?: string
   ): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `新建标签 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'tag')
+    const cleanTarget = assertValidRefToken(targetHash, 'target commit')
+    await this.scheduler.runWrite(repoPath, `新建标签 ${cleanName}`, async () => {
       const args = message?.trim()
-        ? ['tag', '-a', name, targetHash, '-m', message.trim()]
-        : ['tag', name, targetHash]
+        ? ['tag', '-a', cleanName, cleanTarget, '-m', message.trim()]
+        : ['tag', cleanName, cleanTarget]
       await this.executor.exec({
         cwd: repoPath,
         args,
@@ -1272,80 +1644,152 @@ export class GitService {
   }
 
   async deleteTag(repoPath: string, name: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `删除标签 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'tag')
+    await this.scheduler.runWrite(repoPath, `删除标签 ${cleanName}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['tag', '-d', name],
+        args: ['tag', '-d', cleanName],
         isWrite: true
       })
     })
   }
 
-  async cherryPick(repoPath: string, hash: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `拣选提交 ${hash.slice(0, 7)}`, async () => {
+  async cherryPick(
+    repoPath: string,
+    hash: string,
+    options?: { mainline?: number }
+  ): Promise<void> {
+    const cleanHash = assertValidRefToken(hash, 'commit hash')
+    await this.scheduler.runWrite(repoPath, `拣选提交 ${cleanHash.slice(0, 7)}`, async () => {
+      const parentCount = await this.getCommitParentCount(repoPath, cleanHash)
+      if (parentCount > 1 && !options?.mainline) {
+        throw new Error('MERGE_COMMIT_NEEDS_MAINLINE: cherry-pick requires mainline parent')
+      }
+      const args = ['cherry-pick']
+      if (options?.mainline) args.push('-m', String(options.mainline))
+      args.push(cleanHash)
       await this.executor.exec({
         cwd: repoPath,
-        args: ['cherry-pick', hash],
+        args,
         isWrite: true
       })
     })
   }
 
-  async revertCommit(repoPath: string, hash: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `撤销提交 ${hash.slice(0, 7)}`, async () => {
+  async revertCommit(
+    repoPath: string,
+    hash: string,
+    options?: { mainline?: number }
+  ): Promise<void> {
+    const cleanHash = assertValidRefToken(hash, 'commit hash')
+    await this.scheduler.runWrite(repoPath, `撤销提交 ${cleanHash.slice(0, 7)}`, async () => {
+      const parentCount = await this.getCommitParentCount(repoPath, cleanHash)
+      if (parentCount > 1 && !options?.mainline) {
+        throw new Error('MERGE_COMMIT_NEEDS_MAINLINE: revert requires mainline parent')
+      }
+      const args = ['revert', '--no-edit']
+      if (options?.mainline) args.push('-m', String(options.mainline))
+      args.push(cleanHash)
       await this.executor.exec({
         cwd: repoPath,
-        args: ['revert', '--no-edit', hash],
+        args,
+        isWrite: true
+      })
+    })
+  }
+
+  async undoCommit(repoPath: string, req: UndoCommitRequest): Promise<void> {
+    const targetHash = assertValidRefToken(req.targetCommitHash, 'commit hash')
+    const expectedHead = assertValidRefToken(req.expectedHeadOid, 'expected HEAD OID')
+
+    await this.scheduler.runWrite(repoPath, '撤回提交', async () => {
+      const status = await this.readStatusDirect(repoPath)
+      const activeFlow = describeActiveWorkflow(status)
+      if (activeFlow) {
+        throw new Error(
+          `WORKFLOW_IN_PROGRESS: 当前处于${activeFlow}流程中，请先完成或中止后再撤回提交。`
+        )
+      }
+
+      if (!status.headOid || status.headOid !== expectedHead) {
+        throw new Error('HEAD_CHANGED: HEAD moved before undo could run')
+      }
+
+      // Verify target is an ancestor of current HEAD
+      const ancestorRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['merge-base', '--is-ancestor', targetHash, 'HEAD'],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (ancestorRes.exitCode !== 0) {
+        throw new Error('NOT_ANCESTOR: target commit is not reachable from HEAD')
+      }
+
+      const parentCount = await this.getCommitParentCount(repoPath, targetHash)
+      if (parentCount > 0) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['reset', '--soft', `${targetHash}^1`],
+          isWrite: true
+        })
+        return
+      }
+
+      // Target has no visible parents: refuse in shallow clones where parent history is truncated.
+      const shallowRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--is-shallow-repository'],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (shallowRes.stdout.trim() === 'true') {
+        throw new Error('SHALLOW_ROOT_UNDO: shallow repository hides parent commits')
+      }
+
+      const symRef = await this.executor.exec({
+        cwd: repoPath,
+        args: ['symbolic-ref', '--quiet', 'HEAD'],
+        isWrite: false,
+        skipLog: true,
+        allowNonZeroExit: true
+      })
+      const refName = symRef.stdout.trim()
+      if (symRef.exitCode !== 0 || !refName) {
+        throw new Error('当前处于分离 HEAD 状态，无法撤回初始提交')
+      }
+
+      // Atomically delete branch ref only if it still points to expectedHead.
+      await this.executor.exec({
+        cwd: repoPath,
+        args: ['update-ref', '-d', refName, expectedHead],
         isWrite: true
       })
     })
   }
 
   async resetToCommit(repoPath: string, hash: string, mode: ResetMode): Promise<void> {
+    const cleanHash = assertValidRefToken(hash, 'commit hash')
     await this.scheduler.runWrite(repoPath, `重置分支 (${mode})`, async () => {
-      if (mode === 'soft' && (hash === 'HEAD~1' || hash === '__UNBORN_HEAD__')) {
-        const hasTarget =
-          hash === 'HEAD~1'
-            ? (
-                await this.executor.exec({
-                  cwd: repoPath,
-                  args: ['rev-parse', '--verify', '--quiet', 'HEAD~1'],
-                  isWrite: false,
-                  skipLog: true,
-                  allowNonZeroExit: true
-                })
-              ).exitCode === 0
-            : false
-
-        if (!hasTarget) {
-          // Undo initial/root commit: delete the current branch ref so HEAD returns to unborn
-          // while keeping every file intact in the staging area (index) and working tree.
-          const symRef = await this.executor.exec({
-            cwd: repoPath,
-            args: ['symbolic-ref', '--quiet', 'HEAD'],
-            isWrite: false,
-            skipLog: true,
-            allowNonZeroExit: true
-          })
-          const refName = symRef.stdout.trim()
-          if (symRef.exitCode !== 0 || !refName) {
-            throw new Error('当前处于分离 HEAD 状态，无法撤回初始提交')
-          }
-          await this.executor.exec({
-            cwd: repoPath,
-            args: ['update-ref', '-d', refName],
-            isWrite: true
-          })
-          return
-        }
-      }
-
       await this.executor.exec({
         cwd: repoPath,
-        args: ['reset', `--${mode}`, hash],
+        args: ['reset', `--${mode}`, cleanHash],
         isWrite: true
       })
     })
+  }
+
+  private async getCommitParentCount(repoPath: string, hash: string): Promise<number> {
+    const res = await this.executor.exec({
+      cwd: repoPath,
+      args: ['rev-list', '--parents', '-n', '1', hash],
+      isWrite: false,
+      skipLog: true
+    })
+    const tokens = res.stdout.trim().split(/\s+/).filter(Boolean)
+    return Math.max(0, tokens.length - 1)
   }
 
   async stashPush(
@@ -1367,47 +1811,52 @@ export class GitService {
       }
       await this.executor.exec({
         cwd: repoPath,
-        args,
+        args: options.paths && options.paths.length > 0 ? withLiteralPathspecs(args) : args,
         isWrite: true
       })
     })
   }
 
   async stashApply(repoPath: string, stashRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `应用储藏 ${stashRef}`, async () => {
+    const cleanRef = assertValidRefToken(stashRef, 'stash ref')
+    await this.scheduler.runWrite(repoPath, `应用储藏 ${cleanRef}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['stash', 'apply', stashRef],
+        args: ['stash', 'apply', cleanRef],
         isWrite: true
       })
     })
   }
 
   async stashPop(repoPath: string, stashRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `弹出储藏 ${stashRef}`, async () => {
+    const cleanRef = assertValidRefToken(stashRef, 'stash ref')
+    await this.scheduler.runWrite(repoPath, `弹出储藏 ${cleanRef}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['stash', 'pop', stashRef],
+        args: ['stash', 'pop', cleanRef],
         isWrite: true
       })
     })
   }
 
   async stashDrop(repoPath: string, stashRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `删除储藏 ${stashRef}`, async () => {
+    const cleanRef = assertValidRefToken(stashRef, 'stash ref')
+    await this.scheduler.runWrite(repoPath, `删除储藏 ${cleanRef}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['stash', 'drop', stashRef],
+        args: ['stash', 'drop', cleanRef],
         isWrite: true
       })
     })
   }
 
   async stashBranch(repoPath: string, branchName: string, stashRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `从储藏建分支 ${branchName}`, async () => {
+    const cleanBranch = assertValidRefToken(branchName, 'branch')
+    const cleanRef = assertValidRefToken(stashRef, 'stash ref')
+    await this.scheduler.runWrite(repoPath, `从储藏建分支 ${cleanBranch}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['stash', 'branch', branchName.trim(), stashRef],
+        args: ['stash', 'branch', cleanBranch, cleanRef],
         isWrite: true
       })
     })
@@ -1424,8 +1873,7 @@ export class GitService {
   }
 
   async cloneRepo(url: string, parentDir: string, folderName?: string): Promise<RepoSummary> {
-    const cleanUrl = url.trim()
-    if (!cleanUrl) throw new Error('Repository URL is required')
+    const cleanUrl = assertValidRefToken(url, 'repository URL')
     const derived =
       folderName?.trim() ||
       cleanUrl
@@ -1434,32 +1882,44 @@ export class GitService {
         .pop()
         ?.replace(/\.git$/i, '') ||
       'cloned-repo'
-    const targetPath = resolve(parentDir, derived)
-    mkdirSync(resolve(parentDir), { recursive: true })
+    if (/[\0\r\n]/.test(derived) || isAbsolute(derived)) {
+      throw new Error('PATH_ESCAPE: invalid clone folder name')
+    }
+    const resolvedParent = resolve(parentDir)
+    const targetPath = resolve(resolvedParent, derived)
+    const rel = relative(resolvedParent, targetPath)
+    if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
+      throw new Error('PATH_ESCAPE: clone folder escapes selected parent directory')
+    }
+    mkdirSync(resolvedParent, { recursive: true })
     await this.executor.exec({
-      cwd: resolve(parentDir),
-      args: ['clone', cleanUrl, targetPath],
-      isWrite: true
+      cwd: resolvedParent,
+      args: ['clone', '--', cleanUrl, targetPath],
+      isWrite: true,
+      timeoutMs: NETWORK_GIT_TIMEOUT_MS
     })
     return this.getRepoSummary(targetPath)
   }
 
   async initRepo(targetDir: string, initialBranch = 'main'): Promise<RepoSummary> {
     const normalized = resolve(targetDir)
+    const cleanBranch = assertValidRefToken(initialBranch || 'main', 'initial branch')
     mkdirSync(normalized, { recursive: true })
     await this.executor.exec({
       cwd: normalized,
-      args: ['init', '-b', initialBranch.trim() || 'main'],
+      args: ['init', '-b', cleanBranch],
       isWrite: true
     })
     return this.getRepoSummary(normalized)
   }
 
   async renameBranch(repoPath: string, oldName: string, newName: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `重命名分支 ${oldName}`, async () => {
+    const cleanOld = assertValidRefToken(oldName, 'old branch name')
+    const cleanNew = assertValidRefToken(newName, 'new branch name')
+    await this.scheduler.runWrite(repoPath, `重命名分支 ${cleanOld}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['branch', '-m', oldName, newName.trim()],
+        args: ['branch', '-m', cleanOld, cleanNew],
         isWrite: true
       })
     })
@@ -1470,54 +1930,69 @@ export class GitService {
     remoteName: string,
     branchName: string
   ): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `删除远程分支 ${remoteName}/${branchName}`, async () => {
+    const cleanRemote = assertValidRefToken(remoteName, 'remote')
+    const cleanBranch = assertValidRefToken(branchName, 'branch')
+    await this.scheduler.runWrite(repoPath, `删除远程分支 ${cleanRemote}/${cleanBranch}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['push', remoteName, '--delete', branchName],
-        isWrite: true
+        args: ['push', cleanRemote, '--delete', `refs/heads/${cleanBranch}`],
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
 
   async rebase(repoPath: string, targetRef: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `变基到 ${targetRef}`, async () => {
+    const cleanTarget = assertValidRefToken(targetRef, 'target ref')
+    await this.scheduler.runWrite(repoPath, `变基到 ${cleanTarget}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['rebase', targetRef],
+        args: ['rebase', cleanTarget],
         isWrite: true
       })
     })
   }
 
   async pushTag(repoPath: string, tagName: string, remote?: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `推送标签 ${tagName}`, async () => {
-      const targetRemote = remote || (await this.getDefaultRemote(repoPath))
+    const cleanTag = assertValidRefToken(tagName, 'tag')
+    await this.scheduler.runWrite(repoPath, `推送标签 ${cleanTag}`, async () => {
+      const targetRemote = remote
+        ? assertValidRefToken(remote, 'remote')
+        : await this.getDefaultRemote(repoPath)
       await this.executor.exec({
         cwd: repoPath,
-        args: ['push', targetRemote, `refs/tags/${tagName}`],
-        isWrite: true
+        args: ['push', targetRemote, `refs/tags/${cleanTag}`],
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
 
   async pushAllTags(repoPath: string, remote?: string): Promise<void> {
     await this.scheduler.runWrite(repoPath, '推送全部标签', async () => {
-      const targetRemote = remote || (await this.getDefaultRemote(repoPath))
+      const targetRemote = remote
+        ? assertValidRefToken(remote, 'remote')
+        : await this.getDefaultRemote(repoPath)
       await this.executor.exec({
         cwd: repoPath,
         args: ['push', targetRemote, '--tags'],
-        isWrite: true
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
 
   async deleteRemoteTag(repoPath: string, tagName: string, remote?: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `删除远程标签 ${tagName}`, async () => {
-      const targetRemote = remote || (await this.getDefaultRemote(repoPath))
+    const cleanTag = assertValidRefToken(tagName, 'tag')
+    await this.scheduler.runWrite(repoPath, `删除远程标签 ${cleanTag}`, async () => {
+      const targetRemote = remote
+        ? assertValidRefToken(remote, 'remote')
+        : await this.getDefaultRemote(repoPath)
       await this.executor.exec({
         cwd: repoPath,
-        args: ['push', targetRemote, '--delete', `refs/tags/${tagName}`],
-        isWrite: true
+        args: ['push', targetRemote, '--delete', `refs/tags/${cleanTag}`],
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
@@ -1526,7 +2001,11 @@ export class GitService {
     await this.scheduler.runWrite(repoPath, `写入 .gitignore`, async () => {
       const cleanPattern = pattern.trim().replace(/\\/g, '/')
       if (!cleanPattern) return
-      const ignorePath = join(repoPath, '.gitignore')
+      const ignorePath = resolveSafeRepoPath(repoPath, '.gitignore', {
+        allowRoot: false,
+        allowGitDir: false,
+        followFinalSymlink: true
+      })
       let content = existsSync(ignorePath) ? readFileSync(ignorePath, 'utf-8') : ''
       const existingLines = content.split(/\r?\n/).map((l) => l.trim())
       if (existingLines.includes(cleanPattern)) return
@@ -1544,14 +2023,46 @@ export class GitService {
     strategy: ConflictResolutionStrategy
   ): Promise<void> {
     await this.scheduler.runWrite(repoPath, `解决冲突 (${strategy})`, async () => {
+      // Inspect index stages (2 = ours, 3 = theirs) to handle modify/delete conflicts cleanly.
+      const stagesRes = await this.executor.exec({
+        cwd: repoPath,
+        args: withLiteralPathspecs(['ls-files', '-u', '-z', '--', filePath]),
+        isWrite: false,
+        skipLog: true,
+        allowNonZeroExit: true
+      })
+      const targetStage = strategy === 'ours' ? '2' : '3'
+      const presentStages = new Set<string>()
+      for (const entry of stagesRes.stdout.split('\0')) {
+        if (!entry) continue
+        const tabIdx = entry.indexOf('\t')
+        if (tabIdx <= 0) continue
+        const meta = entry.slice(0, tabIdx).trim().split(/\s+/)
+        if (meta[2]) presentStages.add(meta[2])
+      }
+
+      if (presentStages.size > 0 && !presentStages.has(targetStage)) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['rm', '-f', '--', filePath]),
+          isWrite: true
+        })
+        return
+      }
+
       await this.executor.exec({
         cwd: repoPath,
-        args: ['checkout', strategy === 'ours' ? '--ours' : '--theirs', '--', filePath],
+        args: withLiteralPathspecs([
+          'checkout',
+          strategy === 'ours' ? '--ours' : '--theirs',
+          '--',
+          filePath
+        ]),
         isWrite: true
       })
       await this.executor.exec({
         cwd: repoPath,
-        args: ['add', '--', filePath],
+        args: withLiteralPathspecs(['add', '--', filePath]),
         isWrite: true
       })
     })
@@ -1560,18 +2071,38 @@ export class GitService {
   async workflowControl(repoPath: string, action: WorkflowControlAction): Promise<void> {
     const labelMap: Record<WorkflowControlAction, string> = {
       'merge-abort': '中止合并',
+      'merge-continue': '继续合并',
       'rebase-abort': '中止变基',
       'rebase-continue': '继续变基',
+      'rebase-skip': '跳过当前变基提交',
       'cherry-pick-abort': '中止拣选',
-      'revert-abort': '中止撤销'
+      'cherry-pick-continue': '继续拣选',
+      'revert-abort': '中止撤销',
+      'revert-continue': '继续撤销'
     }
+    const continueActions = new Set<WorkflowControlAction>([
+      'merge-continue',
+      'rebase-continue',
+      'cherry-pick-continue',
+      'revert-continue'
+    ])
     await this.scheduler.runWrite(repoPath, labelMap[action], async () => {
+      if (continueActions.has(action)) {
+        const status = await this.readStatusDirect(repoPath)
+        if (status.conflicted.length > 0) {
+          throw new Error('CONFLICTS_REMAIN: unresolved conflict files remain')
+        }
+      }
       const argsMap: Record<WorkflowControlAction, string[]> = {
         'merge-abort': ['merge', '--abort'],
+        'merge-continue': ['-c', 'core.editor=true', 'merge', '--continue'],
         'rebase-abort': ['rebase', '--abort'],
         'rebase-continue': ['-c', 'core.editor=true', 'rebase', '--continue'],
+        'rebase-skip': ['rebase', '--skip'],
         'cherry-pick-abort': ['cherry-pick', '--abort'],
-        'revert-abort': ['revert', '--abort']
+        'cherry-pick-continue': ['-c', 'core.editor=true', 'cherry-pick', '--continue'],
+        'revert-abort': ['revert', '--abort'],
+        'revert-continue': ['-c', 'core.editor=true', 'revert', '--continue']
       }
       await this.executor.exec({
         cwd: repoPath,
@@ -1582,30 +2113,35 @@ export class GitService {
   }
 
   async addRemote(repoPath: string, name: string, url: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `添加远端 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'remote')
+    const cleanUrl = assertValidRefToken(url, 'remote URL')
+    await this.scheduler.runWrite(repoPath, `添加远端 ${cleanName}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['remote', 'add', name.trim(), url.trim()],
+        args: ['remote', 'add', cleanName, cleanUrl],
         isWrite: true
       })
     })
   }
 
   async setRemoteUrl(repoPath: string, name: string, url: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `更新远端 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'remote')
+    const cleanUrl = assertValidRefToken(url, 'remote URL')
+    await this.scheduler.runWrite(repoPath, `更新远端 ${cleanName}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['remote', 'set-url', name.trim(), url.trim()],
+        args: ['remote', 'set-url', cleanName, cleanUrl],
         isWrite: true
       })
     })
   }
 
   async removeRemote(repoPath: string, name: string): Promise<void> {
-    await this.scheduler.runWrite(repoPath, `移除远端 ${name}`, async () => {
+    const cleanName = assertValidRefToken(name, 'remote')
+    await this.scheduler.runWrite(repoPath, `移除远端 ${cleanName}`, async () => {
       await this.executor.exec({
         cwd: repoPath,
-        args: ['remote', 'remove', name.trim()],
+        args: ['remote', 'remove', cleanName],
         isWrite: true
       })
     })
@@ -1618,14 +2154,18 @@ export class GitService {
     createNewBranch = false,
     startPoint?: string
   ): Promise<void> {
+    const cleanBranch = assertValidRefToken(branch, 'branch')
+    const cleanStart = startPoint?.trim()
+      ? assertValidRefToken(startPoint, 'start point')
+      : undefined
     await this.scheduler.runWrite(repoPath, `新建工作树`, async () => {
       const normalized = resolve(targetPath)
       const args = ['worktree', 'add']
       if (createNewBranch) {
-        args.push('-b', branch.trim(), normalized)
-        if (startPoint?.trim()) args.push(startPoint.trim())
+        args.push('-b', cleanBranch, normalized)
+        if (cleanStart) args.push(cleanStart)
       } else {
-        args.push(normalized, branch.trim())
+        args.push(normalized, cleanBranch)
       }
       await this.executor.exec({
         cwd: repoPath,
@@ -1675,12 +2215,14 @@ export class GitService {
   }
 
   async fetch(repoPath: string, remote?: string): Promise<void> {
+    const cleanRemote = remote ? assertValidRefToken(remote, 'remote') : undefined
     await this.scheduler.runWrite(repoPath, '获取远程更新 (Fetch)', async () => {
-      const args = remote ? ['fetch', remote, '--prune'] : ['fetch', '--all', '--prune']
+      const args = cleanRemote ? ['fetch', cleanRemote, '--prune'] : ['fetch', '--all', '--prune']
       await this.executor.exec({
         cwd: repoPath,
         args,
-        isWrite: true
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
@@ -1690,37 +2232,71 @@ export class GitService {
       await this.executor.exec({
         cwd: repoPath,
         args: ['pull'],
-        isWrite: true
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
 
   async push(
     repoPath: string,
-    options?: { forceWithLease?: boolean; setUpstream?: boolean }
+    options?: {
+      forceWithLease?: boolean
+      setUpstream?: boolean
+      remote?: string
+      expectedRemoteOid?: string
+    }
   ): Promise<void> {
     await this.scheduler.runWrite(repoPath, '推送到远程 (Push)', async () => {
-      const status = await this.getStatus(repoPath, true)
+      const status = await this.readStatusDirect(repoPath)
       const args = ['push']
       if (options?.forceWithLease) {
-        args.push('--force-with-lease')
+        if (options.expectedRemoteOid) {
+          const cleanOid = options.expectedRemoteOid.trim()
+          if (!isFullOid(cleanOid)) {
+            throw new Error('INVALID_REF_NAME: expected remote OID must be a full commit hash')
+          }
+          if (status.upstream) {
+            const slashIdx = status.upstream.indexOf('/')
+            const upstreamBranch = slashIdx > 0 ? status.upstream.slice(slashIdx + 1) : status.upstream
+            args.push(`--force-with-lease=refs/heads/${upstreamBranch}:${cleanOid}`)
+          } else {
+            args.push('--force-with-lease')
+          }
+        } else {
+          args.push('--force-with-lease')
+        }
       }
       if (!status.upstream && status.branch && options?.setUpstream !== false) {
-        const remotesRes = await this.executor.exec({
-          cwd: repoPath,
-          args: ['remote'],
-          isWrite: false,
-          skipLog: true
-        })
-        const firstRemote = remotesRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0]
-        if (firstRemote) {
-          args.push('-u', firstRemote, status.branch)
+        let targetRemote = options?.remote ? assertValidRefToken(options.remote, 'remote') : ''
+        if (!targetRemote) {
+          const remotesRes = await this.executor.exec({
+            cwd: repoPath,
+            args: ['remote'],
+            isWrite: false,
+            skipLog: true
+          })
+          const remotes = remotesRes.stdout
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+          if (remotes.includes('origin')) {
+            targetRemote = 'origin'
+          } else if (remotes.length === 1) {
+            targetRemote = remotes[0]
+          } else if (remotes.length > 1) {
+            throw new Error('REMOTE_REQUIRED: multiple remotes exist without origin')
+          }
+        }
+        if (targetRemote) {
+          args.push('-u', targetRemote, status.branch)
         }
       }
       await this.executor.exec({
         cwd: repoPath,
         args,
-        isWrite: true
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
     })
   }
@@ -1771,21 +2347,153 @@ export class GitService {
     repoPath: string,
     remoteName: string,
     fetchRef: string,
-    localBranch: string
-  ): Promise<string> {
-    await this.scheduler.runWrite(repoPath, `检出 PR 分支 (${localBranch})`, async () => {
+    localBranch: string,
+    options?: ForgeCheckoutPrOptions
+  ): Promise<ForgeCheckoutPrResult> {
+    const cleanRemote = assertValidRefToken(remoteName, 'remote')
+    const cleanFetchRef = assertValidRefToken(fetchRef, 'fetch ref')
+    const cleanLocal = assertValidRefToken(localBranch, 'branch')
+    const strategy = options?.strategy ?? 'safe'
+
+    return this.scheduler.runWrite(repoPath, `检出 PR 分支 (${cleanLocal})`, async () => {
+      const status = await this.readStatusDirect(repoPath)
+      const activeFlow = describeActiveWorkflow(status)
+      if (activeFlow) {
+        throw new Error(
+          `WORKFLOW_IN_PROGRESS: 当前处于${activeFlow}流程中，请先完成或中止后再检出 PR 分支。`
+        )
+      }
+
+      // Fetch into FETCH_HEAD first so existing local branches are never overwritten by default.
       await this.executor.exec({
         cwd: repoPath,
-        args: ['fetch', remoteName, `${fetchRef}:refs/heads/${localBranch}`, '--force'],
-        isWrite: true
+        args: ['fetch', cleanRemote, cleanFetchRef],
+        isWrite: true,
+        timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
-      await this.executor.exec({
+
+      const prOidRes = await this.executor.exec({
         cwd: repoPath,
-        args: ['checkout', localBranch],
-        isWrite: true
+        args: ['rev-parse', '--verify', 'FETCH_HEAD'],
+        isWrite: false,
+        skipLog: true
       })
+      const prOid = prOidRes.stdout.trim()
+
+      const existsRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['show-ref', '--verify', '--quiet', `refs/heads/${cleanLocal}`],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+
+      if (existsRes.exitCode !== 0) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['switch', '-c', cleanLocal, 'FETCH_HEAD'],
+          isWrite: true
+        })
+        return { status: 'checked-out', branch: cleanLocal, prOid }
+      }
+
+      const localOidRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--verify', `refs/heads/${cleanLocal}`],
+        isWrite: false,
+        skipLog: true
+      })
+      const localOid = localOidRes.stdout.trim()
+
+      if (strategy === 'force') {
+        if (options?.expectedLocalOid && options.expectedLocalOid !== localOid) {
+          throw new Error('HEAD_CHANGED: local PR branch moved since confirmation')
+        }
+        if (status.branch === cleanLocal) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['reset', '--keep', 'FETCH_HEAD'],
+            isWrite: true
+          })
+        } else {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['branch', '-f', cleanLocal, 'FETCH_HEAD'],
+            isWrite: true
+          })
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['switch', cleanLocal],
+            isWrite: true
+          })
+        }
+        return { status: 'checked-out', branch: cleanLocal, prOid }
+      }
+
+      // Safe mode: allow exact match or fast-forward without unique local commits.
+      if (localOid === prOid) {
+        if (status.branch !== cleanLocal) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['switch', cleanLocal],
+            isWrite: true
+          })
+        }
+        return { status: 'checked-out', branch: cleanLocal, prOid }
+      }
+
+      const isAncestorRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['merge-base', '--is-ancestor', localOid, prOid],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (isAncestorRes.exitCode === 0) {
+        // Switch BEFORE fast-forwarding so a blocked checkout never leaves the branch pointer moved.
+        if (status.branch !== cleanLocal) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['switch', cleanLocal],
+            isWrite: true
+          })
+        }
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['merge', '--ff-only', 'FETCH_HEAD'],
+          isWrite: true
+        })
+        return { status: 'checked-out', branch: cleanLocal, prOid }
+      }
+
+      // Diverged local branch: find an unused alternative branch name and ask the user.
+      const candidates = [
+        `${cleanLocal}-${cleanRemote}`,
+        ...Array.from({ length: 20 }, (_, i) => `${cleanLocal}-${i + 2}`)
+      ]
+      let suggestedBranch = `${cleanLocal}-${Date.now().toString(36)}`
+      for (const candidate of candidates) {
+        const cRes = await this.executor.exec({
+          cwd: repoPath,
+          args: ['show-ref', '--verify', '--quiet', `refs/heads/${candidate}`],
+          isWrite: false,
+          allowNonZeroExit: true,
+          skipLog: true
+        })
+        if (cRes.exitCode !== 0) {
+          suggestedBranch = candidate
+          break
+        }
+      }
+
+      return {
+        status: 'conflict',
+        branch: cleanLocal,
+        localOid,
+        prOid,
+        suggestedBranch
+      }
     })
-    return localBranch
   }
 
   private async hasHeadCommit(repoPath: string): Promise<boolean> {

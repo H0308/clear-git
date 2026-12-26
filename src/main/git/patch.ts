@@ -1,24 +1,40 @@
-import type { DiffHunk } from '@shared/git-types'
+import type { DiffHunk, DiffLine } from '@shared/git-types'
 
 export type PatchApplyMode = 'stage' | 'unstage' | 'discard'
 
-/**
- * Builds a valid unified patch for either an entire hunk or a subset of changed lines.
- *
- * - `stage` (forward apply onto index with `git apply --cached --unidiff-zero`):
- *   unselected additions are omitted; unselected deletions become context lines.
- * - `unstage` / `discard` (reverse apply with `git apply -R [--cached] --unidiff-zero`):
- *   unselected additions become context lines; unselected deletions are omitted.
- */
-export function buildPartialUnifiedPatch(params: {
-  filePath: string
-  oldPath?: string
-  hunk: DiffHunk
-  selectedLineIds?: string[]
-  mode: PatchApplyMode
-}): string {
-  const { filePath, oldPath, hunk, selectedLineIds, mode } = params
-  const isWholeHunk = !selectedLineIds || selectedLineIds.length === 0
+function formatPatchPath(prefix: 'a/' | 'b/', rawPath: string): string {
+  const normalized = rawPath.replace(/\\/g, '/')
+  const full = `${prefix}${normalized}`
+  // Quote paths containing characters that git apply expects C-quoted (tabs, quotes, backslashes, newlines).
+  if (/["\\\t\r\n]/.test(full)) {
+    const escaped = full
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\t/g, '\\t')
+      .replace(/\r/g, '\\r')
+      .replace(/\n/g, '\\n')
+    return `"${escaped}"`
+  }
+  return full
+}
+
+function formatPatchLine(marker: ' ' | '+' | '-', line: DiffLine): string[] {
+  const ending = line.crlf ? '\r' : ''
+  const out = [`${marker}${line.content}${ending}`]
+  if (line.noNewline) out.push('\\ No newline at end of file')
+  return out
+}
+
+function buildHunkSection(
+  hunk: DiffHunk,
+  selectedLineIds: string[] | undefined,
+  mode: PatchApplyMode,
+  runningDelta: number
+): { section: string; nextDelta: number } {
+  if (selectedLineIds !== undefined && selectedLineIds.length === 0) {
+    throw new Error('No changed lines selected for patch operation')
+  }
+  const isWholeHunk = selectedLineIds === undefined
   const selectedSet = new Set(selectedLineIds ?? [])
   const isReverse = mode === 'unstage' || mode === 'discard'
 
@@ -31,8 +47,7 @@ export function buildPartialUnifiedPatch(params: {
     const isSelected = isWholeHunk || selectedSet.has(line.id)
 
     if (line.type === 'context') {
-      outputLines.push(` ${line.content}`)
-      if (line.noNewline) outputLines.push('\\ No newline at end of file')
+      outputLines.push(...formatPatchLine(' ', line))
       oldCount += 1
       newCount += 1
       continue
@@ -40,14 +55,12 @@ export function buildPartialUnifiedPatch(params: {
 
     if (line.type === 'add') {
       if (isSelected) {
-        outputLines.push(`+${line.content}`)
-        if (line.noNewline) outputLines.push('\\ No newline at end of file')
+        outputLines.push(...formatPatchLine('+', line))
         newCount += 1
         hasChangedLine = true
       } else if (isReverse) {
         // In reverse mode, unselected added lines exist in the target file and stay unchanged.
-        outputLines.push(` ${line.content}`)
-        if (line.noNewline) outputLines.push('\\ No newline at end of file')
+        outputLines.push(...formatPatchLine(' ', line))
         oldCount += 1
         newCount += 1
       }
@@ -57,14 +70,12 @@ export function buildPartialUnifiedPatch(params: {
 
     if (line.type === 'del') {
       if (isSelected) {
-        outputLines.push(`-${line.content}`)
-        if (line.noNewline) outputLines.push('\\ No newline at end of file')
+        outputLines.push(...formatPatchLine('-', line))
         oldCount += 1
         hasChangedLine = true
       } else if (!isReverse) {
         // In forward mode, unselected deleted lines still exist in index and stay unchanged.
-        outputLines.push(` ${line.content}`)
-        if (line.noNewline) outputLines.push('\\ No newline at end of file')
+        outputLines.push(...formatPatchLine(' ', line))
         oldCount += 1
         newCount += 1
       }
@@ -76,18 +87,90 @@ export function buildPartialUnifiedPatch(params: {
     throw new Error('No changed lines selected for patch operation')
   }
 
-  const fromPath = (oldPath || filePath).replace(/\\/g, '/')
-  const toPath = filePath.replace(/\\/g, '/')
+  let oldStart: number
+  let newStart: number
+  let nextDelta: number
 
-  const oldStart = oldCount === 0 && hunk.oldStart === 0 ? 0 : Math.max(1, hunk.oldStart)
-  const newStart = newCount === 0 && hunk.newStart === 0 ? 0 : Math.max(1, hunk.newStart)
+  if (isReverse) {
+    // For `git apply -R`, the current file being patched matches the `+` side (`hunk.newStart`).
+    newStart = newCount === 0 && hunk.newStart === 0 ? 0 : Math.max(1, hunk.newStart)
+    if (oldCount === 0) {
+      oldStart = 0
+    } else if (newStart === 0) {
+      oldStart = 1
+    } else {
+      oldStart = Math.max(1, newStart + runningDelta)
+    }
+    nextDelta = runningDelta + (oldCount - newCount)
+  } else {
+    // For forward `git apply`, the current file being patched matches the `-` side (`hunk.oldStart`).
+    oldStart = oldCount === 0 && hunk.oldStart === 0 ? 0 : Math.max(1, hunk.oldStart)
+    if (newCount === 0) {
+      newStart = 0
+    } else if (oldStart === 0) {
+      newStart = 1
+    } else {
+      newStart = Math.max(1, oldStart + runningDelta)
+    }
+    nextDelta = runningDelta + (newCount - oldCount)
+  }
+
+  return {
+    section: [`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`, ...outputLines].join('\n'),
+    nextDelta
+  }
+}
+
+/**
+ * Builds a valid unified patch for either an entire hunk or a subset of changed lines.
+ */
+export function buildPartialUnifiedPatch(params: {
+  filePath: string
+  oldPath?: string
+  hunk: DiffHunk
+  selectedLineIds?: string[]
+  mode: PatchApplyMode
+}): string {
+  return buildMultiHunkUnifiedPatch({
+    filePath: params.filePath,
+    oldPath: params.oldPath,
+    selections: [{ hunk: params.hunk, selectedLineIds: params.selectedLineIds }],
+    mode: params.mode
+  })
+}
+
+/**
+ * Builds a single atomic unified patch spanning one or more hunks in ascending hunk order,
+ * tracking cumulative line-count deltas so subsequent hunks stay aligned when earlier hunks
+ * are partially selected.
+ */
+export function buildMultiHunkUnifiedPatch(params: {
+  filePath: string
+  oldPath?: string
+  selections: Array<{ hunk: DiffHunk; selectedLineIds?: string[] }>
+  mode: PatchApplyMode
+}): string {
+  const { filePath, oldPath, selections, mode } = params
+  if (selections.length === 0) {
+    throw new Error('No changed lines selected for patch operation')
+  }
+
+  const sorted = [...selections].sort((a, b) => a.hunk.index - b.hunk.index)
+  const fromPath = formatPatchPath('a/', oldPath || filePath)
+  const toPath = formatPatchPath('b/', filePath)
 
   const headerLines = [
-    `diff --git a/${fromPath} b/${toPath}`,
-    `--- a/${fromPath}`,
-    `+++ b/${toPath}`,
-    `@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`
+    `diff --git ${fromPath} ${toPath}`,
+    `--- ${fromPath}`,
+    `+++ ${toPath}`
   ]
 
-  return `${[...headerLines, ...outputLines].join('\n')}\n`
+  let runningDelta = 0
+  const sections: string[] = []
+  for (const sel of sorted) {
+    const built = buildHunkSection(sel.hunk, sel.selectedLineIds, mode, runningDelta)
+    sections.push(built.section)
+    runningDelta = built.nextDelta
+  }
+  return `${[...headerLines, ...sections].join('\n')}\n`
 }

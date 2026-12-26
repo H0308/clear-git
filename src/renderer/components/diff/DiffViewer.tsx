@@ -186,7 +186,11 @@ export const DiffViewer = React.memo(function DiffViewer({
   const scrollRef = useRef<HTMLDivElement>(null)
   const selectedSet = useMemo(() => new Set(selectedLineIds), [selectedLineIds])
 
-  const canPatch = interactive && !untracked && Boolean(diff && !diff.isBinary && !diff.isTooLarge)
+  const canPatch =
+    interactive &&
+    !untracked &&
+    !ignoreWhitespace &&
+    Boolean(diff && !diff.isBinary && !diff.isTooLarge && diff.status !== 'unmerged')
 
   // Map lineId -> hunkIndex for multi-line patch dispatch
   const selectedByHunk = useMemo(() => {
@@ -674,10 +678,18 @@ export const DiffViewer = React.memo(function DiffViewer({
         )
       ) : (
         <div className="relative flex-1 flex flex-col min-h-0">
-          {canPatch && (
+          {canPatch ? (
             <div className="border-b border-border-subtle bg-bg-app px-3 py-1 text-[11px] text-fg-muted">
               {t.diff.selectLineTip}
             </div>
+          ) : (
+            interactive &&
+            !untracked &&
+            ignoreWhitespace && (
+              <div className="border-b border-status-modified/30 bg-status-modifiedBg px-3 py-1 text-[11px] text-status-modified">
+                {t.diff.ignoreWhitespacePatchHint}
+              </div>
+            )
           )}
           <div
             ref={scrollRef}

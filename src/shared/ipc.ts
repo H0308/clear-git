@@ -4,9 +4,12 @@ import type {
   CommandLogEntry,
   CommitDetail,
   CommitQueryOptions,
+  CommitResult,
   ConflictResolutionStrategy,
   FileDiff,
   FileHistoryEntry,
+  ForgeCheckoutPrOptions,
+  ForgeCheckoutPrResult,
   LastCommitMessage,
   PatchActionRequest,
   ReflogEntry,
@@ -24,6 +27,7 @@ import type {
   TerminalProfile,
   TerminalProfileId,
   TerminalSessionInfo,
+  UndoCommitRequest,
   WorkflowControlAction
 } from './git-types'
 import type { CommitGraphWire } from './commit-graph-codec'
@@ -171,13 +175,15 @@ export interface GitDesktopAPI {
   unstageAll: (repoPath: string) => Promise<IpcResult>
   discardFiles: (
     repoPath: string,
-    files: Array<{ path: string; untracked?: boolean }>
+    files: Array<{ path: string; untracked?: boolean }>,
+    options?: { permanent?: boolean }
   ) => Promise<IpcResult>
   applyPatchAction: (req: PatchActionRequest) => Promise<IpcResult>
   commit: (
     repoPath: string,
     options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
-  ) => Promise<IpcResult>
+  ) => Promise<IpcResult<CommitResult>>
+  undoCommit: (repoPath: string, req: UndoCommitRequest) => Promise<IpcResult>
   addToGitignore: (repoPath: string, pattern: string) => Promise<IpcResult>
   resolveConflict: (
     repoPath: string,
@@ -213,8 +219,16 @@ export interface GitDesktopAPI {
   pushTag: (repoPath: string, tagName: string, remote?: string) => Promise<IpcResult>
   pushAllTags: (repoPath: string, remote?: string) => Promise<IpcResult>
   deleteRemoteTag: (repoPath: string, tagName: string, remote?: string) => Promise<IpcResult>
-  cherryPick: (repoPath: string, hash: string) => Promise<IpcResult>
-  revertCommit: (repoPath: string, hash: string) => Promise<IpcResult>
+  cherryPick: (
+    repoPath: string,
+    hash: string,
+    options?: { mainline?: number }
+  ) => Promise<IpcResult>
+  revertCommit: (
+    repoPath: string,
+    hash: string,
+    options?: { mainline?: number }
+  ) => Promise<IpcResult>
   resetToCommit: (repoPath: string, hash: string, mode: ResetMode) => Promise<IpcResult>
 
   // Stash operations
@@ -254,7 +268,15 @@ export interface GitDesktopAPI {
   // Remote sync operations
   fetch: (repoPath: string, remote?: string) => Promise<IpcResult>
   pull: (repoPath: string) => Promise<IpcResult>
-  push: (repoPath: string, options?: { forceWithLease?: boolean; setUpstream?: boolean }) => Promise<IpcResult>
+  push: (
+    repoPath: string,
+    options?: {
+      forceWithLease?: boolean
+      setUpstream?: boolean
+      remote?: string
+      expectedRemoteOid?: string
+    }
+  ) => Promise<IpcResult>
 
   // Repository file explorer
   fsReadDir: (repoPath: string, relPath?: string) => Promise<IpcResult<RepoFsEntry[]>>
@@ -327,8 +349,9 @@ export interface GitDesktopAPI {
     repoPath: string,
     target: ForgeRepoTarget,
     number: number,
-    fetchRef: string
-  ) => Promise<IpcResult<string>>
+    fetchRef: string,
+    options?: ForgeCheckoutPrOptions
+  ) => Promise<IpcResult<ForgeCheckoutPrResult>>
   forgeListCiRuns: (
     target: ForgeRepoTarget,
     query: ForgeCiListQuery

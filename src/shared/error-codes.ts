@@ -112,6 +112,218 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
 export function classifyGitError(rawMessage: string, command?: string): FriendlyGitError {
   const lower = rawMessage.toLowerCase()
 
+  if (rawMessage.startsWith('DIFF_STALE:')) {
+    return {
+      code: 'PATCH_FAILED',
+      titleZh: '差异内容已过期，操作已中止',
+      titleEn: 'Diff is stale; operation aborted',
+      hintZh: '文件或暂存区已被外部修改，已自动阻止应用旧补丁。请刷新差异后重新选择代码块或行。',
+      hintEn: 'The file or index changed since this diff was loaded. Refresh and reselect lines.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('PATCH_IGNORE_WS:')) {
+    return {
+      code: 'PATCH_FAILED',
+      titleZh: '忽略空白符模式下不支持局部操作',
+      titleEn: 'Partial staging is disabled while ignoring whitespace',
+      hintZh: '请关闭“忽略空白符”后再暂存、取消暂存或丢弃单个代码块或行。',
+      hintEn: 'Turn off Ignore Whitespace before staging, unstaging, or discarding hunks or lines.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('PATH_ESCAPE:')) {
+    const detail = rawMessage.slice('PATH_ESCAPE:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: '目标路径超出仓库安全边界，操作已拒绝',
+      titleEn: 'Path escapes repository boundary; action blocked',
+      hintZh: detail || '仅允许操作仓库根目录内且非 .git 内部的文件。',
+      hintEn: detail || 'Only paths inside the repository root (outside .git) are allowed.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('TRASH_FAILED:')) {
+    const detail = rawMessage.slice('TRASH_FAILED:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: '无法将未跟踪文件移入系统回收站',
+      titleEn: 'Could not move untracked file to Trash',
+      hintZh: `为防止不可逆误删，已中止操作且未永久删除文件。${detail ? `详情：${detail}` : ''}`,
+      hintEn: `Operation aborted instead of permanently deleting the file. ${detail}`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('UNTRACKED_STATE_CHANGED:')) {
+    const detail = rawMessage.slice('UNTRACKED_STATE_CHANGED:'.length).trim()
+    return {
+      code: 'UNCOMMITTED_CHANGES',
+      titleZh: '文件状态已变化，删除已中止',
+      titleEn: 'File status changed; deletion aborted',
+      hintZh: `目标 ${detail} 不再是未跟踪文件（可能已被暂存或跟踪），请刷新列表后再操作。`,
+      hintEn: `${detail} is no longer untracked. Refresh the changes list and try again.`,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('BRANCH_NOT_FOUND:')) {
+    const detail = rawMessage.slice('BRANCH_NOT_FOUND:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: `本地分支「${detail}」不存在`,
+      titleEn: `Local branch "${detail}" not found`,
+      hintZh: '为避免误恢复同名文件，已拦截切换操作。请刷新分支列表后重试。',
+      hintEn: 'Switch aborted to avoid accidentally restoring a same-named file. Refresh refs and retry.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('REMOTE_BRANCH_CONFLICT:')) {
+    const detail = rawMessage.slice('REMOTE_BRANCH_CONFLICT:'.length).trim()
+    return {
+      code: 'BRANCH_EXISTS',
+      titleZh: '本地已存在跟踪其他远端的同名分支',
+      titleEn: 'Local branch tracks a different remote',
+      hintZh: detail,
+      hintEn: detail,
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('SHALLOW_ROOT_UNDO:')) {
+    return {
+      code: 'UNKNOWN',
+      titleZh: '浅克隆仓库无法撤回边界提交',
+      titleEn: 'Cannot undo boundary commit in a shallow clone',
+      hintZh: '当前仓库为浅克隆，无法确认该提交是否为真正的首次提交。为避免误删当前分支，操作已拒绝。',
+      hintEn: 'This shallow clone hides parent history, so undoing this commit is blocked to protect the branch.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('NOT_ANCESTOR:')) {
+    return {
+      code: 'UNKNOWN',
+      titleZh: '目标提交不是当前分支的祖先',
+      titleEn: 'Selected commit is not an ancestor of HEAD',
+      hintZh: '“撤回提交”仅支持当前分支历史上的提交；如需切换到其他分支的提交，请使用“重置当前分支”。',
+      hintEn: 'Undo only supports commits reachable from HEAD. Use Reset to move to another branch commit.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('HEAD_CHANGED:')) {
+    return {
+      code: 'UNCOMMITTED_CHANGES',
+      titleZh: 'HEAD 已被外部修改，操作已中止',
+      titleEn: 'HEAD changed externally; operation aborted',
+      hintZh: '确认期间当前分支的最新提交发生变化，请刷新历史后重新执行。',
+      hintEn: 'The current branch HEAD moved since you initiated this action. Refresh and retry.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('WORKFLOW_IN_PROGRESS:')) {
+    const detail = rawMessage.slice('WORKFLOW_IN_PROGRESS:'.length).trim()
+    return {
+      code: 'MERGE_CONFLICT',
+      titleZh: '当前存在未完成的 Git 流程',
+      titleEn: 'A Git workflow is already in progress',
+      hintZh: detail || '请先完成或中止当前的合并、变基、拣选或撤销操作后再试。',
+      hintEn: detail || 'Finish or abort the active merge, rebase, cherry-pick, or revert first.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('CONFLICTS_REMAIN:')) {
+    return {
+      code: 'MERGE_CONFLICT',
+      titleZh: '仍有未解决的冲突文件',
+      titleEn: 'Unresolved conflicts remain',
+      hintZh: '请先解决全部冲突并暂存，再点击继续操作。',
+      hintEn: 'Resolve and stage all conflicted files before continuing.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('MERGE_COMMIT_NEEDS_MAINLINE:')) {
+    return {
+      code: 'UNKNOWN',
+      titleZh: '合并提交需要指定主线父提交',
+      titleEn: 'Merge commit requires a mainline parent',
+      hintZh: '这是一个包含多个父提交的合并提交，请明确指定要保留的主线父编号（-m 1 或 -m 2）后再执行。',
+      hintEn: 'This commit has multiple parents. Specify a mainline parent (-m 1 or -m 2) to proceed.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('REMOTE_REQUIRED:')) {
+    return {
+      code: 'NO_UPSTREAM',
+      titleZh: '请先选择要推送的目标远端',
+      titleEn: 'Select a target remote to push to',
+      hintZh: '当前分支尚未关联上游分支，且仓库存在多个远程仓库（不含 origin）。',
+      hintEn: 'This branch has no upstream and multiple remotes exist without an origin remote.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('OUTPUT_TRUNCATED:')) {
+    const detail = rawMessage.slice('OUTPUT_TRUNCATED:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: 'Git 输出超出安全上限，已拒绝解析',
+      titleEn: 'Git output exceeded safety limit',
+      hintZh: detail || '数据量过大导致输出被截断，为防止误解析已中止当前操作。',
+      hintEn: detail || 'Output was truncated; aborting to avoid acting on incomplete data.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('GIT_TIMEOUT:')) {
+    return {
+      code: 'NETWORK_ERROR',
+      titleZh: 'Git 命令执行超时',
+      titleEn: 'Git command timed out',
+      hintZh: '操作等待时间过长已自动终止，请检查网络、SSH/凭据弹窗或仓库状态后重试。',
+      hintEn: 'The command took too long and was terminated. Check network, credentials, or repo state.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('INVALID_REF_NAME:')) {
+    const detail = rawMessage.slice('INVALID_REF_NAME:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: '引用或远端名称不合法',
+      titleEn: 'Invalid ref or remote name',
+      hintZh: detail || '名称不能为空、包含控制字符或以短横线开头。',
+      hintEn: detail || 'Name cannot be empty, contain control characters, or start with a dash.',
+      rawMessage,
+      command
+    }
+  }
+
   if (rawMessage.startsWith('FS_EXTERNAL_CONFLICT:')) {
     const fileName = rawMessage.slice('FS_EXTERNAL_CONFLICT:'.length)
     return {

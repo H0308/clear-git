@@ -22,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
+  SkipForward,
   Sparkles,
   Undo2,
   X
@@ -41,6 +42,7 @@ import { aiRepoKey } from '@shared/ai-types'
 interface VirtualFileListProps {
   items: FileChange[]
   staged: boolean
+  isRebasing?: boolean
   repoPath: string
   selectedKey: string | null
   onSelect: (file: FileChange) => void
@@ -55,6 +57,7 @@ interface VirtualFileListProps {
 function VirtualFileList({
   items,
   staged,
+  isRebasing = false,
   repoPath,
   selectedKey,
   onSelect,
@@ -231,7 +234,7 @@ function VirtualFileList({
                   className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-status-added hover:bg-status-addedBg"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  {t.changes.useOurs}
+                  {isRebasing ? t.changes.useOursRebase : t.changes.useOurs}
                 </button>
                 <button
                   type="button"
@@ -242,7 +245,7 @@ function VirtualFileList({
                   className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-status-renamed hover:bg-status-renamedBg"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  {t.changes.useTheirs}
+                  {isRebasing ? t.changes.useTheirsRebase : t.changes.useTheirs}
                 </button>
                 <button
                   type="button"
@@ -422,6 +425,7 @@ const CommitFormPanel = memo(function CommitFormPanel({
   const commits = useAppStore((s) => s.commits)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const pushToast = useAppStore((s) => s.pushToast)
   const openConfirm = useAppStore((s) => s.openConfirm)
   const commitDraft = useAppStore((s) => s.commitDrafts[repoPath.toLowerCase()])
   const setCommitDraft = useAppStore((s) => s.setCommitDraft)
@@ -539,12 +543,30 @@ const CommitFormPanel = memo(function CommitFormPanel({
         amend,
         pushAfter
       })
-      if (
-        handleGitResult(res, pushAfter ? t.toast.commitAndPushSuccess : t.toast.commitSuccess)
-      ) {
+      if (res.ok && res.data?.commitSucceeded) {
         setCommitDraft(repoPath, { subject: '', body: '' })
         setAmend(false)
+        if (pushAfter && res.data.pushSucceeded === false) {
+          const pushErrTitle = res.data.pushError
+            ? locale === 'zh-CN'
+              ? res.data.pushError.titleZh
+              : res.data.pushError.titleEn
+            : ''
+          pushToast({
+            kind: 'error',
+            title: t.toast.commitSucceededPushFailed,
+            detail: pushErrTitle || undefined,
+            showLogAction: true
+          })
+        } else {
+          pushToast({
+            kind: 'success',
+            title: pushAfter ? t.toast.commitAndPushSuccess : t.toast.commitSuccess
+          })
+        }
         await refreshActiveRepo(['status', 'refs', 'history'])
+      } else {
+        handleGitResult(res)
       }
     } finally {
       setSubmitting(false)
@@ -552,12 +574,16 @@ const CommitFormPanel = memo(function CommitFormPanel({
   }
 
   const executeUndoLastCommit = async () => {
+    if (!status?.headOid) return
     setSubmitting(true)
     try {
       const msgRes = await window.gitDesktop.getLastCommitMessage(repoPath)
       const fallbackSubject = headCommit?.subject ?? ''
       const fallbackBody = headCommit?.body ?? ''
-      const res = await window.gitDesktop.resetToCommit(repoPath, 'HEAD~1', 'soft')
+      const res = await window.gitDesktop.undoCommit(repoPath, {
+        targetCommitHash: status.headOid,
+        expectedHeadOid: status.headOid
+      })
       if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
         const nextSubject = ((msgRes.ok && msgRes.data?.subject) || fallbackSubject).slice(
           0,
@@ -823,7 +849,10 @@ export function ChangesView() {
   }
 
   const handleUnstageFile = async (file: FileChange) => {
-    const res = await window.gitDesktop.unstageFiles(repoPath, [file.path])
+    const paths = file.oldPath
+      ? Array.from(new Set([file.oldPath, file.path]))
+      : [file.path]
+    const res = await window.gitDesktop.unstageFiles(repoPath, paths)
     if (handleGitResult(res)) {
       await refreshActiveRepo(['status'])
     }
@@ -920,12 +949,15 @@ export function ChangesView() {
         filePath: selectedChange.path,
         staged: selectedChange.staged,
         action,
-        hunkIndex
+        hunkIndex,
+        contextLines: activeDiff?.contextLines,
+        ignoreWhitespace: activeDiff?.ignoreWhitespace,
+        expectedDiffHash: activeDiff?.rawDiffHash
       })
       if (handleGitResult(res)) {
         clearDiffLineSelection()
-        await refreshActiveRepo(['status'])
       }
+      await refreshActiveRepo(['status'])
     }
 
     if (action === 'discard') {
@@ -946,21 +978,19 @@ export function ChangesView() {
   ) => {
     if (!selectedChange || hunkGroups.length === 0) return
     const run = async () => {
-      for (const group of hunkGroups) {
-        const res = await window.gitDesktop.applyPatchAction({
-          repoPath,
-          filePath: selectedChange.path,
-          staged: selectedChange.staged,
-          action,
-          hunkIndex: group.hunkIndex,
-          lineIds: group.lineIds
-        })
-        if (!handleGitResult(res)) {
-          await refreshActiveRepo(['status'])
-          return
-        }
+      const res = await window.gitDesktop.applyPatchAction({
+        repoPath,
+        filePath: selectedChange.path,
+        staged: selectedChange.staged,
+        action,
+        selections: hunkGroups,
+        contextLines: activeDiff?.contextLines,
+        ignoreWhitespace: activeDiff?.ignoreWhitespace,
+        expectedDiffHash: activeDiff?.rawDiffHash
+      })
+      if (handleGitResult(res)) {
+        clearDiffLineSelection()
       }
-      clearDiffLineSelection()
       await refreshActiveRepo(['status'])
     }
 
@@ -1015,14 +1045,58 @@ export function ChangesView() {
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {status.isRebasing && (
+              {status.isMerging && (
                 <Button
                   size="xs"
                   variant="primary"
-                  onClick={() => handleWorkflowControl('rebase-continue', t.changes.continueRebase, false)}
+                  disabled={status.conflicted.length > 0}
+                  onClick={() => handleWorkflowControl('merge-continue', t.changes.continueMerge, false)}
                 >
                   <Play className="h-3 w-3" />
-                  {t.changes.continueRebase}
+                  {t.changes.continueMerge}
+                </Button>
+              )}
+              {status.isRebasing && (
+                <>
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    disabled={status.conflicted.length > 0}
+                    onClick={() => handleWorkflowControl('rebase-continue', t.changes.continueRebase, false)}
+                  >
+                    <Play className="h-3 w-3" />
+                    {t.changes.continueRebase}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => handleWorkflowControl('rebase-skip', t.changes.skipRebase, false)}
+                  >
+                    <SkipForward className="h-3 w-3" />
+                    {t.changes.skipRebase}
+                  </Button>
+                </>
+              )}
+              {status.isCherryPicking && (
+                <Button
+                  size="xs"
+                  variant="primary"
+                  disabled={status.conflicted.length > 0}
+                  onClick={() => handleWorkflowControl('cherry-pick-continue', t.changes.continueCherryPick, false)}
+                >
+                  <Play className="h-3 w-3" />
+                  {t.changes.continueCherryPick}
+                </Button>
+              )}
+              {status.isReverting && (
+                <Button
+                  size="xs"
+                  variant="primary"
+                  disabled={status.conflicted.length > 0}
+                  onClick={() => handleWorkflowControl('revert-continue', t.changes.continueRevert, false)}
+                >
+                  <Play className="h-3 w-3" />
+                  {t.changes.continueRevert}
                 </Button>
               )}
               {status.isMerging && (
@@ -1109,6 +1183,7 @@ export function ChangesView() {
                   <VirtualFileList
                     items={unstagedAll}
                     staged={false}
+                    isRebasing={status.isRebasing}
                     repoPath={repoPath}
                     selectedKey={selectedKey}
                     onSelect={(file) =>
@@ -1157,6 +1232,7 @@ export function ChangesView() {
                   <VirtualFileList
                     items={stagedList}
                     staged={true}
+                    isRebasing={status.isRebasing}
                     repoPath={repoPath}
                     selectedKey={selectedKey}
                     onSelect={(file) =>

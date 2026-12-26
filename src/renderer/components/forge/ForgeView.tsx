@@ -973,6 +973,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const openConfirm = useAppStore((s) => s.openConfirm)
 
   const [stateFilter, setStateFilter] = useState<ForgeItemStateFilter>('open')
   const [debouncedSearch, setDebouncedSearch] = useState('')
@@ -1476,11 +1477,49 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         prDetail.number,
         prDetail.fetchRef
       )
+      if (!res.ok) {
+        handleGitResult(res)
+        return
+      }
+      if (res.data?.status === 'conflict') {
+        const conflict = res.data
+        openConfirm({
+          title: t.modals.prConflictTitle,
+          description: fmt(t.modals.prConflictDesc, {
+            branch: conflict.branch,
+            localHash: conflict.localOid.slice(0, 7),
+            prHash: conflict.prOid.slice(0, 7),
+            suggested: conflict.suggestedBranch
+          }),
+          confirmLabel: fmt(t.modals.prConflictCreateNew, { suggested: conflict.suggestedBranch }),
+          danger: false,
+          onConfirm: async () => {
+            const retryRes = await window.gitDesktop.forgeCheckoutPr(
+              repoPath,
+              forgeTarget,
+              prDetail.number,
+              prDetail.fetchRef,
+              { localBranch: conflict.suggestedBranch, strategy: 'safe' }
+            )
+            if (
+              retryRes.ok &&
+              retryRes.data?.status === 'checked-out' &&
+              handleGitResult(
+                retryRes,
+                fmt(t.toast.forgePrCheckedOut, { branch: retryRes.data.branch })
+              )
+            ) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            } else if (!retryRes.ok) {
+              handleGitResult(retryRes)
+            }
+          }
+        })
+        return
+      }
       if (
-        handleGitResult(
-          res,
-          fmt(t.toast.forgePrCheckedOut, { branch: res.data || `pr-${prDetail.number}` })
-        )
+        res.data?.status === 'checked-out' &&
+        handleGitResult(res, fmt(t.toast.forgePrCheckedOut, { branch: res.data.branch }))
       ) {
         await refreshActiveRepo(['status', 'refs', 'history'])
       }
