@@ -154,7 +154,8 @@ export function AppSelect<T extends string | number = string>({
   placeholder,
   disabled,
   className,
-  mono
+  mono,
+  ariaLabel
 }: {
   value: T
   options: Array<SelectOption<T>>
@@ -163,6 +164,7 @@ export function AppSelect<T extends string | number = string>({
   disabled?: boolean
   className?: string
   mono?: boolean
+  ariaLabel?: string
 }) {
   const current = options.find((opt) => opt.value === value)
 
@@ -171,6 +173,7 @@ export function AppSelect<T extends string | number = string>({
       <DropdownMenu.Trigger asChild disabled={disabled}>
         <button
           type="button"
+          aria-label={ariaLabel}
           className={cn(
             'inline-flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-border-default bg-bg-surface px-2.5 text-xs text-fg-primary transition-colors hover:border-border-strong hover:bg-bg-hover focus:border-accent focus:outline-none disabled:opacity-45 disabled:pointer-events-none',
             mono && 'font-mono',

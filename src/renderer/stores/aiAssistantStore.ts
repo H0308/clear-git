@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { aiRepoKey, type AiAssistantMessage, type AiPlan, type AiPlanStep } from '@shared/ai-types'
+import { aiRepoKey, type AiAssistantMessage, type AiAssistantSelection, type AiPlan, type AiPlanStep } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
@@ -12,6 +12,7 @@ export interface AssistantChat {
   busy: boolean
   runningPlan: boolean
   error: string
+  selection?: AiAssistantSelection
 }
 
 export const EMPTY_ASSISTANT_CHAT: AssistantChat = {
@@ -27,6 +28,7 @@ interface AssistantState {
   chats: Record<string, AssistantChat>
   load: (repoPath: string) => Promise<void>
   send: (repoPath: string, content: string, locale: LocaleCode) => void
+  setSelection: (repoKey: string, selection: AiAssistantSelection | undefined) => void
   stop: (repoPath: string) => void
   runPlan: (repoPath: string, messageId: string, locale: LocaleCode) => Promise<void>
   dismissPlan: (repoPath: string, messageId: string) => void
@@ -124,6 +126,8 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
   return {
     chats: {},
 
+    setSelection: (repoKey, selection) => patchChat(repoKey, () => ({ selection })),
+
     load: (repoPath) => {
       const key = aiRepoKey(repoPath)
       if (chatOf(key).loaded) return Promise.resolve()
@@ -173,7 +177,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       }
 
       const task = startAiTask(
-        { feature: 'assistant', repoPath, locale, messages: history },
+        { feature: 'assistant', repoPath, locale, messages: history, selection: chat.selection },
         {
           onText: (text) => {
             pending = text

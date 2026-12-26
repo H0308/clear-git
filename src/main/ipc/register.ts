@@ -833,7 +833,7 @@ export function registerIpcHandlers(
       if (typeof providerId !== 'string' || !providerId || typeof apiKey !== 'string') {
         throw new Error('AI_ERROR:REQUEST_FAILED:invalid arguments')
       }
-      aiService.secrets.set(providerId, apiKey)
+      aiService.setApiKey(providerId, apiKey)
     })
   )
   ipcMain.handle('ai:testProvider', (_e, providerId: string) =>

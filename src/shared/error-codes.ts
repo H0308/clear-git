@@ -47,6 +47,18 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
     hintZh: '「{detail}」还没有填写模型名称。',
     hintEn: '"{detail}" has no model name yet.'
   },
+  MODEL_UNAVAILABLE: {
+    titleZh: '所选模型不可用',
+    titleEn: 'The selected model is unavailable',
+    hintZh: '请从供应商提供的列表重新选择可用模型。{detail}',
+    hintEn: 'Select an available model from the provider’s list. {detail}'
+  },
+  REASONING_UNAVAILABLE: {
+    titleZh: '所选思考等级不可用',
+    titleEn: 'The selected reasoning effort is unavailable',
+    hintZh: '请刷新模型列表，重新选择思考等级。{detail}',
+    hintEn: 'Refresh the model list and select an available reasoning effort. {detail}'
+  },
   NO_BASE_URL: {
     titleZh: '缺少接口地址',
     titleEn: 'Base URL is missing',

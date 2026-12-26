@@ -1,0 +1,54 @@
+import type OpenAI from 'openai'
+import type { AiChatRequest, AiRuntimeProvider } from './providers'
+
+export function responseEvents(
+  client: OpenAI,
+  config: AiRuntimeProvider,
+  request: AiChatRequest,
+  input: OpenAI.Responses.ResponseInput,
+  signal: AbortSignal,
+  tools?: OpenAI.Responses.FunctionTool[]
+) {
+  type Reasoning = NonNullable<OpenAI.Responses.ResponseCreateParamsStreaming['reasoning']>
+  const effort = config.reasoningEffort as Reasoning['effort']
+  const params: OpenAI.Responses.ResponseCreateParamsStreaming = {
+    model: config.model,
+    instructions: request.system,
+    input,
+    tools,
+    include: tools?.length ? ['reasoning.encrypted_content'] : undefined,
+    reasoning: effort ? { effort } : undefined,
+    max_output_tokens: request.maxTokens,
+    store: false,
+    stream: true
+  }
+  return client.responses.create(params, { signal })
+}
+
+export function responseEventHasProgress(event: OpenAI.Responses.ResponseStreamEvent): boolean {
+  switch (event.type) {
+    case 'response.output_item.added':
+    case 'response.output_item.done':
+      return true
+    case 'response.output_text.delta':
+    case 'response.refusal.delta':
+    case 'response.reasoning_text.delta':
+    case 'response.reasoning_summary_text.delta':
+    case 'response.function_call_arguments.delta':
+      return Boolean(event.delta)
+    default:
+      return false
+  }
+}
+
+export function throwOnResponseFailure(event: OpenAI.Responses.ResponseStreamEvent): void {
+  if (event.type === 'error') throw new Error(event.message)
+  if (event.type === 'response.failed') {
+    throw new Error(event.response.error?.message ?? 'The model response failed')
+  }
+  if (event.type === 'response.incomplete') {
+    const reason = event.response.incomplete_details?.reason
+    const message = 'The model response was incomplete'
+    throw new Error(reason ? `${message} (${reason})` : message)
+  }
+}

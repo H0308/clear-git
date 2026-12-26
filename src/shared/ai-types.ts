@@ -24,6 +24,8 @@ export interface AiProviderConfig {
   /** Empty = the SDK's default endpoint (required for `openai-compatible`) */
   baseUrl: string
   model: string
+  /** Omitted when the model should use the supplier's default. */
+  reasoningEffort?: string
 }
 
 export interface AiSettings {
@@ -73,6 +75,11 @@ export interface AiModelInfo {
   id: string
   /** Human-readable name when the service provides one */
   label?: string
+  reasoningLevels?: string[]
+  /** Native transport advertised by an OpenAI-compatible gateway. */
+  nativeTransport?: 'responses' | 'messages'
+  adaptiveThinking?: boolean
+  toolCalling?: boolean
 }
 
 export interface AiSecretStatus {
@@ -134,12 +141,20 @@ export interface AiTerminalCommandRequest {
   prompt: string
 }
 
+export interface AiAssistantSelection {
+  providerId: string
+  model: string
+  /** null explicitly uses the supplier's default, undefined inherits the saved model setting. */
+  reasoningEffort?: string | null
+}
+
 export interface AiAssistantRequest {
   feature: 'assistant'
   repoPath: string
   locale: LocaleCode
   /** Conversation so far; the last entry is the user's new message */
   messages: AiAssistantMessage[]
+  selection?: AiAssistantSelection
 }
 
 export type AiTaskRequest =

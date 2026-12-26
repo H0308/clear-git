@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown, Eye, EyeOff, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import {
@@ -16,6 +16,7 @@ import {
 } from '@shared/ai-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 import { useAppStore } from '@renderer/stores/appStore'
+import { useAiModelCatalog } from '@renderer/hooks/useAiModelCatalog'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppSelect, AppSwitch, Button } from '@renderer/components/ui/primitives'
 import { cn } from '@renderer/utils/cn'
@@ -84,71 +85,28 @@ const BlurCommitInput = memo(function BlurCommitInput({
  * `cacheKey` changes (service, endpoint, key) drop the fetched list.
  */
 const ModelCombobox = memo(function ModelCombobox({
-  providerId,
   value,
-  cacheKey,
   placeholder,
+  models,
+  loading,
+  error,
+  load,
   onCommit
 }: {
-  providerId: string
   value: string
-  cacheKey: string
   placeholder: string
+  models: AiModelInfo[] | null
+  loading: boolean
+  error: string
+  load: () => Promise<void>
   onCommit: (next: string) => void
 }) {
   const { t, fmt } = useI18n()
-  const friendly = useFriendlyText()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
-  const [models, setModels] = useState<AiModelInfo[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const requestSeq = useRef(0)
-
-  const openRef = useRef(open)
-  openRef.current = open
-
-  const fetchModels = useCallback(async () => {
-    const seq = ++requestSeq.current
-    setLoading(true)
-    setError('')
-    try {
-      // Missing until the main process and preload are restarted after an update
-      if (typeof window.gitDesktop.aiListModels !== 'function') {
-        setModels([])
-        setError(t.ai.modelsRestartRequired)
-        return
-      }
-      const res = await window.gitDesktop.aiListModels(providerId)
-      if (seq !== requestSeq.current) return
-      if (res.ok) setModels(res.data ?? [])
-      else {
-        setModels([])
-        setError(friendly(res.error))
-      }
-    } catch (err) {
-      if (seq !== requestSeq.current) return
-      setModels([])
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      if (seq === requestSeq.current) setLoading(false)
-    }
-  }, [providerId, friendly, t])
-
-  // Service, endpoint or key changed: drop the old list. A Base URL edit is saved on blur, which can
-  // land just after this field opened and fetched with the old settings, so refetch if still open.
-  const firstCacheKey = useRef(true)
   useEffect(() => {
-    if (firstCacheKey.current) {
-      firstCacheKey.current = false
-      return
-    }
-    requestSeq.current += 1
-    setModels(null)
-    setError('')
-    setLoading(false)
-    if (openRef.current) void fetchModels()
-  }, [cacheKey, fetchModels])
+    if (open && models === null && !loading) void load()
+  }, [open, models, loading, load])
 
   const filtered = useMemo(() => {
     const list = models ?? []
@@ -175,7 +133,6 @@ const ModelCombobox = memo(function ModelCombobox({
         setOpen(next)
         if (next) {
           setQuery('')
-          if (models === null && !loading) void fetchModels()
         }
       }}
     >
@@ -221,7 +178,7 @@ const ModelCombobox = memo(function ModelCombobox({
             <button
               type="button"
               title={t.ai.modelsRefresh}
-              onClick={() => void fetchModels()}
+              onClick={() => void load()}
               className="flex shrink-0 items-center justify-center text-fg-muted hover:text-fg-primary"
             >
               <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
@@ -313,6 +270,8 @@ const ProviderCard = memo(function ProviderCard({
   const [confirmRemove, setConfirmRemove] = useState(false)
   /** Bumped when the key changes so the model list is fetched again with the new key */
   const [keyVersion, setKeyVersion] = useState(0)
+  const catalog = useAiModelCatalog(provider.id, `${provider.kind}|${provider.baseUrl}|${keyVersion}`)
+  const reasoningLevels = catalog.models?.find((model) => model.id === provider.model)?.reasoningLevels ?? []
 
   const needsKey = aiProviderNeedsKey(provider.kind)
 
@@ -407,7 +366,8 @@ const ProviderCard = memo(function ProviderCard({
               const keepUrl = provider.baseUrl !== AI_PROVIDER_DEFAULT_BASE_URL[provider.kind]
               onChange(provider.id, {
                 kind,
-                baseUrl: keepUrl ? provider.baseUrl : AI_PROVIDER_DEFAULT_BASE_URL[kind]
+                baseUrl: keepUrl ? provider.baseUrl : AI_PROVIDER_DEFAULT_BASE_URL[kind],
+                reasoningEffort: undefined
               })
             }}
           />
@@ -415,11 +375,10 @@ const ProviderCard = memo(function ProviderCard({
         <label className="space-y-1 min-w-0">
           <span className="block text-2xs font-medium text-fg-secondary">{t.ai.model}</span>
           <ModelCombobox
-            providerId={provider.id}
             value={provider.model}
-            cacheKey={`${provider.kind}|${provider.baseUrl}|${keyVersion}`}
             placeholder={MODEL_PLACEHOLDER[provider.kind]}
-            onCommit={(model) => onChange(provider.id, { model })}
+            {...catalog}
+            onCommit={(model) => onChange(provider.id, { model, reasoningEffort: undefined })}
           />
         </label>
         <label className="space-y-1 min-w-0">
@@ -430,9 +389,35 @@ const ProviderCard = memo(function ProviderCard({
             placeholder={
               provider.kind === 'openai-compatible' ? t.ai.baseUrlRequired : t.ai.baseUrlDefault
             }
-            onCommit={(baseUrl) => onChange(provider.id, { baseUrl })}
+            onCommit={(baseUrl) => onChange(provider.id, { baseUrl, reasoningEffort: undefined })}
           />
         </label>
+        {provider.model && (
+          <div className="min-w-0 space-y-1">
+            <span className="block text-2xs font-medium text-fg-secondary">{t.ai.reasoningEffort}</span>
+            {reasoningLevels.length > 0 ? (
+              <AppSelect
+                value={provider.reasoningEffort ?? ''}
+                ariaLabel={t.ai.reasoningEffort}
+                options={[
+                  { value: '', label: t.ai.reasoningDefault },
+                  ...reasoningLevels.map((level) => ({ value: level, label: level }))
+                ]}
+                onChange={(effort) => onChange(provider.id, { reasoningEffort: effort || undefined })}
+              />
+            ) : (
+              <Button
+                size="xs"
+                loading={catalog.loading}
+                disabled={catalog.loading}
+                title={catalog.error || undefined}
+                onClick={() => void catalog.load()}
+              >
+                {catalog.models && !catalog.error ? t.ai.reasoningNotListed : t.ai.reasoningLoad}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {provider.kind === 'openai-compatible' && (

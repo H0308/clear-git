@@ -7,6 +7,12 @@ import {
   type AiProviderConfig,
   type AiProviderKind
 } from '@shared/ai-types'
+import { responseEvents, responseEventHasProgress, throwOnResponseFailure } from './responses'
+
+export interface AiRuntimeProvider extends AiProviderConfig {
+  nativeTransport?: AiModelInfo['nativeTransport']
+  adaptiveThinking?: boolean
+}
 
 export interface AiChatMessage {
   role: 'user' | 'assistant'
@@ -21,7 +27,7 @@ export interface AiChatRequest {
 
 /** Streams the model's text output as it arrives */
 export type AiStreamFn = (
-  config: AiProviderConfig,
+  config: AiRuntimeProvider,
   apiKey: string | null,
   request: AiChatRequest,
   signal: AbortSignal,
@@ -67,6 +73,7 @@ async function* streamOpenAi(
   const stream = await client.chat.completions.create(
     {
       model: config.model,
+      reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'],
       stream: true,
       messages: [
         { role: 'system', content: request.system },
@@ -85,17 +92,18 @@ async function* streamOpenAi(
 }
 
 async function* streamAnthropic(
-  config: AiProviderConfig,
+  config: AiRuntimeProvider,
   apiKey: string | null,
   request: AiChatRequest,
   signal: AbortSignal,
   reportProgress?: () => void
 ): AsyncIterable<string> {
-  const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined })
+  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config) })
   const stream = await client.messages.create(
     {
       model: config.model,
       max_tokens: request.maxTokens,
+      ...anthropicReasoning(config),
       system: request.system,
       messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
       stream: true
@@ -109,6 +117,39 @@ async function* streamAnthropic(
     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
       yield event.delta.text
     }
+  }
+}
+
+export function anthropicBaseUrl(config: AiRuntimeProvider): string | undefined {
+  return config.nativeTransport === 'messages'
+    ? config.baseUrl.replace(/\/v1\/?$/, '')
+    : config.baseUrl || undefined
+}
+
+export function anthropicReasoning(config: AiRuntimeProvider): Pick<
+  Anthropic.MessageCreateParamsStreaming,
+  'output_config' | 'thinking'
+> {
+  if (!config.reasoningEffort) return {}
+  return {
+    output_config: { effort: config.reasoningEffort as Anthropic.OutputConfig['effort'] },
+    thinking: config.adaptiveThinking ? { type: 'adaptive' } : undefined
+  }
+}
+
+async function* streamResponses(
+  config: AiRuntimeProvider,
+  apiKey: string | null,
+  request: AiChatRequest,
+  signal: AbortSignal,
+  reportProgress?: () => void
+): AsyncIterable<string> {
+  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined })
+  const stream = await responseEvents(client, config, request, request.messages, signal)
+  for await (const event of stream) {
+    throwOnResponseFailure(event)
+    if (responseEventHasProgress(event)) reportProgress?.()
+    if (event.type === 'response.output_text.delta') yield event.delta
   }
 }
 
@@ -155,6 +196,52 @@ async function collect<T>(items: AsyncIterable<T>, map: (item: T) => AiModelInfo
   return out
 }
 
+interface CompatibleModel {
+  id: string
+  display_name?: string
+  reasoning?: boolean
+  reasoning_levels?: unknown
+  supported_reasoning_levels?: unknown
+  native_endpoints?: unknown
+  tool_call?: boolean
+}
+
+function reasoningLevels(values: unknown[]): string[] {
+  const levels = values.filter((value): value is string =>
+    typeof value === 'string' && /^[a-z][a-z0-9_-]{0,31}$/i.test(value)
+  )
+  return [...new Set(levels)]
+}
+
+function compatibleModel(model: CompatibleModel): AiModelInfo | null {
+  if (typeof model.id !== 'string' || !model.id) return null
+  const levels = Array.isArray(model.supported_reasoning_levels)
+    ? reasoningLevels(model.supported_reasoning_levels.map((level: unknown) =>
+        level && typeof level === 'object' && 'effort' in level ? level.effort : level
+      ))
+    : []
+  const endpoints: unknown[] = Array.isArray(model.native_endpoints) ? model.native_endpoints : []
+  const apiNames = endpoints.flatMap((endpoint) =>
+    typeof endpoint === 'string' ? [endpoint.replace(/^\/(?:v1\/)?/, '')] : []
+  )
+  let nativeTransport: AiModelInfo['nativeTransport']
+  if (!apiNames.includes('chat/completions')) {
+    if (apiNames.includes('responses')) nativeTransport = 'responses'
+    else if (apiNames.includes('messages')) nativeTransport = 'messages'
+  }
+  return {
+    id: model.id,
+    label: typeof model.display_name === 'string' ? model.display_name : undefined,
+    nativeTransport,
+    toolCalling: typeof model.tool_call === 'boolean' ? model.tool_call : undefined,
+    reasoningLevels: model.reasoning === false
+      ? []
+      : levels.length > 0
+        ? levels
+        : reasoningLevels(Array.isArray(model.reasoning_levels) ? model.reasoning_levels : [])
+  }
+}
+
 export async function listAiModels(
   config: AiProviderConfig,
   apiKey: string | null,
@@ -163,10 +250,16 @@ export async function listAiModels(
   let models: AiModelInfo[]
   if (config.kind === 'anthropic') {
     const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined })
-    models = await collect(client.models.list({ limit: 100 }, { signal }), (m) => ({
-      id: m.id,
-      label: m.display_name
-    }))
+    models = await collect(client.models.list({ limit: 100 }, { signal }), (m) => {
+      const effort = m.capabilities?.effort
+      const levels = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+      return {
+        id: m.id,
+        label: m.display_name,
+        adaptiveThinking: m.capabilities?.thinking?.types?.adaptive?.supported,
+        reasoningLevels: effort?.supported ? levels.filter((level) => effort[level]?.supported) : []
+      }
+    })
   } else if (config.kind === 'gemini') {
     const client = new GoogleGenAI({
       apiKey: apiKey ?? undefined,
@@ -184,7 +277,7 @@ export async function listAiModels(
       apiKey: apiKey || 'ollama',
       baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined
     })
-    models = await collect(client.models.list({ signal }), (m) => (m.id ? { id: m.id } : null))
+    models = await collect(client.models.list({ signal }), compatibleModel)
   }
   const seen = new Set<string>()
   return models
@@ -200,6 +293,8 @@ const PROVIDERS: Record<AiProviderKind, AiStreamFn> = {
   gemini: streamGemini
 }
 
-export function getAiStream(kind: AiProviderKind): AiStreamFn {
-  return PROVIDERS[kind]
+export function getAiStream(config: AiRuntimeProvider): AiStreamFn {
+  if (config.nativeTransport === 'responses') return streamResponses
+  if (config.nativeTransport === 'messages') return streamAnthropic
+  return PROVIDERS[config.kind]
 }

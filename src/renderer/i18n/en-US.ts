@@ -821,6 +821,11 @@ export const enUS: TranslationSchema = {
     modelsUseTyped: 'Use "{name}"',
     modelsManualHint: 'You can still type a model name above and press Enter.',
     modelsRefresh: 'Fetch the model list again',
+    reasoningEffort: 'Reasoning effort',
+    reasoningDefault: 'Provider default',
+    reasoningLoad: 'Load reasoning levels',
+    reasoningNotListed: 'No levels advertised',
+    assistantDefaultProvider: 'Use default provider',
     modelsRestartRequired:
       'The model list bridge is not loaded yet. Restart pnpm dev or ClearGit, then try again.',
     apiKey: 'API Key',

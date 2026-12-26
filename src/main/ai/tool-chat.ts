@@ -1,8 +1,17 @@
 import OpenAI from 'openai'
+import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import Anthropic from '@anthropic-ai/sdk'
 import { GoogleGenAI, type Content, type Part } from '@google/genai'
 import { AI_PROVIDER_DEFAULT_BASE_URL, type AiProviderConfig } from '@shared/ai-types'
-import { geminiPartHasProgress, openAiDeltaHasProgress, type AiChatMessage } from './providers'
+import {
+  anthropicBaseUrl,
+  anthropicReasoning,
+  geminiPartHasProgress,
+  openAiDeltaHasProgress,
+  type AiChatMessage,
+  type AiRuntimeProvider
+} from './providers'
+import { responseEvents, responseEventHasProgress, throwOnResponseFailure } from './responses'
 
 export interface AiToolDef {
   name: string
@@ -82,7 +91,14 @@ function openAiSession(
   return {
     async next(signal, onText, reportProgress) {
       const stream = await client.chat.completions.create(
-        { model: config.model, stream: true, messages, tools, ...tokenLimit },
+        {
+          model: config.model,
+          reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'],
+          stream: true,
+          messages,
+          tools,
+          ...tokenLimit
+        },
         { signal }
       )
       let text = ''
@@ -133,12 +149,58 @@ function openAiSession(
   }
 }
 
-function anthropicSession(
-  config: AiProviderConfig,
+function responsesSession(
+  config: AiRuntimeProvider,
   apiKey: string | null,
   request: AiToolChatRequest
 ): AiToolSession {
-  const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined })
+  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined })
+  const input: OpenAI.Responses.ResponseInput = request.messages.map((message) => ({ ...message }))
+  const tools: OpenAI.Responses.FunctionTool[] = request.tools.map((tool) => ({
+    type: 'function',
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+    strict: false
+  }))
+  return {
+    async next(signal, onText, reportProgress) {
+      const stream = await responseEvents(client, config, request, input, signal, tools)
+      let completed: OpenAI.Responses.Response | undefined
+      for await (const event of stream) {
+        throwOnResponseFailure(event)
+        if (responseEventHasProgress(event)) reportProgress()
+        if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
+          onText(event.delta)
+        }
+        if (event.type === 'response.completed') completed = event.response
+      }
+      signal.throwIfAborted()
+      if (!completed) throw new Error('The model stream ended before completing the response')
+
+      input.push(...toResponseInputItems(completed.output))
+      const calls: AiToolCall[] = []
+      for (const item of completed.output) {
+        if (item.type === 'function_call') {
+          calls.push({ id: item.call_id, name: item.name, input: parseArgs(item.arguments) })
+        }
+      }
+      return calls
+    },
+    addToolResults(results) {
+      for (const result of results) {
+        input.push({ type: 'function_call_output', call_id: result.id, output: result.output })
+      }
+    }
+  }
+}
+
+function anthropicSession(
+  config: AiRuntimeProvider,
+  apiKey: string | null,
+  request: AiToolChatRequest
+): AiToolSession {
+  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config) })
   const messages: Anthropic.MessageParam[] = request.messages.map((m) => ({
     role: m.role,
     content: m.content
@@ -151,49 +213,39 @@ function anthropicSession(
 
   return {
     async next(signal, onText, reportProgress) {
-      const stream = await client.messages.create(
+      const stream = client.messages.stream(
         {
           model: config.model,
           max_tokens: request.maxTokens,
+          ...anthropicReasoning(config),
           system: request.system,
           messages,
-          tools,
-          stream: true
+          tools
         },
         { signal }
       )
-      const blocks: Array<
-        { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; json: string }
-      > = []
       for await (const event of stream) {
         if (event.type === 'content_block_start' || event.type === 'content_block_delta') {
           reportProgress()
         }
-        if (event.type === 'content_block_start') {
-          const block = event.content_block
-          if (block.type === 'text') blocks[event.index] = { type: 'text', text: block.text }
-          else if (block.type === 'tool_use') {
-            blocks[event.index] = { type: 'tool_use', id: block.id, name: block.name, json: '' }
-          }
-        } else if (event.type === 'content_block_delta') {
-          const block = blocks[event.index]
-          if (event.delta.type === 'text_delta' && block?.type === 'text') {
-            block.text += event.delta.text
-            onText(event.delta.text)
-          } else if (event.delta.type === 'input_json_delta' && block?.type === 'tool_use') {
-            block.json += event.delta.partial_json
-          }
+        if (event.type === 'content_block_start' && event.content_block.type === 'text') {
+          onText(event.content_block.text)
+        } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+          onText(event.delta.text)
         }
       }
       const content: Anthropic.ContentBlockParam[] = []
       const calls: AiToolCall[] = []
-      for (const block of blocks) {
-        if (!block) continue
-        if (block.type === 'text') {
-          // The API rejects empty text blocks in history
-          if (block.text) content.push({ type: 'text', text: block.text })
-        } else {
-          const input = parseArgs(block.json)
+      for (const block of (await stream.finalMessage()).content) {
+        if (block.type === 'text' && block.text) {
+          content.push({ type: 'text', text: block.text })
+        } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+          content.push(block)
+        } else if (block.type === 'tool_use') {
+          const input =
+            block.input && typeof block.input === 'object' && !Array.isArray(block.input)
+              ? (block.input as Record<string, unknown>)
+              : {}
           content.push({ type: 'tool_use', id: block.id, name: block.name, input })
           calls.push({ id: block.id, name: block.name, input })
         }
@@ -286,11 +338,14 @@ function geminiSession(
 }
 
 export function createToolSession(
-  config: AiProviderConfig,
+  config: AiRuntimeProvider,
   apiKey: string | null,
   request: AiToolChatRequest
 ): AiToolSession {
-  if (config.kind === 'anthropic') return anthropicSession(config, apiKey, request)
+  if (config.nativeTransport === 'responses') return responsesSession(config, apiKey, request)
+  if (config.kind === 'anthropic' || config.nativeTransport === 'messages') {
+    return anthropicSession(config, apiKey, request)
+  }
   if (config.kind === 'gemini') return geminiSession(config, apiKey, request)
   return openAiSession(config, apiKey, request)
 }

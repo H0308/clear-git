@@ -23,6 +23,7 @@ import {
 import { useAppStore } from '@renderer/stores/appStore'
 import { EMPTY_ASSISTANT_CHAT, useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { AssistantModelControls } from '@renderer/components/ai/AssistantModelControls'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AppCheckbox, Button } from '@renderer/components/ui/primitives'
 import { stripThinking } from '@renderer/utils/aiTask'
@@ -82,11 +83,15 @@ const MAX_INPUT = 4000
 
 /** Isolated so typing never re-renders the message list */
 const AssistantComposer = React.memo(function AssistantComposer({
+  repoKey,
   busy,
+  canSend,
   onSend,
   onStop
 }: {
+  repoKey: string
   busy: boolean
+  canSend: boolean
   onSend: (text: string) => void
   onStop: () => void
 }) {
@@ -94,12 +99,13 @@ const AssistantComposer = React.memo(function AssistantComposer({
   const [text, setText] = useState('')
   const send = () => {
     const value = text.trim()
-    if (!value || busy) return
+    if (!value || busy || !canSend) return
     onSend(value)
     setText('')
   }
   return (
     <div className="shrink-0 border-t border-border-subtle p-2.5">
+      <AssistantModelControls repoKey={repoKey} busy={busy} />
       <div className="flex items-end gap-1.5 rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 focus-within:border-accent">
         <textarea
           rows={2}
@@ -120,7 +126,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
             <Square className="h-3.5 w-3.5" />
           </Button>
         ) : (
-          <Button size="xs" variant="primary" disabled={!text.trim()} onClick={send} title={t.ai.send}>
+          <Button size="xs" variant="primary" disabled={!text.trim() || !canSend} onClick={send} title={t.ai.send}>
             <Send className="h-3.5 w-3.5" />
           </Button>
         )}
@@ -305,7 +311,7 @@ export function AssistantPanel() {
   // The conversation and its running reply live in the store: closing the panel only hides them
   const repoKey = repoPath ? aiRepoKey(repoPath) : ''
   const chat = useAiAssistantStore((s) => s.chats[repoKey] ?? EMPTY_ASSISTANT_CHAT)
-  const { messages, busy, runningPlan, error, loaded } = chat
+  const { messages, busy, runningPlan, error, loaded, selection } = chat
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -407,7 +413,15 @@ export function AssistantPanel() {
         {error && <p className="text-xs leading-relaxed text-status-deleted [overflow-wrap:anywhere]">{error}</p>}
       </div>
 
-      {!repoDisabled && <AssistantComposer busy={busy} onSend={send} onStop={stop} />}
+      {!repoDisabled && (
+        <AssistantComposer
+          repoKey={repoKey}
+          busy={busy}
+          canSend={loaded && (!selection || Boolean(selection.model))}
+          onSend={send}
+          onStop={stop}
+        />
+      )}
     </aside>
   )
 }

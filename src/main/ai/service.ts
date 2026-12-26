@@ -6,6 +6,7 @@ import {
   aiRepoKey,
   type AiAssistantMessage,
   type AiAssistantRequest,
+  type AiAssistantSelection,
   type AiFeature,
   type AiModelInfo,
   type AiProviderConfig,
@@ -30,7 +31,7 @@ import type { AiChatStore } from './chat-store'
 import { buildCiAnalysisChat } from './ci-analysis'
 import { buildCommitMessageChat } from './commit-message'
 import { AiSummaryCache, buildItemSummaryChat } from './item-summary'
-import { getAiStream, listAiModels, type AiChatRequest } from './providers'
+import { getAiStream, listAiModels, type AiChatRequest, type AiRuntimeProvider } from './providers'
 import type { AiSecretStore } from './secrets'
 import { buildTerminalCommandChat, buildTerminalExplainChat } from './terminal'
 import { createToolSession, type AiToolResult } from './tool-chat'
@@ -39,6 +40,7 @@ type AiEventListener = (event: AiTaskEvent) => void
 
 const TASK_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/
 const TEST_TIMEOUT_MS = 30_000
+const MODEL_LIST_TTL_MS = 5 * 60_000
 const AI_GENERATION_IDLE_TIMEOUT_MS = 120_000
 const MAX_ASSISTANT_ROUNDS = 8
 
@@ -104,6 +106,15 @@ function validateRequest(raw: unknown): AiTaskRequest {
       break
     case 'assistant':
       req.messages = assistantMessages(req.messages)
+      if (req.selection !== undefined) {
+        const selection = req.selection
+        if (!selection || typeof selection !== 'object') {
+          throw aiError('REQUEST_FAILED', 'invalid model selection')
+        }
+        str(selection.providerId, 'providerId', 128)
+        str(selection.model, 'model', 500)
+        if (selection.reasoningEffort != null) str(selection.reasoningEffort, 'reasoningEffort', 32)
+      }
       break
     default:
       break
@@ -133,6 +144,10 @@ function toFriendlyAiError(err: unknown): FriendlyGitError {
 
 export class AiService {
   private readonly tasks = new Map<string, AbortController>()
+  private readonly modelLists = new Map<
+    string,
+    { endpoint: string; expiresAt: number; models: Promise<AiModelInfo[]> }
+  >()
   private readonly listeners = new Set<AiEventListener>()
   private readonly summaries = new AiSummaryCache()
 
@@ -179,6 +194,78 @@ export class AiService {
     return ai.featureProviders[feature] || ai.defaultProviderId
   }
 
+  setApiKey(providerId: string, apiKey: string): void {
+    this.secrets.set(providerId, apiKey)
+    this.modelLists.delete(providerId)
+  }
+
+  private getModelList(
+    config: AiProviderConfig,
+    apiKey: string | null,
+    refresh = false
+  ): Promise<AiModelInfo[]> {
+    const endpoint = `${config.kind}:${config.baseUrl}`
+    const cached = this.modelLists.get(config.id)
+    if (
+      cached?.endpoint === endpoint &&
+      (cached.expiresAt === Infinity || (!refresh && cached.expiresAt > Date.now()))
+    ) {
+      return cached.models
+    }
+    const models = withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), (signal) =>
+      listAiModels(config, apiKey, signal)
+    )
+    const entry = { endpoint, models, expiresAt: Infinity }
+    this.modelLists.set(config.id, entry)
+    void models.then(
+      () => {
+        entry.expiresAt = Date.now() + MODEL_LIST_TTL_MS
+      },
+      () => {
+        if (this.modelLists.get(config.id) === entry) this.modelLists.delete(config.id)
+      }
+    )
+    return models
+  }
+
+  private async resolveRequestModel(
+    config: AiProviderConfig,
+    apiKey: string | null,
+    selection?: AiAssistantSelection,
+    needsTools = false
+  ): Promise<AiRuntimeProvider> {
+    const model = (selection?.model ?? config.model).trim()
+    if (!model) throw aiError('NO_MODEL', config.name)
+    const changedModel = model !== config.model.trim()
+    const reasoningEffort =
+      selection?.reasoningEffort === null
+        ? undefined
+        : (selection?.reasoningEffort ?? (changedModel ? undefined : config.reasoningEffort))
+
+    let info: AiModelInfo | undefined
+    if (config.kind === 'openai-compatible' || changedModel || reasoningEffort) {
+      try {
+        info = (await this.getModelList(config, apiKey)).find((candidate) => candidate.id === model)
+      } catch (err) {
+        // A saved, manually entered model can still run with service defaults when listing is unsupported.
+        if (changedModel || reasoningEffort) throw err
+      }
+    }
+    if ((changedModel && !info) || (needsTools && info?.toolCalling === false)) {
+      throw aiError('MODEL_UNAVAILABLE', model)
+    }
+    if (reasoningEffort && !info?.reasoningLevels?.includes(reasoningEffort)) {
+      throw aiError('REASONING_UNAVAILABLE', reasoningEffort)
+    }
+    return {
+      ...config,
+      model,
+      reasoningEffort,
+      nativeTransport: info?.nativeTransport,
+      adaptiveThinking: info?.adaptiveThinking
+    }
+  }
+
   /**
    * Validates the request and builds its prompt, then streams the answer as `AiTaskEvent`s.
    * The renderer picks `taskId` so it can match events that arrive before this call resolves.
@@ -193,8 +280,10 @@ export class AiService {
     const repoKey = aiRepoKey(request.repoPath)
     if (ai.disabledRepos.includes(repoKey)) throw aiError('REPO_DISABLED')
 
+    const selection = request.feature === 'assistant' ? request.selection : undefined
     const { config, apiKey } = this.resolveProvider(
-      this.providerForFeature(aiFeatureOfTask(request.feature))
+      selection?.providerId ?? this.providerForFeature(aiFeatureOfTask(request.feature)),
+      { requireModel: !selection }
     )
     const redact = ai.redactSecrets
 
@@ -202,10 +291,6 @@ export class AiService {
     const controller = new AbortController()
     this.tasks.set(taskId, controller)
     try {
-      if (request.feature === 'assistant') {
-        void this.runAssistant(taskId, config, apiKey, request, redact, controller)
-        return
-      }
       if (request.feature === 'itemSummary' && !request.refresh) {
         const cached = this.summaries.get(request)
         if (cached) {
@@ -214,6 +299,15 @@ export class AiService {
           this.emit({ taskId, kind: 'done', cached: true })
           return
         }
+      }
+
+      const model = await this.resolveRequestModel(
+        config, apiKey, selection, request.feature === 'assistant'
+      )
+      controller.signal.throwIfAborted()
+      if (request.feature === 'assistant') {
+        void this.runAssistant(taskId, model, apiKey, request, redact, controller)
+        return
       }
 
       const tokens = this.settings.get().forgeTokens
@@ -240,7 +334,7 @@ export class AiService {
           chat = buildTerminalCommandChat(request)
           break
       }
-      void this.run(taskId, config, apiKey, chat, controller, onComplete)
+      void this.run(taskId, model, apiKey, chat, controller, onComplete)
     } catch (err) {
       this.tasks.delete(taskId)
       throw err
@@ -249,7 +343,7 @@ export class AiService {
 
   private async run(
     taskId: string,
-    config: AiProviderConfig,
+    config: AiRuntimeProvider,
     apiKey: string | null,
     chat: AiChatRequest,
     controller: AbortController,
@@ -262,7 +356,7 @@ export class AiService {
         async (timeoutSignal, reportProgress) => {
           const signal = AbortSignal.any([controller.signal, timeoutSignal])
           let output = ''
-          const stream = getAiStream(config.kind)(config, apiKey, chat, signal, reportProgress)
+          const stream = getAiStream(config)(config, apiKey, chat, signal, reportProgress)
           for await (const text of stream) {
             if (signal.aborted) break
             output += text
@@ -289,7 +383,7 @@ export class AiService {
    */
   private async runAssistant(
     taskId: string,
-    config: AiProviderConfig,
+    config: AiRuntimeProvider,
     apiKey: string | null,
     request: AiAssistantRequest,
     redact: boolean,
@@ -395,9 +489,7 @@ export class AiService {
   async listModels(providerId: string): Promise<AiModelInfo[]> {
     const { config, apiKey } = this.resolveProvider(providerId, { requireModel: false })
     try {
-      return await withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), (signal) =>
-        listAiModels(config, apiKey, signal)
-      )
+      return await this.getModelList(config, apiKey, true)
     } catch (err) {
       throw new Error(toFriendlyAiError(err).rawMessage)
     }
@@ -407,15 +499,16 @@ export class AiService {
   async testProvider(providerId: string): Promise<string> {
     const { config, apiKey } = this.resolveProvider(providerId)
     try {
+      const model = await this.resolveRequestModel(config, apiKey)
       const reply = await withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), async (signal) => {
         let output = ''
-        for await (const text of getAiStream(config.kind)(
-          config,
+        for await (const text of getAiStream(model)(
+          model,
           apiKey,
           {
             system: 'You are a connectivity check.',
             messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
-            maxTokens: 256
+            maxTokens: model.reasoningEffort || model.nativeTransport === 'responses' ? 2048 : 256
           },
           signal
         )) {
