@@ -37,6 +37,8 @@ export interface UpdateStateSnapshot {
   release: UpdateReleaseInfo | null
   progress: UpdateDownloadProgress | null
   errorMessage: string | null
+  /** Set when the last failure was GitHub API rate limiting; `resetAt` is ISO time or null if unknown */
+  rateLimit: { resetAt: string | null } | null
   lastCheckedAt: string | null
 }
 

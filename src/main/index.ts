@@ -220,9 +220,9 @@ function createMainWindow(): void {
   if (devUrl) {
     const normalizedUrl = devUrl.replace('://localhost:', '://127.0.0.1:')
     let retryCount = 0
-    mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-      if (level >= 3) {
-        console.error(`[renderer-error] ${message} (${sourceId}:${line})`)
+    mainWindow.webContents.on('console-message', (event) => {
+      if (event.level === 'error') {
+        console.error(`[renderer-error] ${event.message} (${event.sourceId}:${event.lineNumber})`)
       }
     })
     mainWindow.webContents.on('did-fail-load', (_event, errorCode) => {

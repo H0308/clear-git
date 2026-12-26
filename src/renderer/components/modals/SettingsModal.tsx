@@ -1983,11 +1983,18 @@ export function SettingsModal() {
                               )
                             }
                             if (st === 'error') {
+                              const rateLimit = updateState?.rateLimit
                               return (
                                 <span className="text-status-deleted break-words">
-                                  {fmt(t.settings.updateStatusError, {
-                                    message: updateState?.errorMessage || 'Unknown error'
-                                  })}
+                                  {rateLimit
+                                    ? rateLimit.resetAt
+                                      ? fmt(t.settings.updateRateLimited, {
+                                          time: formatIsoTime(rateLimit.resetAt, locale, true)
+                                        })
+                                      : t.settings.updateRateLimitedNoTime
+                                    : fmt(t.settings.updateStatusError, {
+                                        message: updateState?.errorMessage || 'Unknown error'
+                                      })}
                                 </span>
                               )
                             }

@@ -693,6 +693,8 @@ export const zhCN = {
     updateStatusDownloading: '正在下载新版本安装包...',
     updateStatusDownloaded: '新版本 {version} 已下载完成，点击“重启并安装更新”即可完成升级。',
     updateStatusError: '检查或下载更新失败：{message}',
+    updateRateLimited: 'GitHub 请求次数已达上限（每小时 60 次），请在 {time} 后重试。',
+    updateRateLimitedNoTime: 'GitHub 请求次数已达上限（每小时 60 次），请稍后重试。',
     updateLastChecked: '上次检查：{time}',
     updateManualHint: '当前为开发模式或便携版运行环境，点击下载将直接打开 GitHub Releases 页面获取安装包；通过官方安装程序安装的版本支持一键自动更新。',
     updateRestartRequired: '更新服务尚未加载，请重启 ClearGit 窗口后再试。',

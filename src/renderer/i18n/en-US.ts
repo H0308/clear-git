@@ -698,6 +698,8 @@ export const enUS: TranslationSchema = {
     updateStatusDownloading: 'Downloading update package...',
     updateStatusDownloaded: 'Version {version} is ready. Click Restart & Install to finish updating.',
     updateStatusError: 'Update check or download failed: {message}',
+    updateRateLimited: 'GitHub request limit reached (60 per hour). Please try again after {time}.',
+    updateRateLimitedNoTime: 'GitHub request limit reached (60 per hour). Please try again later.',
     updateLastChecked: 'Last checked: {time}',
     updateManualHint: 'Running in dev or portable mode — downloading opens GitHub Releases directly. Installed builds support seamless in-app auto-updates.',
     updateRestartRequired: 'Updater bridge is not loaded yet. Please restart the ClearGit window first.',

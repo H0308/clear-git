@@ -28,6 +28,32 @@ interface GitHubReleaseApiPayload {
   }>
 }
 
+/** GitHub refused the request because the (unauthenticated, per-IP) API quota is exhausted. */
+class GithubRateLimitError extends Error {
+  constructor(
+    readonly status: number,
+    readonly resetAt: string | null
+  ) {
+    super(`GitHub API rate limit exceeded (HTTP ${status})`)
+    this.name = 'GithubRateLimitError'
+  }
+}
+
+/** Detects primary (403/429 + remaining=0) and secondary (Retry-After) GitHub rate limits. */
+function readGithubRateLimit(res: Response): GithubRateLimitError | null {
+  if (res.status !== 403 && res.status !== 429) return null
+  const remaining = res.headers.get('x-ratelimit-remaining')
+  const reset = Number(res.headers.get('x-ratelimit-reset'))
+  const retryAfter = Number(res.headers.get('retry-after'))
+  const hasRetryAfter = Number.isFinite(retryAfter) && retryAfter > 0
+  if (res.status === 403 && remaining !== '0' && !hasRetryAfter) return null
+
+  let resetMs: number | null = null
+  if (hasRetryAfter) resetMs = Date.now() + retryAfter * 1000
+  else if (Number.isFinite(reset) && reset > 0) resetMs = reset * 1000
+  return new GithubRateLimitError(res.status, resetMs ? new Date(resetMs).toISOString() : null)
+}
+
 function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^v/i, '')
 }
@@ -96,6 +122,7 @@ export class UpdaterService {
       release: null,
       progress: null,
       errorMessage: null,
+      rateLimit: null,
       lastCheckedAt: null
     }
 
@@ -175,7 +202,8 @@ export class UpdaterService {
       this.patchState({
         status: 'error',
         progress: null,
-        errorMessage: err instanceof Error ? err.message : String(err)
+        errorMessage: err instanceof Error ? err.message : String(err),
+        rateLimit: null
       })
     })
   }
@@ -228,6 +256,8 @@ export class UpdaterService {
     if (res.status === 404) {
       return null
     }
+    const rateLimit = readGithubRateLimit(res)
+    if (rateLimit) throw rateLimit
     if (!res.ok) {
       throw new Error(`GitHub Releases API returned HTTP ${res.status}`)
     }
@@ -264,6 +294,7 @@ export class UpdaterService {
       this.patchState({
         status: 'checking',
         errorMessage: null,
+        rateLimit: null,
         progress: null
       })
 
@@ -317,6 +348,7 @@ export class UpdaterService {
           this.patchState({
             status: 'error',
             errorMessage: err instanceof Error ? err.message : String(err),
+            rateLimit: err instanceof GithubRateLimitError ? { resetAt: err.resetAt } : null,
             lastCheckedAt: new Date().toISOString()
           })
         }
