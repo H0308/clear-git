@@ -198,11 +198,11 @@
           <table>
             <thead><tr><th>平台</th><th>安装包文件名</th><th>说明</th></tr></thead>
             <tbody>
-              <tr><td>Windows x64</td><td><code>ClearGit-Setup-&lt;版本&gt;-win-x64.exe</code></td><td>NSIS 安装程序，支持应用内一键自动更新</td></tr>
+              <tr><td>Windows x64</td><td><code>ClearGit-Setup-&lt;版本&gt;-win-x64.exe</code></td><td>安装程序，支持应用内一键自动更新</td></tr>
               <tr><td>Windows x64 便携版</td><td><code>ClearGit-Portable-&lt;版本&gt;-win-x64.exe</code></td><td>免安装直接运行，更新时需手动替换</td></tr>
               <tr><td>macOS (Apple Silicon)</td><td><code>ClearGit-&lt;版本&gt;-mac-arm64.dmg</code></td><td>M1 / M2 / M3 / M4 等 Apple 芯片机型</td></tr>
               <tr><td>macOS (Intel)</td><td><code>ClearGit-&lt;版本&gt;-mac-x64.dmg</code></td><td>Intel 芯片 Mac</td></tr>
-              <tr><td>Linux x64</td><td><code>ClearGit-&lt;版本&gt;-linux-x64.AppImage</code> / <code>.deb</code></td><td>AppImage 首次运行前需赋予可执行权限</td></tr>
+              <tr><td>Linux x64</td><td><code>ClearGit-&lt;版本&gt;-linux-x86_64.AppImage</code> / <code>ClearGit-&lt;版本&gt;-linux-amd64.deb</code></td><td>AppImage 首次运行前需赋予可执行权限</td></tr>
             </tbody>
           </table>
         </div>
@@ -266,6 +266,7 @@
 
         <h3>文件浏览器、多标签编辑与终端</h3>
         <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」，内置懒加载虚拟化目录树与 Git 状态角标，支持多标签编辑与右键批量关闭。代码编辑保留原始 CRLF / LF 换行符，外部程序修改文件时会提示冲突，避免覆盖。Markdown（含 GitHub 警示块）、SVG 与图片支持实时预览。</p>
+        <p>拖动分隔线可调整文件树宽度。在空间较窄时，文件树保留可用宽度，工具栏会收起部分操作。文件标签放不下时，可在标签栏上滚动鼠标滚轮横向浏览，切换文件后当前标签会自动滚入视野。</p>
         <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>`</kbd> 呼出集成终端，基于 <code>node-pty</code> 与 <code>xterm.js</code> 提供真实多标签终端体验，支持在 PowerShell 7、Git Bash、CMD、WSL 等 Shell 之间切换。按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>J</kbd> 可展开底部 Git 命令日志抽屉，所有命令执行过程透明可查（凭据自动脱敏）。</p>
 
         <h3>多平台 PR / Issue 协作</h3>
@@ -366,6 +367,8 @@
           <li><strong>支持的服务类型</strong>：OpenAI、Anthropic、Google Gemini、Ollama（本地）与 OpenAI 兼容服务（DeepSeek、通义千问、Kimi、智谱等）。</li>
           <li><strong>API Key 安全</strong>：API Key 通过 Electron <code>safeStorage</code> 系统级加密保存（Linux 下若未检测到 gnome-keyring / KWallet 钥匙串会提示弱加密风险），你也可以随时点击「清除」删除已保存的 Key。Ollama 本地服务无需 Key。</li>
           <li><strong>按功能分配模型</strong>：可设一个全局默认模型，并为「提交信息生成」「CI 失败分析」「Issue / PR 摘要」「终端解释与命令生成」「操作助手」分别指定不同模型（操作助手需模型支持 function calling）。</li>
+          <li><strong>思考程度</strong>：在模型设置中可读取服务商公布的可用档位，并选择默认档位。选择「供应商默认」时，由服务商决定实际使用的档位。</li>
+          <li><strong>侧栏快速切换</strong>：点击 AI 助手输入区左下角的模型菜单，可为当前仓库会话切换服务商、模型和可用的思考程度。可选档位取决于当前模型在服务商目录中公布的能力。</li>
           <li><strong>提交信息附加要求</strong>：可自定义提示词约束，例如「一律使用英文；scope 取改动所在的顶层目录名」。</li>
         </ul>
 
@@ -416,8 +419,9 @@
         <p>展示当前运行版本、Electron / Chromium / Node 运行环境信息，并提供检查更新与新手引导入口。</p>
         <ul>
           <li><strong>启动时自动检查更新</strong>：每次启动后在后台静默检查 GitHub Releases 是否有新版本发布（草稿与预发布版本不会被当成正式更新推送）。</li>
-          <li><strong>一键下载并安装</strong>：检测到新版本后会展示更新日志，点击「下载更新」后进度实时可见，下载完成点击「重启并安装更新」即可升级（由官方 NSIS 安装包安装的版本支持）。</li>
-          <li><strong>手动升级场景</strong>：便携版（Portable）或开发模式运行环境下，「下载更新」会直接打开 GitHub Releases 页面，需手动下载替换；macOS 与 Linux 用户可前往发布页下载对应安装包覆盖安装。</li>
+          <li><strong>一键下载并安装</strong>：支持自动更新的版本检测到新版本后，可查看对应版本的更新日志并点击「下载更新」。下载完成后点击「重启并安装更新」即可升级。</li>
+          <li><strong>更新超时</strong>：检查更新超时后可以重试。下载连续两分钟没有进展时会结束并恢复操作，持续有传输进展的下载可正常完成。</li>
+          <li><strong>手动升级场景</strong>：使用 Windows 便携版、Linux <code>.deb</code> 包或开发模式时，可通过 GitHub Releases 下载对应安装包手动升级。</li>
         </ul>
       </article>
 

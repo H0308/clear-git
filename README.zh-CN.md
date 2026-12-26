@@ -44,6 +44,8 @@
 
 它提供紧凑型与浮岛式（Islands）双工作台布局、左侧仓库栏与顶部标签栏两种仓库导航方式、深浅色与跟随系统外观、预设配色主题与自定义颜色、磨砂玻璃质感、多套项目图标渐变色板以及细粒度的顶部栏与缩放定制，让你既能直观掌控每一次变更与分支拓扑，又能随时在客户端内完成编辑、终端调试与 PR / Issue 协作。
 
+**v0.2.1** 将 AI 服务商、模型与支持的思考程度合并到一个切换菜单，同时改进了更新与 AI 请求停滞时的恢复、窄窗口文件浏览、悬停提示和空状态布局。完整变更见[发布说明](RELEASE_NOTES.md)。
+
 ## 界面预览
 
 <p align="center">
@@ -103,7 +105,7 @@
 
 - **Windows**：`ClearGit-Setup-<version>-win-x64.exe`（安装程序，支持自动更新）或 `ClearGit-Portable-<version>-win-x64.exe`（便携版）
 - **macOS**：`ClearGit-<version>-mac-arm64.dmg`（Apple Silicon） / `ClearGit-<version>-mac-x64.dmg`（Intel）
-- **Linux**：`ClearGit-<version>-linux-x64.AppImage` 或 `.deb` 安装包
+- **Linux（x64）**：`ClearGit-<version>-linux-x86_64.AppImage` 或 `ClearGit-<version>-linux-amd64.deb`
 
 > [!NOTE]
 > - 请先确保本机已安装 `git` 并配置到系统 `PATH`。
@@ -145,20 +147,20 @@ pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
 项目已配置完整的 GitHub Actions 工作流：
 
 - **持续集成**（`.github/workflows/ci.yml`）：每次推送或提交 PR 至 `main` 分支，自动在 Windows / macOS / Linux 三端运行类型检查、生产构建与 Git 引擎校验（仅修改 `website/**`、`README*` 或 `docs/**` 的分支推送不会触发）。
-- **官网自动部署**（`.github/workflows/pages.yml`）：当 `main` 分支的 `website/` 内容变更（或在 Actions 页面手动触发）时，自动将静态官网部署到 [GitHub Pages](https://h0308.github.io/clear-git/)，不会触发 CI 或 Release 工作流。
+- **官网自动部署**（`.github/workflows/pages.yml`）：`main` 分支的 `website/` 内容变更时，自动将官网部署到 [GitHub Pages](https://h0308.github.io/clear-git/)，也可在 Actions 页面手动触发。
 - **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 本地发布说明按以下优先级自动匹配（支持完整 GitHub Markdown 与警示块语法，发布前可执行 `node scripts/sync-release-notes.mjs preview` 预览识别结果）：
 
-1. 按版本归档的独立文件：`release-notes/v0.2.0.md`（或 `release-notes/0.2.0.md`，推荐）
+1. 按版本归档的独立文件：`release-notes/v0.2.1.md`（或 `release-notes/0.2.1.md`，推荐）
 2. 仓库根目录单文件：`RELEASE_NOTES.md`
-3. `CHANGELOG.md` 中对应的 `## [v0.2.0]` 或 `## 0.2.0` 章节
-4. 附注标签正文（`git tag -a v0.2.0 -m "..."`）
+3. `CHANGELOG.md` 中对应的 `## [v0.2.1]` 或 `## 0.2.1` 章节
+4. 附注标签正文（`git tag -a v0.2.1 -m "..."`）
 5. 若以上均不存在或为空，则自动使用 GitHub 自动生成的 Release Notes
 
 也可以在 GitHub Actions 页面手动触发 `Release` 工作流，指定自定义 `notes_file` 路径，并选择直接发布为 Release 或仅保留工作流构建产物。

@@ -188,7 +188,7 @@ const releasesUrl = 'https://github.com/H0308/clear-git/releases/latest';
 const assetPatterns = {
   windows: /^ClearGit-Setup-.+-win-x64\.exe$/,
   mac: /^ClearGit-.+-mac-arm64\.dmg$/,
-  linux: /^ClearGit-.+-linux-x64\.AppImage$/,
+  linux: /^ClearGit-.+-linux-x86_64\.AppImage$/,
 };
 
 fetch('https://api.github.com/repos/H0308/clear-git/releases/latest', {

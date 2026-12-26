@@ -44,6 +44,8 @@
 
 It ships with Compact and Islands layouts, a left rail or top tabs for repositories, Dark / Light / System appearance with preset color themes and custom colors, adjustable frosted glass, five gradient repository icon palettes, customizable top navigation controls, and global interface zoom, so you can stay in control of every change and branch graph without leaving the app.
 
+**In v0.2.1**, switch the AI provider, model, and supported reasoning effort from one menu in the assistant. This version also improves recovery when updates or AI requests stall, keeps the file tree usable in narrow windows, and refines tooltips and empty states. See the [release notes](RELEASE_NOTES.md) for details.
+
 ## Screenshots
 
 <p align="center">
@@ -103,7 +105,7 @@ Download the installer or portable package for your platform from the [GitHub Re
 
 - **Windows (x64)**: `ClearGit-Setup-<version>-win-x64.exe` (recommended installer with in-app auto-updates) or `ClearGit-Portable-<version>-win-x64.exe` (portable)
 - **macOS**: `ClearGit-<version>-mac-arm64.dmg` (Apple Silicon) or `ClearGit-<version>-mac-x64.dmg` (Intel)
-- **Linux (x64)**: `ClearGit-<version>-linux-x64.AppImage` or `ClearGit-<version>-linux-x64.deb`
+- **Linux (x64)**: `ClearGit-<version>-linux-x86_64.AppImage` or `ClearGit-<version>-linux-amd64.deb`
 
 > [!NOTE]
 > - Make sure `git` is installed and available on your system `PATH`.
@@ -143,20 +145,20 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 ## CI/CD & Automated Releases
 
 - **Continuous Integration** (`.github/workflows/ci.yml`): Runs typecheck, production build, and sandbox Git engine verification across Windows, macOS, and Linux on pushes and pull requests to `main` (pushes touching only `website/**`, `README*` or `docs/**` are ignored).
-- **GitHub Pages Website** (`.github/workflows/pages.yml`): Automatically publishes `website/` to [GitHub Pages](https://h0308.github.io/clear-git/) when website files change on `main` (or via manual dispatch), without triggering CI or Release workflows.
+- **GitHub Pages Website** (`.github/workflows/pages.yml`): Publishes `website/` to [GitHub Pages](https://h0308.github.io/clear-git/) when website files change on `main` or when dispatched manually.
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 The release pipeline automatically reads your local release notes in the following priority order (preview locally anytime with `node scripts/sync-release-notes.mjs preview`), creates a draft release, builds and uploads installers plus `latest*.yml` manifests for Windows / macOS / Linux, and publishes the release atomically once all platforms finish:
 
-1. Per-version archive file: `release-notes/v0.2.0.md` (or `release-notes/0.2.0.md`)
+1. Per-version archive file: `release-notes/v0.2.1.md` (or `release-notes/0.2.1.md`)
 2. Repository root file: `RELEASE_NOTES.md`
-3. Matching `## [v0.2.0]` or `## 0.2.0` section in `CHANGELOG.md`
-4. Annotated tag body (`git tag -a v0.2.0 -m "..."`)
+3. Matching `## [v0.2.1]` or `## 0.2.1` section in `CHANGELOG.md`
+4. Annotated tag body (`git tag -a v0.2.1 -m "..."`)
 5. Fallback to GitHub auto-generated release notes
 
 You can also trigger the `Release` workflow manually via `workflow_dispatch`, optionally passing a custom `notes_file` path and choosing whether to publish a GitHub Release or keep workflow artifacts only.
