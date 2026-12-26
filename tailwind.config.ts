@@ -54,7 +54,8 @@ const config: Config = {
       },
       fontFamily: {
         sans: ['var(--font-sans, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif)'],
-        mono: ['var(--font-mono, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace)']
+        mono: ['var(--font-mono, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace)'],
+        code: ['var(--font-code, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace)']
       },
       fontSize: {
         '2xs': ['calc(var(--ui-font-size, 13px) - 2px)', { lineHeight: '1.45' }],

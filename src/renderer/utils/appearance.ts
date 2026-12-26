@@ -104,7 +104,10 @@ export function applyAppearanceToDocument(settings: AppSettings): void {
 
   const uiFontFamily = resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
   root.style.setProperty('--font-sans', uiFontFamily)
-  root.style.setProperty('--font-mono', resolveSettingsMonoFontFamily(settings))
+  // UI identifiers (hashes, branch names, counts, URL inputs): fixed mono fonts, CJK via the UI font
+  root.style.setProperty('--font-mono', resolveMonoFontFamily('jetbrains', '', '', uiFontFamily))
+  // Code surfaces (diff, editor, code blocks, logs, terminal) follow the user's code font settings
+  root.style.setProperty('--font-code', resolveSettingsMonoFontFamily(settings))
   root.style.setProperty('--ui-font-size', `${settings.uiFontSize}px`)
   root.style.setProperty('--code-font-size', `${settings.codeFontSize}px`)
   root.style.setProperty('--diff-tab-size', String(settings.tabSize))

@@ -104,7 +104,7 @@ const MarkdownCodeBlock = React.memo(function MarkdownCodeBlock({
         </button>
       </div>
       <pre className="code-diff-text overflow-x-auto p-3 m-0 text-[12px] leading-[1.6] text-fg-primary">
-        <code className="font-mono" dangerouslySetInnerHTML={{ __html: html }} />
+        <code className="font-code" dangerouslySetInnerHTML={{ __html: html }} />
       </pre>
     </div>
   )
@@ -380,7 +380,7 @@ function createMarkdownComponents(
         return <MarkdownCodeBlock rawCode={rawCode} rawLang={langMatch?.[1]} />
       }
       return (
-        <pre className="code-diff-text overflow-x-auto rounded-lg border border-border-subtle bg-bg-sidebar p-3 font-mono text-[12px] leading-[1.6] text-fg-primary">
+        <pre className="code-diff-text overflow-x-auto rounded-lg border border-border-subtle bg-bg-sidebar p-3 font-code text-[12px] leading-[1.6] text-fg-primary">
           {children}
         </pre>
       )
@@ -388,10 +388,10 @@ function createMarkdownComponents(
     code: ({ className: codeClass, children }) => {
       const isBlock = Boolean(codeClass)
       if (isBlock) {
-        return <code className={cn('font-mono', codeClass)}>{children}</code>
+        return <code className={cn('font-code', codeClass)}>{children}</code>
       }
       return (
-        <code className="rounded bg-bg-hover px-1.5 py-0.5 font-mono text-[11px] text-fg-primary">
+        <code className="rounded bg-bg-hover px-1.5 py-0.5 font-code text-[11px] text-fg-primary">
           {children}
         </code>
       )

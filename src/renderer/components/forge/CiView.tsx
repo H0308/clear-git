@@ -192,7 +192,7 @@ const CiLogViewer = React.memo(function CiLogViewer({ log }: { log: ForgeCiJobLo
           {t.ci.logTruncated}
         </div>
       )}
-      <div ref={scrollRef} className="selectable flex-1 overflow-auto font-mono text-[11.5px]">
+      <div ref={scrollRef} className="selectable flex-1 overflow-auto font-code text-[11.5px]">
         <div style={{ height: virtualizer.getTotalSize(), position: 'relative', minWidth: '100%' }}>
           {virtualizer.getVirtualItems().map((row) => {
             const line = lines[row.index]

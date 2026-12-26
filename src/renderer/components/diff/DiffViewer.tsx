@@ -409,7 +409,7 @@ export const DiffViewer = React.memo(function DiffViewer({
   }
 
   const renderHunkBar = (hunk: DiffHunk) => (
-    <div className="diff-hunk-bar select-none flex h-[32px] items-center justify-between gap-2 overflow-hidden border-y border-border-subtle px-3 text-[11px] font-mono">
+    <div className="diff-hunk-bar select-none flex h-[32px] items-center justify-between gap-2 overflow-hidden border-y border-border-subtle px-3 text-[11px] font-code">
       <div className="flex items-center gap-2 min-w-0">
         <span className="text-accent font-medium shrink-0 whitespace-nowrap">
           @@ -{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines} @@

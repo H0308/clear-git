@@ -304,7 +304,7 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
           <div
             style={{ width: gutterWidthPx }}
             aria-hidden="true"
-            className="sticky left-0 z-10 shrink-0 select-none border-r border-border-subtle bg-bg-app py-2.5 pr-3 pl-2 text-right font-mono text-[11px] leading-[1.6]"
+            className="sticky left-0 z-10 shrink-0 select-none border-r border-border-subtle bg-bg-app py-2.5 pr-3 pl-2 text-right font-code text-[11px] leading-[1.6]"
           >
             {lines.map((_, idx) => {
               const isMatch = idx === activeMatchLine
@@ -333,7 +333,7 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
           <pre
             aria-hidden="true"
             className={cn(
-              'col-start-1 row-start-1 m-0 pointer-events-none select-none py-2.5 pl-3.5 pr-6 font-mono leading-[1.6] text-fg-primary',
+              'col-start-1 row-start-1 m-0 pointer-events-none select-none py-2.5 pl-3.5 pr-6 font-code leading-[1.6] text-fg-primary',
               wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
             )}
             dangerouslySetInnerHTML={{ __html: highlightedHtml }}
@@ -354,7 +354,7 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
             autoCorrect="off"
             autoComplete="off"
             className={cn(
-              'code-editor-input selectable col-start-1 row-start-1 m-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent py-2.5 pl-3.5 pr-6 font-mono leading-[1.6] focus:outline-none',
+              'code-editor-input selectable col-start-1 row-start-1 m-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent py-2.5 pl-3.5 pr-6 font-code leading-[1.6] focus:outline-none',
               wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
             )}
           />

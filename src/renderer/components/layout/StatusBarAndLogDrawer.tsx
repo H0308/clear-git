@@ -311,7 +311,7 @@ export function StatusBarAndLogDrawer() {
             </div>
 
             {bottomDrawerTab === 'logs' && (
-              <div className="absolute inset-0 z-20 bg-bg-sidebar overflow-y-auto font-mono text-[11px] divide-y divide-border-subtle">
+              <div className="absolute inset-0 z-20 bg-bg-sidebar overflow-y-auto font-code text-[11px] divide-y divide-border-subtle">
                 {filteredLogs.length === 0 ? (
                   <div className="flex h-full items-center justify-center text-xs text-fg-muted font-sans">
                     {t.statusbar.noLogs}

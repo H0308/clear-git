@@ -176,7 +176,7 @@ html[data-glass='on'] body {
   z-index: 70 !important;
 }
 .code-diff-text {
-  font-family: var(--font-mono, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace);
+  font-family: var(--font-code, "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace);
   font-size: var(--code-font-size, 12px);
   tab-size: var(--diff-tab-size, 4);
 }
