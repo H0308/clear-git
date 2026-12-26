@@ -105,10 +105,9 @@ const AssistantComposer = React.memo(function AssistantComposer({
   }
   return (
     <div className="shrink-0 border-t border-border-subtle p-2.5">
-      <AssistantModelControls repoKey={repoKey} busy={busy} />
-      <div className="flex items-end gap-1.5 rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 focus-within:border-accent">
+      <div className="rounded-lg border border-border-default bg-bg-app px-2.5 pb-2 pt-2.5 focus-within:border-accent">
         <textarea
-          rows={2}
+          rows={3}
           maxLength={MAX_INPUT}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -119,17 +118,22 @@ const AssistantComposer = React.memo(function AssistantComposer({
             }
           }}
           placeholder={t.ai.assistantPlaceholder}
-          className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:outline-none"
+          className="block min-h-16 w-full resize-none bg-transparent text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:outline-none"
         />
-        {busy ? (
-          <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>
-            <Square className="h-3.5 w-3.5" />
-          </Button>
-        ) : (
-          <Button size="xs" variant="primary" disabled={!text.trim() || !canSend} onClick={send} title={t.ai.send}>
-            <Send className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <AssistantModelControls repoKey={repoKey} busy={busy} />
+          </div>
+          {busy ? (
+            <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>
+              <Square className="h-3.5 w-3.5" />
+            </Button>
+          ) : (
+            <Button size="xs" variant="primary" disabled={!text.trim() || !canSend} onClick={send} title={t.ai.send}>
+              <Send className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
       </div>
       <p className="mt-1 text-2xs text-fg-subtle">{t.ai.assistantHint}</p>
     </div>

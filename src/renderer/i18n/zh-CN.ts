@@ -818,6 +818,7 @@ export const zhCN = {
     reasoningDefault: '供应商默认',
     reasoningLoad: '读取思考等级',
     reasoningNotListed: '供应商未公布档位',
+    assistantProvider: '供应商',
     assistantDefaultProvider: '使用默认供应商',
     modelsRestartRequired: '模型列表接口尚未加载，请重启 pnpm dev 或 ClearGit 后再试。',
     apiKey: 'API Key',

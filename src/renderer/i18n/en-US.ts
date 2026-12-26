@@ -825,6 +825,7 @@ export const enUS: TranslationSchema = {
     reasoningDefault: 'Provider default',
     reasoningLoad: 'Load reasoning levels',
     reasoningNotListed: 'No levels advertised',
+    assistantProvider: 'Provider',
     assistantDefaultProvider: 'Use default provider',
     modelsRestartRequired:
       'The model list bridge is not loaded yet. Restart pnpm dev or ClearGit, then try again.',
