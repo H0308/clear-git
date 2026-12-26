@@ -7,6 +7,7 @@ import type {
   ForgeIssue,
   ForgeIssueDetail,
   ForgeLabel,
+  ForgeListPage,
   ForgeListQuery,
   ForgePullRequest,
   ForgePullRequestDetail,
@@ -49,6 +50,8 @@ interface GhIssueRaw {
   number: number
   title: string
   state: 'open' | 'closed'
+  /** Only on PRs returned by the issues / search endpoints */
+  draft?: boolean
   body?: string | null
   user?: GhUser | null
   labels?: GhLabel[]
@@ -56,7 +59,30 @@ interface GhIssueRaw {
   created_at: string
   updated_at: string
   html_url: string
-  pull_request?: unknown
+  /** Present when the "issue" is actually a PR */
+  pull_request?: { merged_at?: string | null } | null
+}
+
+interface GhSearchRaw {
+  total_count: number
+  items: GhIssueRaw[]
+}
+
+/** GitHub's search API never returns results past the first 1000 */
+const GH_SEARCH_RESULT_CAP = 1000
+/** Raw page size when listing issues: `/issues` mixes in PRs, which are dropped afterwards */
+const GH_ISSUE_RAW_PER_PAGE = 100
+/** Upper bound on raw `/issues` pages read per call while collecting one page of real issues */
+const GH_ISSUE_MAX_RAW_PAGES = 3
+
+/** `#123` / `123`: the user is looking for one specific item */
+function parseItemNumber(search: string): number | null {
+  const m = search.match(/^#?(\d+)$/)
+  return m ? Number(m[1]) : null
+}
+
+function matchesStateFilter(state: 'open' | 'closed', filter: ForgeListQuery['state']): boolean {
+  return filter === 'all' || state === filter
 }
 
 interface GhCommentRaw {
@@ -141,6 +167,27 @@ function mapPr(raw: GhPrRaw): ForgePullRequest {
   }
 }
 
+/** A PR as returned by the issues / search endpoints (no branch refs; the detail view loads those) */
+function mapIssueShapedPr(raw: GhIssueRaw): ForgePullRequest {
+  return {
+    number: raw.number,
+    title: raw.title,
+    state: raw.pull_request?.merged_at ? 'merged' : raw.state,
+    draft: Boolean(raw.draft),
+    author: {
+      login: raw.user?.login || 'unknown',
+      avatarUrl: raw.user?.avatar_url
+    },
+    labels: mapLabels(raw.labels),
+    commentsCount: raw.comments ?? 0,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    headRef: '',
+    baseRef: '',
+    webUrl: raw.html_url
+  }
+}
+
 function mapIssue(raw: GhIssueRaw): ForgeIssue {
   return {
     number: raw.number,
@@ -212,13 +259,65 @@ export class GitHubForgeProvider implements ForgeProvider {
     }
   }
 
+  /**
+   * Repository-wide search through GitHub's search API (`is:issue` / `is:pr`). The text is passed
+   * through as-is, so GitHub qualifiers such as `author:octocat` or `label:bug` work. A bare
+   * number (`123` / `#123`) also looks that item up directly, since the search only matches text.
+   */
+  private async searchItems(
+    target: ForgeRepoTarget,
+    kind: 'issue' | 'pr',
+    query: ForgeListQuery,
+    search: string,
+    token: string
+  ): Promise<ForgeListPage<GhIssueRaw>> {
+    const perPage = query.perPage ?? 40
+    const page = query.page ?? 1
+    const stateQualifier =
+      query.state === 'open' ? 'is:open' : query.state === 'closed' ? 'is:closed' : ''
+    const q = [`repo:${target.fullPath}`, `is:${kind}`, stateQualifier, search]
+      .filter(Boolean)
+      .join(' ')
+    const url = `https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`
+    const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    const res = await forgeFetchJson<GhSearchRaw>(url, options)
+    const items = res.items ?? []
+
+    const wanted = page === 1 ? parseItemNumber(search) : null
+    if (wanted !== null && !items.some((i) => i.number === wanted)) {
+      try {
+        const direct = await forgeFetchJson<GhIssueRaw>(
+          `https://api.github.com/repos/${target.fullPath}/issues/${wanted}`,
+          options
+        )
+        if (
+          Boolean(direct.pull_request) === (kind === 'pr') &&
+          matchesStateFilter(direct.state, query.state)
+        ) {
+          items.unshift(direct)
+        }
+      } catch {
+        // No such item (or no access): the search results stand on their own
+      }
+    }
+
+    const reachable = Math.min(res.total_count ?? 0, GH_SEARCH_RESULT_CAP)
+    return { items, nextPage: page * perPage < reachable ? page + 1 : null }
+  }
+
   async listPullRequests(
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgePullRequest[]> {
+  ): Promise<ForgeListPage<ForgePullRequest>> {
     const token = resolveGitHubToken(ctx)
-    const perPage = query.perPage ?? 30
+    const search = query.search?.trim()
+    if (search) {
+      const res = await this.searchItems(target, 'pr', query, search, token)
+      return { items: res.items.map(mapIssueShapedPr), nextPage: res.nextPage }
+    }
+
+    const perPage = query.perPage ?? 40
     const page = query.page ?? 1
     const url = `https://api.github.com/repos/${target.fullPath}/pulls?state=${query.state}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`
     const items = await forgeFetchJson<GhPrRaw[]>(url, {
@@ -226,18 +325,7 @@ export class GitHubForgeProvider implements ForgeProvider {
       headers: buildHeaders(token),
       hasToken: Boolean(token)
     })
-    let list = items.map(mapPr)
-    const q = query.search?.trim().toLowerCase()
-    if (q) {
-      list = list.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          String(p.number).includes(q) ||
-          p.author.login.toLowerCase().includes(q) ||
-          p.labels.some((l) => l.name.toLowerCase().includes(q))
-      )
-    }
-    return list
+    return { items: items.map(mapPr), nextPage: items.length === perPage ? page + 1 : null }
   }
 
   async getPullRequestDetail(
@@ -285,29 +373,37 @@ export class GitHubForgeProvider implements ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgeIssue[]> {
+  ): Promise<ForgeListPage<ForgeIssue>> {
     const token = resolveGitHubToken(ctx)
-    const perPage = query.perPage ?? 40
-    const page = query.page ?? 1
-    const url = `https://api.github.com/repos/${target.fullPath}/issues?state=${query.state}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`
-    const items = await forgeFetchJson<GhIssueRaw[]>(url, {
-      providerLabel: this.label,
-      headers: buildHeaders(token),
-      hasToken: Boolean(token)
-    })
-    // GitHub's /issues endpoint also returns PRs; filter them out cleanly
-    let list = items.filter((item) => !item.pull_request).map(mapIssue)
-    const q = query.search?.trim().toLowerCase()
-    if (q) {
-      list = list.filter(
-        (i) =>
-          i.title.toLowerCase().includes(q) ||
-          String(i.number).includes(q) ||
-          i.author.login.toLowerCase().includes(q) ||
-          i.labels.some((l) => l.name.toLowerCase().includes(q))
-      )
+    const search = query.search?.trim()
+    if (search) {
+      const res = await this.searchItems(target, 'issue', query, search, token)
+      return { items: res.items.map(mapIssue), nextPage: res.nextPage }
     }
-    return list
+
+    // `/issues` also returns PRs (on vscode most of a page), which are dropped here. Keep reading
+    // raw pages until one page's worth of real issues is collected, so the list never shows a
+    // handful of items; `nextPage` then points at the next unread raw page.
+    const perPage = query.perPage ?? 40
+    let rawPage = query.page ?? 1
+    const collected: ForgeIssue[] = []
+    for (let read = 0; read < GH_ISSUE_MAX_RAW_PAGES; read += 1) {
+      const url = `https://api.github.com/repos/${target.fullPath}/issues?state=${query.state}&sort=updated&direction=desc&per_page=${GH_ISSUE_RAW_PER_PAGE}&page=${rawPage}`
+      const items = await forgeFetchJson<GhIssueRaw[]>(url, {
+        providerLabel: this.label,
+        headers: buildHeaders(token),
+        hasToken: Boolean(token)
+      })
+      for (const item of items) {
+        if (!item.pull_request) collected.push(mapIssue(item))
+      }
+      if (items.length < GH_ISSUE_RAW_PER_PAGE) {
+        return { items: collected, nextPage: null }
+      }
+      rawPage += 1
+      if (collected.length >= perPage) break
+    }
+    return { items: collected, nextPage: rawPage }
   }
 
   async getIssueDetail(

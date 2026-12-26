@@ -61,6 +61,13 @@ export function TopToolbar() {
   const currentRepo = repoSummaries.find((r) => r.path === repoPath)
   const busy = (taskStatus?.activeWriteTasks ?? 0) > 0
   const hasRemote = (refs?.remotes.length ?? 0) > 0
+  /** 有写操作执行时按钮会被禁用，悬停提示里说明原因与正在执行的任务。 */
+  const actionTitle = (label: string) =>
+    busy
+      ? taskStatus?.currentLabel
+        ? fmt(t.toolbar.busyHint, { action: label, task: taskStatus.currentLabel })
+        : fmt(t.toolbar.busyHintNoTask, { action: label })
+      : label
 
   const doCheckout = async (name: string) => {
     if (!repoPath) return
@@ -109,7 +116,7 @@ export function TopToolbar() {
   }
 
   const actionBtnCls =
-    'app-no-drag ui-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 text-xs font-medium text-fg-secondary hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:pointer-events-none'
+    'app-no-drag ui-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 text-xs font-medium text-fg-secondary hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-fg-secondary'
 
   const [isMaximized, setIsMaximized] = useState(false)
   const showCustomWindowControls = window.gitDesktop.platform !== 'darwin'
@@ -228,7 +235,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy}
-                  title={t.toolbar.newBranch}
+                  title={actionTitle(t.toolbar.newBranch)}
                   onClick={() => openCreateBranch()}
                   className={actionBtnCls}
                 >
@@ -240,7 +247,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy}
-                  title={t.toolbar.merge}
+                  title={actionTitle(t.toolbar.merge)}
                   onClick={() => setMergeModalOpen(true)}
                   className={actionBtnCls}
                 >
@@ -252,7 +259,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy}
-                  title={t.toolbar.stash}
+                  title={actionTitle(t.toolbar.stash)}
                   onClick={() => setStashModalOpen(true)}
                   className={actionBtnCls}
                 >
@@ -274,7 +281,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy || !hasRemote}
-                  title={t.toolbar.fetch}
+                  title={actionTitle(t.toolbar.fetch)}
                   onClick={() => void doFetch()}
                   className={actionBtnCls}
                 >
@@ -286,7 +293,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy || !hasRemote}
-                  title={t.toolbar.pull}
+                  title={actionTitle(t.toolbar.pull)}
                   onClick={() => void doPull()}
                   className={actionBtnCls}
                 >
@@ -303,7 +310,7 @@ export function TopToolbar() {
                 <button
                   type="button"
                   disabled={busy || !hasRemote}
-                  title={t.toolbar.push}
+                  title={actionTitle(t.toolbar.push)}
                   onClick={() => void doPush(false)}
                   className={actionBtnCls}
                 >
@@ -324,7 +331,8 @@ export function TopToolbar() {
                       type="button"
                       disabled={busy}
                       aria-label={t.toolbar.moreActions}
-                      className="app-no-drag flex h-7 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+                      title={busy ? actionTitle(t.toolbar.moreActions) : undefined}
+                      className="app-no-drag flex h-7 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" />
                     </button>

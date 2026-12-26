@@ -280,10 +280,14 @@ export class GitService {
 
   async getRefs(repoPath: string): Promise<RepoRefs> {
     return this.scheduler.runRead(repoPath, async () => {
+      // `lstrip=2` instead of `:short`: `:short` makes git probe every ref name for ambiguity
+      // (several file lookups per ref), which costs seconds on repos with thousands of remote
+      // branches (vscode: 6.5k refs, 3.7s -> 0.5s). Stripping `refs/<kind>/` yields the same names
+      // and is what branch/tag commands expect anyway (no `heads/` disambiguation prefix).
       const branchFormat =
-        '%(refname:short)%1f%(refname)%1f%(HEAD)%1f%(upstream:short)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1e'
+        '%(refname:lstrip=2)%1f%(refname)%1f%(HEAD)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1e'
       const tagFormat =
-        '%(refname:short)%1f%(objectname:short)%1f%(*objectname:short)%1f%(objecttype)%1f%(contents:subject)%1f%(creatordate:iso-strict)%1e'
+        '%(refname:lstrip=2)%1f%(objectname:short)%1f%(*objectname:short)%1f%(objecttype)%1f%(contents:subject)%1f%(creatordate:iso-strict)%1e'
       const stashFormat = '%gd%x1f%H%x1f%gs%x1f%aI%x1e'
 
       const [localRes, remoteRes, tagRes, stashRes, remotesVerboseRes, worktreeRes] =

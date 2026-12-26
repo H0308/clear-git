@@ -15,6 +15,7 @@ import {
   GitMerge,
   Globe,
   History,
+  Loader2,
   Moon,
   Pencil,
   Plus,
@@ -40,6 +41,62 @@ const dialogFrameCls =
   'fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none'
 const contentCls =
   'ui-dialog-anim pointer-events-auto w-full max-w-[460px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none'
+const footerCls = 'mt-5 flex items-center justify-end gap-2'
+/** 执行中锁定表单：fieldset 的 disabled 会一并禁用内部所有原生控件。 */
+const formFieldsetCls = 'min-w-0 transition-opacity disabled:opacity-70'
+
+/**
+ * 对话框执行中的说明。
+ * inline：放在底部按钮左侧，用于很快完成、执行期间不可关闭的操作；
+ * block：放在按钮上方，用于耗时较长、可以关闭窗口转入后台的操作，可附带“查看进度”入口。
+ */
+function BusyHint({
+  text,
+  layout = 'inline',
+  onViewProgress
+}: {
+  text: string
+  layout?: 'inline' | 'block'
+  /** 点击“查看进度”时先执行（通常是关闭对话框），再打开底部命令日志。 */
+  onViewProgress?: () => void
+}) {
+  const { t } = useI18n()
+  const setLogDrawerOpen = useAppStore((s) => s.setLogDrawerOpen)
+  const setBottomDrawerTab = useAppStore((s) => s.setBottomDrawerTab)
+
+  const viewProgress = () => {
+    onViewProgress?.()
+    setBottomDrawerTab('logs')
+    setLogDrawerOpen(true)
+  }
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'flex min-w-0 items-start gap-1.5 text-2xs leading-relaxed',
+        layout === 'inline'
+          ? 'mr-auto text-fg-muted'
+          : 'mt-4 rounded-md border border-border-subtle bg-bg-app px-2.5 py-2 text-fg-secondary'
+      )}
+    >
+      <Loader2 className="mt-[3px] h-3 w-3 shrink-0 animate-spin text-accent" />
+      <span className="min-w-0">
+        {text}
+        {onViewProgress && (
+          <button
+            type="button"
+            onClick={viewProgress}
+            className="ml-1 font-medium text-accent hover:underline focus-visible:underline focus-visible:outline-none"
+          >
+            {t.modals.viewProgress}
+          </button>
+        )}
+      </span>
+    </div>
+  )
+}
 
 export function AppModals() {
   return (
@@ -71,6 +128,7 @@ function ConfirmModal() {
   if (!confirmDialog) return null
 
   const handleConfirm = async () => {
+    if (busy) return
     setBusy(true)
     try {
       await confirmDialog.onConfirm()
@@ -107,13 +165,14 @@ function ConfirmModal() {
             </div>
           </div>
 
-          <div className="mt-5 flex justify-end gap-2">
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
             <Button variant="default" disabled={busy} onClick={closeConfirm}>
               {t.modals.cancel}
             </Button>
             <Button
               variant={confirmDialog.danger ? 'danger' : 'primary'}
-              disabled={busy}
+              loading={busy}
               onClick={() => void handleConfirm()}
             >
               {confirmDialog.confirmLabel || t.modals.execute}
@@ -149,7 +208,7 @@ function CreateBranchModal() {
   }, [open, startPoint, status?.branch])
 
   const submit = async () => {
-    if (!repoPath || !name.trim()) return
+    if (busy || !repoPath || !name.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.createBranch(
@@ -168,7 +227,7 @@ function CreateBranchModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && closeCreateBranch()}>
+    <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && closeCreateBranch()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -178,7 +237,7 @@ function CreateBranchModal() {
             {t.modals.createBranchTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.branchNameLabel}
@@ -212,11 +271,17 @@ function CreateBranchModal() {
               label={t.modals.checkoutAfterCreate}
               className="text-xs"
             />
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={closeCreateBranch}>{t.modals.cancel}</Button>
-            <Button variant="primary" disabled={!name.trim() || busy} onClick={() => void submit()}>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={closeCreateBranch}>{t.modals.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!name.trim()}
+              loading={busy}
+              onClick={() => void submit()}
+            >
               {t.modals.confirm}
             </Button>
           </div>
@@ -243,7 +308,7 @@ function RenameBranchModal() {
   }, [open, branchName])
 
   const submit = async () => {
-    if (!repoPath || !branchName || !newName.trim() || newName.trim() === branchName) return
+    if (busy || !repoPath || !branchName || !newName.trim() || newName.trim() === branchName) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.renameBranch(repoPath, branchName, newName.trim())
@@ -257,7 +322,7 @@ function RenameBranchModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && close()}>
+    <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -270,7 +335,7 @@ function RenameBranchModal() {
             {fmt(t.modals.renameBranchOld, { name: branchName || '' })}
           </Dialog.Description>
 
-          <div className="mt-4">
+          <fieldset disabled={busy} className={cn('mt-4', formFieldsetCls)}>
             <label className="block text-2xs font-medium text-fg-secondary mb-1">
               {t.modals.renameBranchNewLabel}
             </label>
@@ -282,13 +347,15 @@ function RenameBranchModal() {
               onKeyDown={(e) => e.key === 'Enter' && void submit()}
               className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
             />
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={close}>{t.modals.cancel}</Button>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={close}>{t.modals.cancel}</Button>
             <Button
               variant="primary"
-              disabled={!newName.trim() || newName.trim() === branchName || busy}
+              disabled={!newName.trim() || newName.trim() === branchName}
+              loading={busy}
               onClick={() => void submit()}
             >
               {t.modals.confirm}
@@ -325,7 +392,7 @@ function MergeBranchModal() {
   }, [open, candidates])
 
   const submit = async () => {
-    if (!repoPath || !source) return
+    if (busy || !repoPath || !source) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.merge(repoPath, source)
@@ -342,7 +409,7 @@ function MergeBranchModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -355,18 +422,24 @@ function MergeBranchModal() {
             {fmt(t.modals.mergeTargetDesc, { current: status?.branch || 'HEAD' })}
           </Dialog.Description>
 
-          <div className="mt-4">
+          <fieldset disabled={busy} className={cn('mt-4', formFieldsetCls)}>
             <AppSelect
               value={source}
               placeholder={t.modals.selectBranchPlaceholder}
               options={candidates.map((branch) => ({ value: branch, label: branch }))}
               onChange={(val) => setSource(val)}
             />
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
-            <Button variant="primary" disabled={!source || busy} onClick={() => void submit()}>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!source}
+              loading={busy}
+              onClick={() => void submit()}
+            >
               {t.modals.confirm}
             </Button>
           </div>
@@ -405,7 +478,7 @@ function CreateTagModal() {
   }, [open, remotes.join(',')])
 
   const submit = async () => {
-    if (!repoPath || !name.trim()) return
+    if (busy || !repoPath || !name.trim()) return
     const tagName = name.trim()
     setBusy(true)
     try {
@@ -437,7 +510,7 @@ function CreateTagModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && closeCreateTag()}>
+    <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && closeCreateTag()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -447,7 +520,7 @@ function CreateTagModal() {
             {t.modals.createTagTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.tagNameLabel}
@@ -504,11 +577,17 @@ function CreateTagModal() {
                 </div>
               )}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={closeCreateTag}>{t.modals.cancel}</Button>
-            <Button variant="primary" disabled={!name.trim() || busy} onClick={() => void submit()}>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={closeCreateTag}>{t.modals.cancel}</Button>
+            <Button
+              variant="primary"
+              disabled={!name.trim()}
+              loading={busy}
+              onClick={() => void submit()}
+            >
               {t.modals.confirm}
             </Button>
           </div>
@@ -541,7 +620,7 @@ function CreateStashModal() {
   }, [open])
 
   const submit = async () => {
-    if (!repoPath) return
+    if (busy || !repoPath) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.stashPush(repoPath, {
@@ -559,7 +638,7 @@ function CreateStashModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -569,7 +648,7 @@ function CreateStashModal() {
             {t.modals.stashTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.stashMessageLabel}
@@ -599,11 +678,12 @@ function CreateStashModal() {
                 className="text-xs"
               />
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
-            <Button variant="primary" disabled={busy} onClick={() => void submit()}>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+            <Button variant="primary" loading={busy} onClick={() => void submit()}>
               {t.modals.confirm}
             </Button>
           </div>
@@ -631,7 +711,7 @@ function StashBranchModal() {
   }, [open])
 
   const submit = async () => {
-    if (!repoPath || !stashRef || !branchName.trim()) return
+    if (busy || !repoPath || !stashRef || !branchName.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.stashBranch(repoPath, branchName.trim(), stashRef)
@@ -646,7 +726,7 @@ function StashBranchModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && close()}>
+    <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -659,7 +739,7 @@ function StashBranchModal() {
             {fmt(t.modals.stashBranchDesc, { ref: stashRef || '' })}
           </Dialog.Description>
 
-          <div className="mt-4">
+          <fieldset disabled={busy} className={cn('mt-4', formFieldsetCls)}>
             <label className="block text-2xs font-medium text-fg-secondary mb-1">
               {t.modals.branchNameLabel}
             </label>
@@ -672,13 +752,15 @@ function StashBranchModal() {
               placeholder={t.modals.branchNamePlaceholder}
               className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
             />
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={close}>{t.modals.cancel}</Button>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={close}>{t.modals.cancel}</Button>
             <Button
               variant="primary"
-              disabled={!branchName.trim() || busy}
+              disabled={!branchName.trim()}
+              loading={busy}
               onClick={() => void submit()}
             >
               {t.modals.confirm}
@@ -703,8 +785,9 @@ function CloneRepoModal() {
   const [folderName, setFolderName] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // 克隆在后台进行时重新打开窗口，保留正在克隆的地址与执行中状态，而不是清空成新表单。
   useEffect(() => {
-    if (open) {
+    if (open && !busy) {
       setUrl('')
       setParentDir('')
       setFolderName('')
@@ -717,7 +800,7 @@ function CloneRepoModal() {
   }
 
   const submit = async () => {
-    if (!url.trim() || !parentDir.trim()) return
+    if (busy || !url.trim() || !parentDir.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.cloneRepo(
@@ -745,7 +828,7 @@ function CloneRepoModal() {
             {t.modals.cloneTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.cloneUrlLabel}
@@ -790,15 +873,24 @@ function CloneRepoModal() {
                 className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
               />
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button disabled={busy} onClick={() => setOpen(false)}>
-              {t.modals.cancel}
+          {busy && (
+            <BusyHint
+              layout="block"
+              text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskClone })}
+              onViewProgress={() => setOpen(false)}
+            />
+          )}
+
+          <div className={footerCls}>
+            <Button onClick={() => setOpen(false)}>
+              {busy ? t.modals.runInBackground : t.modals.cancel}
             </Button>
             <Button
               variant="primary"
-              disabled={!url.trim() || !parentDir.trim() || busy}
+              disabled={!url.trim() || !parentDir.trim()}
+              loading={busy}
               onClick={() => void submit()}
             >
               {t.modals.confirm}
@@ -836,7 +928,7 @@ function InitRepoModal() {
   }
 
   const submit = async () => {
-    if (!targetDir.trim()) return
+    if (busy || !targetDir.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.initRepo(targetDir.trim(), branch.trim() || 'main')
@@ -850,7 +942,7 @@ function InitRepoModal() {
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -860,7 +952,7 @@ function InitRepoModal() {
             {t.modals.initTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.initDirLabel}
@@ -892,15 +984,17 @@ function InitRepoModal() {
                 className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
               />
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
             <Button disabled={busy} onClick={() => setOpen(false)}>
               {t.modals.cancel}
             </Button>
             <Button
               variant="primary"
-              disabled={!targetDir.trim() || busy}
+              disabled={!targetDir.trim()}
+              loading={busy}
               onClick={() => void submit()}
             >
               {t.modals.confirm}
@@ -938,7 +1032,7 @@ function RemotesModal() {
   }, [open, refs])
 
   const handleAdd = async () => {
-    if (!repoPath || !newName.trim() || !newUrl.trim()) return
+    if (busy || !repoPath || !newName.trim() || !newUrl.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.addRemote(repoPath, newName.trim(), newUrl.trim())
@@ -953,7 +1047,7 @@ function RemotesModal() {
   }
 
   const handleSave = async (name: string) => {
-    if (!repoPath || !editingUrls[name]?.trim()) return
+    if (busy || !repoPath || !editingUrls[name]?.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.setRemoteUrl(repoPath, name, editingUrls[name].trim())
@@ -966,7 +1060,7 @@ function RemotesModal() {
   }
 
   const handleRemove = async (name: string) => {
-    if (!repoPath) return
+    if (busy || !repoPath) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.removeRemote(repoPath, name)
@@ -981,7 +1075,7 @@ function RemotesModal() {
   const remotes = refs?.remoteDetails ?? []
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
@@ -1061,8 +1155,9 @@ function RemotesModal() {
             </div>
           </div>
 
-          <div className="mt-5 flex justify-end">
-            <Button onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button disabled={busy} onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
           </div>
           </Dialog.Content>
         </div>
@@ -1072,7 +1167,7 @@ function RemotesModal() {
 }
 
 function AddWorktreeModal() {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const open = useAppStore((s) => s.addWorktreeModalOpen)
   const setOpen = useAppStore((s) => s.setAddWorktreeModalOpen)
@@ -1086,8 +1181,9 @@ function AddWorktreeModal() {
   const [createNewBranch, setCreateNewBranch] = useState(true)
   const [busy, setBusy] = useState(false)
 
+  // 与克隆相同：后台创建期间重新打开窗口时保留当前任务的状态。
   useEffect(() => {
-    if (open) {
+    if (open && !busy) {
       setTargetPath('')
       setBranch('')
       setCreateNewBranch(true)
@@ -1100,7 +1196,7 @@ function AddWorktreeModal() {
   }
 
   const submit = async () => {
-    if (!repoPath || !targetPath.trim() || !branch.trim()) return
+    if (busy || !repoPath || !targetPath.trim() || !branch.trim()) return
     setBusy(true)
     try {
       const res = await window.gitDesktop.addWorktree(
@@ -1132,7 +1228,7 @@ function AddWorktreeModal() {
             {t.modals.addWorktreeTitle}
           </Dialog.Title>
 
-          <div className="mt-4 space-y-3">
+          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
               <label className="block text-2xs font-medium text-fg-secondary mb-1">
                 {t.modals.worktreePathLabel}
@@ -1181,15 +1277,24 @@ function AddWorktreeModal() {
                 />
               )}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="mt-5 flex justify-end gap-2">
-            <Button disabled={busy} onClick={() => setOpen(false)}>
-              {t.modals.cancel}
+          {busy && (
+            <BusyHint
+              layout="block"
+              text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskWorktree })}
+              onViewProgress={() => setOpen(false)}
+            />
+          )}
+
+          <div className={footerCls}>
+            <Button onClick={() => setOpen(false)}>
+              {busy ? t.modals.runInBackground : t.modals.cancel}
             </Button>
             <Button
               variant="primary"
-              disabled={!targetPath.trim() || !branch.trim() || busy}
+              disabled={!targetPath.trim() || !branch.trim()}
+              loading={busy}
               onClick={() => void submit()}
             >
               {t.modals.confirm}

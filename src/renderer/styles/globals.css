@@ -248,6 +248,15 @@ textarea::selection {
   background: transparent;
 }
 
+/* History graph's own horizontal scrollbar: always visible, it is the only cue that lanes are hidden */
+.graph-hscroll::-webkit-scrollbar-thumb {
+  background-color: var(--border-default);
+}
+
+.graph-hscroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--border-strong);
+}
+
 /* Diff & highlight.js token colors */
 .diff-line-add {
   background-color: var(--status-added-bg);

@@ -5,6 +5,7 @@ import type {
   ForgeCreateIssueInput,
   ForgeIssue,
   ForgeIssueDetail,
+  ForgeListPage,
   ForgeListQuery,
   ForgePullRequest,
   ForgePullRequestDetail,
@@ -217,7 +218,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgePullRequest[]> {
+  ): Promise<ForgeListPage<ForgePullRequest>> {
     const token = (ctx.tokens.gitlabToken || '').trim()
     const projectId = encodeURIComponent(target.fullPath)
     const stateParam =
@@ -233,7 +234,7 @@ export class GitLabForgeProvider implements ForgeProvider {
       headers: buildHeaders(token),
       hasToken: Boolean(token)
     })
-    return items.map(mapMr)
+    return { items: items.map(mapMr), nextPage: items.length === perPage ? page + 1 : null }
   }
 
   async getPullRequestDetail(
@@ -295,7 +296,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgeIssue[]> {
+  ): Promise<ForgeListPage<ForgeIssue>> {
     const token = (ctx.tokens.gitlabToken || '').trim()
     const projectId = encodeURIComponent(target.fullPath)
     const stateParam =
@@ -311,7 +312,7 @@ export class GitLabForgeProvider implements ForgeProvider {
       headers: buildHeaders(token),
       hasToken: Boolean(token)
     })
-    return items.map(mapIssue)
+    return { items: items.map(mapIssue), nextPage: items.length === perPage ? page + 1 : null }
   }
 
   async getIssueDetail(

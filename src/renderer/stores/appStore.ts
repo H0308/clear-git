@@ -17,6 +17,7 @@ import type { FriendlyGitError } from '@shared/error-codes'
 import { DEFAULT_SETTINGS, type AppSettings, type DiffViewMode, type LocaleCode, type ThemeMode } from '@shared/settings-types'
 import type { UpdateStateSnapshot } from '@shared/updater-types'
 import type { IpcResult } from '@shared/ipc'
+import { decodeCommitGraph } from '@shared/commit-graph-codec'
 import { applyAppearanceToDocument } from '@renderer/utils/appearance'
 
 export type MainViewMode =
@@ -1005,7 +1006,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
     if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
     if (res.ok && res.data) {
-      const raw = res.data
+      const raw = decodeCommitGraph(res.data)
       const hasMore = targetLimit > 0 && !search && raw.length > targetLimit
       const commits = hasMore ? raw.slice(0, targetLimit) : raw
       commitsLoadedForRepo = normRepoKey(repoPath)
@@ -1043,7 +1044,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       if (get().settings.activeRepoPath !== repoPath) return
       if (res.ok && res.data) {
-        const raw = res.data
+        const raw = decodeCommitGraph(res.data)
         const hasMore = raw.length > nextLimit
         const commits = hasMore ? raw.slice(0, nextLimit) : raw
         set({
@@ -1074,7 +1075,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().settings.activeRepoPath !== repoPath) return
       if (res.ok && res.data) {
         set({
-          commits: res.data,
+          commits: decodeCommitGraph(res.data),
           commitLoadedLimit: 0,
           hasMoreCommits: false,
           loadingMoreCommits: false

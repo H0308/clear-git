@@ -93,8 +93,19 @@ export interface ForgeAuthTestResult {
 export interface ForgeListQuery {
   state: ForgeItemStateFilter
   search?: string
+  /** Cursor from the previous page's `nextPage` (1 = first page) */
   page?: number
   perPage?: number
+}
+
+/**
+ * One page of a PR / Issue list. `nextPage` is an opaque cursor for the following request: a
+ * provider may read several upstream pages per call (e.g. GitHub issues, whose endpoint mixes in
+ * PRs that get filtered out), so it is not always `page + 1`. `null` when nothing is left.
+ */
+export interface ForgeListPage<T> {
+  items: T[]
+  nextPage: number | null
 }
 
 export interface ForgeCreateIssueInput {

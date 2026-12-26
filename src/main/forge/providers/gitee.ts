@@ -6,6 +6,7 @@ import type {
   ForgeIssue,
   ForgeIssueDetail,
   ForgeLabel,
+  ForgeListPage,
   ForgeListQuery,
   ForgePullRequest,
   ForgePullRequestDetail,
@@ -15,6 +16,14 @@ import type {
 } from '@shared/forge-types'
 import { forgeFetchJson, parseGitRemoteUrl } from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
+
+/**
+ * Gitee's PR list has no text search, so a PR search scans recently updated PRs page by page and
+ * filters them; each call reads at most this many pages of `GITEE_SCAN_PER_PAGE` before handing
+ * back whatever it matched plus a cursor, so "load more" continues the scan.
+ */
+const GITEE_PR_SCAN_MAX_PAGES = 5
+const GITEE_SCAN_PER_PAGE = 100
 
 interface GiteeUser {
   login: string
@@ -207,30 +216,43 @@ export class GiteeForgeProvider implements ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgePullRequest[]> {
+  ): Promise<ForgeListPage<ForgePullRequest>> {
     const token = (ctx.tokens.giteeToken || '').trim()
-    const perPage = query.perPage ?? 30
-    const page = query.page ?? 1
     const stateParam = query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'open'
-    const url = withTokenQuery(
-      `https://gitee.com/api/v5/repos/${target.fullPath}/pulls?state=${stateParam}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`,
-      token
-    )
-    const items = await forgeFetchJson<GiteePrRaw[]>(url, {
-      providerLabel: this.label,
-      hasToken: Boolean(token)
-    })
-    let list = items.map(mapPr)
+    const fetchPage = (page: number, perPage: number) =>
+      forgeFetchJson<GiteePrRaw[]>(
+        withTokenQuery(
+          `https://gitee.com/api/v5/repos/${target.fullPath}/pulls?state=${stateParam}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`,
+          token
+        ),
+        { providerLabel: this.label, hasToken: Boolean(token) }
+      )
+
+    const perPage = query.perPage ?? 40
+    let page = query.page ?? 1
     const q = query.search?.trim().toLowerCase()
-    if (q) {
-      list = list.filter(
-        (p) =>
+    if (!q) {
+      const items = await fetchPage(page, perPage)
+      return { items: items.map(mapPr), nextPage: items.length === perPage ? page + 1 : null }
+    }
+
+    const matched: ForgePullRequest[] = []
+    for (let read = 0; read < GITEE_PR_SCAN_MAX_PAGES; read += 1) {
+      const items = await fetchPage(page, GITEE_SCAN_PER_PAGE)
+      for (const p of items.map(mapPr)) {
+        if (
           p.title.toLowerCase().includes(q) ||
           String(p.number).includes(q) ||
           p.author.login.toLowerCase().includes(q)
-      )
+        ) {
+          matched.push(p)
+        }
+      }
+      if (items.length < GITEE_SCAN_PER_PAGE) return { items: matched, nextPage: null }
+      page += 1
+      if (matched.length >= perPage) break
     }
-    return list
+    return { items: matched, nextPage: page }
   }
 
   async getPullRequestDetail(
@@ -281,30 +303,26 @@ export class GiteeForgeProvider implements ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgeIssue[]> {
+  ): Promise<ForgeListPage<ForgeIssue>> {
     const token = (ctx.tokens.giteeToken || '').trim()
-    const perPage = query.perPage ?? 30
+    const perPage = query.perPage ?? 40
     const page = query.page ?? 1
     const stateParam = query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'open'
+    // `q` is Gitee's server-side keyword search over the whole repository
+    const search = query.search?.trim()
+    const searchParam = search ? `&q=${encodeURIComponent(search)}` : ''
     const url = withTokenQuery(
-      `https://gitee.com/api/v5/repos/${target.fullPath}/issues?state=${stateParam}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`,
+      `https://gitee.com/api/v5/repos/${target.fullPath}/issues?state=${stateParam}&sort=updated&direction=desc&per_page=${perPage}&page=${page}${searchParam}`,
       token
     )
     const items = await forgeFetchJson<GiteeIssueRaw[]>(url, {
       providerLabel: this.label,
       hasToken: Boolean(token)
     })
-    let list = items.map((item) => mapIssue(target.fullPath, item))
-    const q = query.search?.trim().toLowerCase()
-    if (q) {
-      list = list.filter(
-        (i) =>
-          i.title.toLowerCase().includes(q) ||
-          String(i.number).includes(q) ||
-          i.author.login.toLowerCase().includes(q)
-      )
+    return {
+      items: items.map((item) => mapIssue(target.fullPath, item)),
+      nextPage: items.length === perPage ? page + 1 : null
     }
-    return list
   }
 
   async getIssueDetail(

@@ -3,7 +3,6 @@ import type {
   AvatarResolveResult,
   CommandLogEntry,
   CommitDetail,
-  CommitNode,
   CommitQueryOptions,
   ConflictResolutionStrategy,
   FileDiff,
@@ -27,6 +26,7 @@ import type {
   TerminalSessionInfo,
   WorkflowControlAction
 } from './git-types'
+import type { CommitGraphWire } from './commit-graph-codec'
 import type { FriendlyGitError } from './error-codes'
 import type { AppSettings, GlobalGitIdentity } from './settings-types'
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
@@ -36,6 +36,7 @@ import type {
   ForgeCreateIssueInput,
   ForgeIssue,
   ForgeIssueDetail,
+  ForgeListPage,
   ForgeListQuery,
   ForgeProviderId,
   ForgePullRequest,
@@ -126,7 +127,7 @@ export interface GitDesktopAPI {
   getCommitGraph: (
     repoPath: string,
     options: CommitQueryOptions
-  ) => Promise<IpcResult<CommitNode[]>>
+  ) => Promise<IpcResult<CommitGraphWire>>
   getCommitDetail: (repoPath: string, hash: string) => Promise<IpcResult<CommitDetail>>
   getCommitFileDiff: (
     repoPath: string,
@@ -268,7 +269,7 @@ export interface GitDesktopAPI {
   forgeListPullRequests: (
     target: ForgeRepoTarget,
     query: ForgeListQuery
-  ) => Promise<IpcResult<ForgePullRequest[]>>
+  ) => Promise<IpcResult<ForgeListPage<ForgePullRequest>>>
   forgeGetPullRequestDetail: (
     target: ForgeRepoTarget,
     number: number
@@ -276,7 +277,7 @@ export interface GitDesktopAPI {
   forgeListIssues: (
     target: ForgeRepoTarget,
     query: ForgeListQuery
-  ) => Promise<IpcResult<ForgeIssue[]>>
+  ) => Promise<IpcResult<ForgeListPage<ForgeIssue>>>
   forgeGetIssueDetail: (
     target: ForgeRepoTarget,
     number: number

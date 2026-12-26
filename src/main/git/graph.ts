@@ -1,4 +1,4 @@
-import type { CommitNode, GraphEdge, GraphRefBadge } from '@shared/git-types'
+import type { CommitNode, GraphEdge, GraphRefBadge, LanePairs } from '@shared/git-types'
 
 interface RawCommit {
   hash: string
@@ -14,6 +14,38 @@ interface RawCommit {
 }
 
 const COLOR_PALETTE_SIZE = 8
+
+type SlotLike = { colorIndex: number } | null
+
+const NO_LANES: LanePairs = new Uint32Array(0)
+
+/** Occupied lanes of the current slot table as `LanePairs` */
+function snapshotLanes(slots: readonly SlotLike[]): LanePairs {
+  let occupied = 0
+  for (const slot of slots) if (slot) occupied += 1
+  const list = new Uint32Array(occupied * 2)
+  let i = 0
+  for (let idx = 0; idx < slots.length; idx += 1) {
+    const slot = slots[idx]
+    if (!slot) continue
+    list[i] = idx
+    list[i + 1] = slot.colorIndex
+    i += 2
+  }
+  return list
+}
+
+/** Whether the slot table's occupied lanes (and colours) are exactly `list` */
+function sameLanes(slots: readonly SlotLike[], list: LanePairs): boolean {
+  let i = 0
+  for (let idx = 0; idx < slots.length; idx += 1) {
+    const slot = slots[idx]
+    if (!slot) continue
+    if (i >= list.length || list[i] !== idx || list[i + 1] !== slot.colorIndex) return false
+    i += 2
+  }
+  return i === list.length
+}
 
 function parseDecorations(decorations: string): { refs: GraphRefBadge[]; isHead: boolean } {
   const trimmed = decorations.trim()
@@ -112,14 +144,15 @@ export function parseRawLogAndBuildGraph(rawLog: string): CommitNode[] {
   const nodes: CommitNode[] = []
   let globalMaxLanes = 1
 
+  // Lane lists are shared between rows instead of copied per row. A row's `lanesIn` is exactly the
+  // previous row's `lanesOut`, and `lanesOut` only changes when a lane opens, closes or changes
+  // colour, so long linear stretches all point at one array. On vscode's full history (204k
+  // commits, up to 292 parallel lanes) that is 2.6M lane entries instead of 23M, which otherwise
+  // exhausted memory. `encodeCommitGraph` then pools each distinct list once for IPC.
+  let prevLanesOut: LanePairs = NO_LANES
+
   for (const commit of commits) {
-    const lanesIn: Array<{ lane: number; colorIndex: number }> = []
-    for (let idx = 0; idx < activeSlots.length; idx += 1) {
-      const slot = activeSlots[idx]
-      if (slot) {
-        lanesIn.push({ lane: idx, colorIndex: slot.colorIndex })
-      }
-    }
+    const lanesIn = prevLanesOut
 
     // Find all lanes waiting for this commit
     const matchingLanes: number[] = []
@@ -196,20 +229,13 @@ export function parseRawLogAndBuildGraph(rawLog: string): CommitNode[] {
 
     trimTrailingNulls()
 
-    const lanesOut: Array<{ lane: number; colorIndex: number }> = []
-    for (let idx = 0; idx < activeSlots.length; idx += 1) {
-      const slot = activeSlots[idx]
-      if (slot) {
-        lanesOut.push({ lane: idx, colorIndex: slot.colorIndex })
-      }
-    }
+    const lanesOut = sameLanes(activeSlots, prevLanesOut) ? prevLanesOut : snapshotLanes(activeSlots)
+    prevLanesOut = lanesOut
 
-    const rowMax = Math.max(
-      lane + 1,
-      activeSlots.length,
-      ...lanesIn.map((l) => l.lane + 1),
-      ...edgesToParents.map((e) => Math.max(e.fromLane, e.toLane) + 1)
-    )
+    // Lists are in ascending lane order, so the last entry is the widest (no spread over big arrays)
+    let rowMax = Math.max(lane + 1, activeSlots.length)
+    if (lanesIn.length > 0) rowMax = Math.max(rowMax, lanesIn[lanesIn.length - 2] + 1)
+    for (const e of edgesToParents) rowMax = Math.max(rowMax, e.fromLane + 1, e.toLane + 1)
     if (rowMax > globalMaxLanes) {
       globalMaxLanes = rowMax
     }
@@ -237,8 +263,9 @@ export function parseRawLogAndBuildGraph(rawLog: string): CommitNode[] {
     })
   }
 
+  // The full width of the loaded graph; the history view decides how much of it fits its column
   for (const node of nodes) {
-    node.maxLanes = Math.min(globalMaxLanes, 12)
+    node.maxLanes = globalMaxLanes
   }
 
   return nodes

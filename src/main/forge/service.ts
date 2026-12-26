@@ -4,6 +4,7 @@ import type {
   ForgeCreateIssueInput,
   ForgeIssue,
   ForgeIssueDetail,
+  ForgeListPage,
   ForgeListQuery,
   ForgeProviderId,
   ForgePullRequest,
@@ -84,7 +85,7 @@ export class ForgeService {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     tokens: ForgeTokensConfig
-  ): Promise<ForgePullRequest[]> {
+  ): Promise<ForgeListPage<ForgePullRequest>> {
     return this.getProvider(target.provider).listPullRequests(target, query, { tokens })
   }
 
@@ -100,7 +101,7 @@ export class ForgeService {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     tokens: ForgeTokensConfig
-  ): Promise<ForgeIssue[]> {
+  ): Promise<ForgeListPage<ForgeIssue>> {
     return this.getProvider(target.provider).listIssues(target, query, { tokens })
   }
 

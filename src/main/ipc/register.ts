@@ -34,6 +34,7 @@ import { AvatarService } from '../avatar/service'
 import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
 import { UpdaterService } from '../updater/service'
+import { encodeCommitGraph } from '@shared/commit-graph-codec'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
   try {
@@ -366,7 +367,9 @@ export function registerIpcHandlers(
   )
 
   ipcMain.handle('git:getCommitGraph', (_e, repoPath: string, options: CommitQueryOptions) =>
-    foreground(repoPath, () => gitService.getCommitGraph(repoPath, options))
+    foreground(repoPath, async () =>
+      encodeCommitGraph(await gitService.getCommitGraph(repoPath, options))
+    )
   )
 
   ipcMain.handle('git:getCommitDetail', (_e, repoPath: string, hash: string) =>

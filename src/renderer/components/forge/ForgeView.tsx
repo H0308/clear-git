@@ -40,6 +40,7 @@ import type {
   ForgeUpdatedItem,
   ForgeUser
 } from '@shared/forge-types'
+import type { FriendlyGitError } from '@shared/error-codes'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { formatRelativeTime } from '@renderer/i18n'
@@ -48,6 +49,17 @@ import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
+
+/** Items per PR / Issue list request */
+const FORGE_LIST_PAGE_SIZE = 40
+/** Start loading the next page once the list's end is this close (px) */
+const FORGE_LOAD_MORE_THRESHOLD = 240
+
+/** Pages can overlap when items get updated between requests (lists are sorted by update time) */
+function appendUniqueByNumber<T extends { number: number }>(prev: T[], next: T[]): T[] {
+  const seen = new Set(prev.map((item) => item.number))
+  return [...prev, ...next.filter((item) => !seen.has(item.number))]
+}
 
 function buildCreateIssueWebUrl(target: ForgeRepoTarget, title?: string, body?: string): string {
   const base = target.webUrl.replace(/\/+$/, '')
@@ -1002,6 +1014,10 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [loadingList, setLoadingList] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
+  /** Cursor for the next page of the current list; `null` once everything is loaded */
+  const [nextPage, setNextPage] = useState<number | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
 
   const [prs, setPrs] = useState<ForgePullRequest[]>([])
   const [issues, setIssues] = useState<ForgeIssue[]>([])
@@ -1030,51 +1046,130 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
     })
   }, [])
 
+  const describeListError = useCallback(
+    (error: FriendlyGitError | undefined) =>
+      error
+        ? locale === 'en-US'
+          ? `${error.titleEn} — ${error.hintEn}`
+          : `${error.titleZh}：${error.hintZh}`
+        : 'Failed to load',
+    [locale]
+  )
+
+  // Bumped by every fresh (first-page) load, so a "load more" response for an older filter /
+  // search is dropped instead of being appended to the new list
+  const listSeqRef = useRef(0)
+  const listScrollRef = useRef<HTMLDivElement>(null)
+
   const loadList = useCallback(async () => {
     if (!forgeTarget) return
+    const seq = ++listSeqRef.current
     setLoadingList(true)
     setListError(null)
+    setLoadingMore(false)
+    setLoadMoreError(null)
+    setNextPage(null)
     try {
-      const query = { state: stateFilter, search: debouncedSearch || undefined, perPage: 40 }
+      const query = {
+        state: stateFilter,
+        search: debouncedSearch || undefined,
+        perPage: FORGE_LIST_PAGE_SIZE
+      }
       if (kind === 'pr') {
         const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, query)
+        if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setListError(
-            res.error
-              ? locale === 'en-US'
-                ? `${res.error.titleEn} — ${res.error.hintEn}`
-                : `${res.error.titleZh}：${res.error.hintZh}`
-              : 'Failed to load'
-          )
+          setListError(describeListError(res.error))
           setPrs([])
           return
         }
-        setPrs(res.data)
+        const list = res.data.items
+        setPrs(list)
+        setNextPage(res.data.nextPage)
         setSelectedNumber((prev) =>
-          prev && res.data!.some((p) => p.number === prev) ? prev : (res.data![0]?.number ?? null)
+          prev && list.some((p) => p.number === prev) ? prev : (list[0]?.number ?? null)
         )
       } else {
         const res = await window.gitDesktop.forgeListIssues(forgeTarget, query)
+        if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setListError(
-            res.error
-              ? locale === 'en-US'
-                ? `${res.error.titleEn} — ${res.error.hintEn}`
-                : `${res.error.titleZh}：${res.error.hintZh}`
-              : 'Failed to load'
-          )
+          setListError(describeListError(res.error))
           setIssues([])
           return
         }
-        setIssues(res.data)
+        const list = res.data.items
+        setIssues(list)
+        setNextPage(res.data.nextPage)
         setSelectedNumber((prev) =>
-          prev && res.data!.some((i) => i.number === prev) ? prev : (res.data![0]?.number ?? null)
+          prev && list.some((i) => i.number === prev) ? prev : (list[0]?.number ?? null)
         )
       }
     } finally {
-      setLoadingList(false)
+      if (seq === listSeqRef.current) setLoadingList(false)
     }
-  }, [forgeTarget, kind, stateFilter, debouncedSearch, locale])
+  }, [forgeTarget, kind, stateFilter, debouncedSearch, describeListError])
+
+  const loadMore = useCallback(async () => {
+    if (!forgeTarget || nextPage === null || loadingMore || loadingList) return
+    const seq = listSeqRef.current
+    setLoadingMore(true)
+    setLoadMoreError(null)
+    try {
+      const query = {
+        state: stateFilter,
+        search: debouncedSearch || undefined,
+        perPage: FORGE_LIST_PAGE_SIZE,
+        page: nextPage
+      }
+      if (kind === 'pr') {
+        const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, query)
+        if (seq !== listSeqRef.current) return
+        if (!res.ok || !res.data) {
+          setLoadMoreError(describeListError(res.error))
+          return
+        }
+        const page = res.data
+        setPrs((prev) => appendUniqueByNumber(prev, page.items))
+        setNextPage(page.nextPage)
+      } else {
+        const res = await window.gitDesktop.forgeListIssues(forgeTarget, query)
+        if (seq !== listSeqRef.current) return
+        if (!res.ok || !res.data) {
+          setLoadMoreError(describeListError(res.error))
+          return
+        }
+        const page = res.data
+        setIssues((prev) => appendUniqueByNumber(prev, page.items))
+        setNextPage(page.nextPage)
+      }
+    } finally {
+      if (seq === listSeqRef.current) setLoadingMore(false)
+    }
+  }, [
+    forgeTarget,
+    kind,
+    stateFilter,
+    debouncedSearch,
+    nextPage,
+    loadingMore,
+    loadingList,
+    describeListError
+  ])
+
+  const listLength = kind === 'pr' ? prs.length : issues.length
+  // Keep loading while the end of the list is within reach: covers scrolling down, a first page
+  // too short to fill the panel, and a page that came back empty (all of it filtered out)
+  const maybeLoadMore = useCallback(() => {
+    const el = listScrollRef.current
+    if (!el || nextPage === null || loadingList || loadingMore || loadMoreError) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < FORGE_LOAD_MORE_THRESHOLD) {
+      void loadMore()
+    }
+  }, [nextPage, loadingList, loadingMore, loadMoreError, loadMore])
+
+  useEffect(() => {
+    maybeLoadMore()
+  }, [maybeLoadMore, listLength])
 
   useEffect(() => {
     setSelectedNumber(null)
@@ -1097,15 +1192,17 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
       if (kind === 'pr') {
         const res = await window.gitDesktop.forgeListIssues(forgeTarget, { state: 'all', perPage: 30 })
         if (cancelled || !res.ok || !res.data) return
+        const list = res.data.items
         setOtherRefs(
-          res.data.map((i) => ({ kind: 'issue', number: i.number, title: i.title, state: i.state }))
+          list.map((i) => ({ kind: 'issue', number: i.number, title: i.title, state: i.state }))
         )
-        setOtherUsers(res.data.map((i) => i.author))
+        setOtherUsers(list.map((i) => i.author))
       } else {
         const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, { state: 'all', perPage: 30 })
         if (cancelled || !res.ok || !res.data) return
+        const list = res.data.items
         setOtherRefs(
-          res.data.map((p) => ({
+          list.map((p) => ({
             kind: 'pr',
             number: p.number,
             title: p.title,
@@ -1113,7 +1210,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
             draft: p.draft
           }))
         )
-        setOtherUsers(res.data.map((p) => p.author))
+        setOtherUsers(list.map((p) => p.author))
       }
     }
     void run()
@@ -1541,7 +1638,11 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
             maxSize={50}
             className="flex flex-col bg-bg-sidebar/35 min-w-0"
           >
-            <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
+            <div
+              ref={listScrollRef}
+              onScroll={maybeLoadMore}
+              className="flex-1 overflow-y-auto divide-y divide-border-subtle"
+            >
               {loadingList && items.length === 0 ? (
                 <div className="flex h-full items-center justify-center gap-2 text-xs text-fg-muted">
                   <Loader2 className="h-4 w-4 animate-spin text-accent" />
@@ -1629,6 +1730,34 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                     </button>
                   )
                 })
+              )}
+
+              {!listError && items.length > 0 && (
+                <div className="flex min-h-[40px] items-center justify-center gap-2 px-3 py-2 text-2xs text-fg-muted">
+                  {loadingMore ? (
+                    <span className="inline-flex items-center gap-1.5 text-accent">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {t.forge.loadingMore}
+                    </span>
+                  ) : loadMoreError ? (
+                    <>
+                      <span className="min-w-0 truncate" title={loadMoreError}>
+                        {loadMoreError}
+                      </span>
+                      <Button size="xs" onClick={() => void loadMore()}>
+                        {t.forge.retry}
+                      </Button>
+                    </>
+                  ) : nextPage !== null ? (
+                    <Button size="xs" variant="ghost" onClick={() => void loadMore()}>
+                      {t.forge.loadMore}
+                    </Button>
+                  ) : (
+                    <span className="text-fg-subtle">
+                      {fmt(t.forge.allLoaded, { count: items.length })}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </Panel>

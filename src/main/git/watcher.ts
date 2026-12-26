@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, watch as fsWatch } from 'node:fs'
 import { join } from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { RefreshScope, RepoChangeEvent } from '@shared/git-types'
@@ -8,6 +8,30 @@ type RepoChangeListener = (event: RepoChangeEvent) => void
 /** Quiet period before (re)building watchers for a newly selected repository */
 const REBUILD_DELAY_MS = 400
 
+/** Working-tree paths whose changes never affect what the app shows (.git is watched separately) */
+const WORKTREE_IGNORED = [
+  /(^|[/\\])\.git([/\\]|$)/,
+  /(^|[/\\])node_modules([/\\]|$)/,
+  /(^|[/\\])\.pnpm-store([/\\]|$)/,
+  /(^|[/\\])(dist|out|build|release|target|\.next|\.nuxt|\.sandbox)([/\\]|$)/
+]
+
+const isIgnoredWorktreePath = (path: string): boolean =>
+  WORKTREE_IGNORED.some((pattern) => pattern.test(path))
+
+/**
+ * On Windows and macOS the working tree uses Node's native recursive `fs.watch`: one OS handle
+ * (ReadDirectoryChangesW / FSEvents) and no initial walk. chokidar 3 instead opens a watcher per
+ * directory and stats the whole tree up front on the main process, which stalls IPC for seconds on
+ * big repos (vscode: ~4.7k directories). Linux's recursive mode is itself a JS tree walk with one
+ * inotify watch per directory, so chokidar stays there.
+ */
+const NATIVE_RECURSIVE_WATCH = process.platform === 'win32' || process.platform === 'darwin'
+
+interface ClosableWatcher {
+  close(): void | Promise<void>
+}
+
 export class RepoWatcher {
   /** Repository whose watchers are currently built (events are only emitted for it) */
   private activeRepoPath: string | null = null
@@ -15,7 +39,7 @@ export class RepoWatcher {
   private targetRepoPath: string | null = null
   private generation = 0
   private rebuildTimer: NodeJS.Timeout | null = null
-  private worktreeWatcher: FSWatcher | null = null
+  private worktreeWatcher: ClosableWatcher | null = null
   private gitMetaWatcher: FSWatcher | null = null
   private pendingScopes = new Set<RefreshScope>()
   private timer: NodeJS.Timeout | null = null
@@ -79,32 +103,43 @@ export class RepoWatcher {
     const gitDir = join(repoPath, '.git')
 
     // 1. Watch working tree files (ignore .git and heavy dependency/build directories)
-    this.worktreeWatcher = chokidar.watch(repoPath, {
-      ignoreInitial: true,
-      persistent: true,
-      depth: 8,
-      ignored: [
-        /(^|[/\\])\.git([/\\]|$)/,
-        /(^|[/\\])node_modules([/\\]|$)/,
-        /(^|[/\\])\.pnpm-store([/\\]|$)/,
-        /(^|[/\\])(dist|out|build|release|target|\.next|\.nuxt|\.sandbox)([/\\]|$)/
-      ],
-      awaitWriteFinish: {
-        stabilityThreshold: 120,
-        pollInterval: 50
-      }
-    })
-
     const onWorktreeChange = (): void => {
       this.scheduleEmit(repoPath, ['status'])
     }
-    this.worktreeWatcher
-      .on('add', onWorktreeChange)
-      .on('change', onWorktreeChange)
-      .on('unlink', onWorktreeChange)
-      .on('error', () => {
-        // Swallow transient watcher permission errors
-      })
+
+    if (NATIVE_RECURSIVE_WATCH) {
+      try {
+        const watcher = fsWatch(repoPath, { recursive: true, persistent: true }, (_event, filename) => {
+          // `filename` is relative to the repo root; null when the OS doesn't report it
+          if (filename && isIgnoredWorktreePath(filename)) return
+          onWorktreeChange()
+        })
+        watcher.on('error', () => {
+          // Swallow transient watcher permission errors (e.g. the repo folder being removed)
+        })
+        this.worktreeWatcher = watcher
+      } catch {
+        // The folder disappeared between the existence check and the watch call
+      }
+    } else {
+      this.worktreeWatcher = chokidar
+        .watch(repoPath, {
+          ignoreInitial: true,
+          persistent: true,
+          depth: 8,
+          ignored: WORKTREE_IGNORED,
+          awaitWriteFinish: {
+            stabilityThreshold: 120,
+            pollInterval: 50
+          }
+        })
+        .on('add', onWorktreeChange)
+        .on('change', onWorktreeChange)
+        .on('unlink', onWorktreeChange)
+        .on('error', () => {
+          // Swallow transient watcher permission errors
+        })
+    }
 
     // 2. Watch key .git metadata paths for index, HEAD, refs, stash, and merge state
     if (existsSync(gitDir)) {
@@ -155,7 +190,7 @@ export class RepoWatcher {
     this.pendingScopes.clear()
     const closers: Array<Promise<void>> = []
     if (this.worktreeWatcher) {
-      closers.push(this.worktreeWatcher.close())
+      closers.push(Promise.resolve(this.worktreeWatcher.close()))
       this.worktreeWatcher = null
     }
     if (this.gitMetaWatcher) {

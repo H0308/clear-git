@@ -172,6 +172,13 @@ export interface GraphEdge {
   colorIndex: number
 }
 
+/**
+ * Occupied graph lanes as flat `[lane, colorIndex, lane, colorIndex, ...]` pairs in ascending lane
+ * order. Rows share these arrays (a linear stretch of history points at one), so treat them as
+ * read-only.
+ */
+export type LanePairs = Uint32Array
+
 export interface CommitNode {
   hash: string
   shortHash: string
@@ -185,8 +192,10 @@ export interface CommitNode {
   refs: GraphRefBadge[]
   lane: number
   colorIndex: number
-  lanesIn: Array<{ lane: number; colorIndex: number }>
-  lanesOut: Array<{ lane: number; colorIndex: number }>
+  /** Lanes entering the row from above (see `LanePairs`); same array as the previous row's `lanesOut` */
+  lanesIn: LanePairs
+  /** Lanes leaving the row downwards (see `LanePairs`) */
+  lanesOut: LanePairs
   edgesToParents: GraphEdge[]
   isHead: boolean
   maxLanes: number

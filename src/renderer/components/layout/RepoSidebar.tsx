@@ -1,4 +1,12 @@
-import React, { memo, useCallback, useDeferredValue, useRef, useState } from 'react'
+import React, {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import {
   Archive,
@@ -79,6 +87,65 @@ function SectionHeader({
     </div>
   )
 }
+
+/** Rough row height (text-xs + py-1 + 2px gap) used until rows are measured; the UI font size varies. */
+const REF_ROW_ESTIMATE = 26
+
+/**
+ * Windowed rows for the long ref lists (branches / tags: vscode has 6.5k remote branches).
+ * All sections share the sidebar's one scroll container, so each list tells the virtualizer where
+ * it starts inside it (`scrollMargin` = the list's offsetTop; the container is `position: relative`).
+ * Rows are measured, so a bigger UI font size still lays out exactly.
+ */
+function VirtualRefRows<T>({
+  items,
+  scrollEl,
+  getKey,
+  renderRow
+}: {
+  items: readonly T[]
+  scrollEl: HTMLElement | null
+  getKey: (item: T) => string
+  renderRow: (item: T) => React.ReactNode
+}) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const [scrollMargin, setScrollMargin] = useState(0)
+
+  // Sections above may expand / collapse / grow: re-read the offset after every render
+  // (sub-pixel noise ignored so it settles in one pass).
+  useLayoutEffect(() => {
+    const top = listRef.current?.offsetTop ?? 0
+    if (Math.abs(top - scrollMargin) >= 1) setScrollMargin(top)
+  })
+
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollEl,
+    estimateSize: () => REF_ROW_ESTIMATE,
+    overscan: 12,
+    scrollMargin,
+    getItemKey: (index) => getKey(items[index])
+  })
+
+  return (
+    <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((row) => (
+        <div
+          key={row.key}
+          data-index={row.index}
+          ref={virtualizer.measureElement}
+          className="absolute left-0 right-0 top-0 pb-0.5"
+          style={{ transform: `translateY(${row.start - scrollMargin}px)` }}
+        >
+          {renderRow(items[row.index])}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const EMPTY_BRANCHES: BranchInfo[] = []
+const EMPTY_TAGS: TagInfo[] = []
 
 type SectionKey = 'local' | 'remote' | 'tags' | 'stashes' | 'remotes' | 'worktrees'
 type SectionsState = Record<SectionKey, boolean>
@@ -162,11 +229,14 @@ const RefTree = memo(function RefTree({
   sections,
   activeStashRef,
   onToggleSection,
-  act
+  act,
+  scrollEl
 }: {
   refs: RepoRefs | null
   repoPath: string | null
   sections: SectionsState
+  /** The sidebar's scroll container (state, not a ref, so lists re-render once it mounts) */
+  scrollEl: HTMLElement | null
   activeStashRef: string | null
   onToggleSection: (key: SectionKey) => void
   act: (action: RefTreeAction) => void
@@ -197,10 +267,13 @@ const RefTree = memo(function RefTree({
           }
         />
         {sections.local && (
-          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5 space-y-0.5">
-            {(refs?.localBranches ?? []).map((b) => (
+          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5">
+            <VirtualRefRows
+              items={refs?.localBranches ?? EMPTY_BRANCHES}
+              scrollEl={scrollEl}
+              getKey={(b) => b.fullName}
+              renderRow={(b) => (
               <button
-                key={b.fullName}
                 type="button"
                 {...ctx('local', b.fullName)}
                 onDoubleClick={() => !b.current && act({ type: 'checkout', target: b.name })}
@@ -225,7 +298,8 @@ const RefTree = memo(function RefTree({
                   </span>
                 )}
               </button>
-            ))}
+              )}
+            />
           </div>
         )}
       </div>
@@ -239,22 +313,26 @@ const RefTree = memo(function RefTree({
           onToggle={() => onToggleSection('remote')}
         />
         {sections.remote && (
-          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5 space-y-0.5">
+          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5">
             {(refs?.remoteBranches ?? []).length === 0 ? (
               <div className="px-2 py-1 text-2xs text-fg-subtle">{t.nav.empty}</div>
             ) : (
-              (refs?.remoteBranches ?? []).map((b) => (
-                <button
-                  key={b.fullName}
-                  type="button"
-                  {...ctx('remote', b.fullName)}
-                  onDoubleClick={() => act({ type: 'checkout', target: b.name, isRemote: true })}
-                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary text-left"
-                >
-                  <Cloud className="h-3 w-3 shrink-0 text-fg-muted" />
-                  <span className="truncate">{b.name}</span>
-                </button>
-              ))
+              <VirtualRefRows
+                items={refs?.remoteBranches ?? EMPTY_BRANCHES}
+                scrollEl={scrollEl}
+                getKey={(b) => b.fullName}
+                renderRow={(b) => (
+                  <button
+                    type="button"
+                    {...ctx('remote', b.fullName)}
+                    onDoubleClick={() => act({ type: 'checkout', target: b.name, isRemote: true })}
+                    className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary text-left"
+                  >
+                    <Cloud className="h-3 w-3 shrink-0 text-fg-muted" />
+                    <span className="truncate">{b.name}</span>
+                  </button>
+                )}
+              />
             )}
           </div>
         )}
@@ -293,13 +371,16 @@ const RefTree = memo(function RefTree({
           }
         />
         {sections.tags && (
-          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5 space-y-0.5">
+          <div className="ml-[16.5px] border-l border-border-default pl-2 pr-1.5 py-0.5">
             {(refs?.tags ?? []).length === 0 ? (
               <div className="px-2 py-1 text-2xs text-fg-subtle">{t.nav.empty}</div>
             ) : (
-              (refs?.tags ?? []).map((tag) => (
+              <VirtualRefRows
+                items={refs?.tags ?? EMPTY_TAGS}
+                scrollEl={scrollEl}
+                getKey={(tag) => tag.name}
+                renderRow={(tag) => (
                 <div
-                  key={tag.name}
                   role="button"
                   tabIndex={0}
                   {...ctx('tag', tag.name)}
@@ -329,7 +410,8 @@ const RefTree = memo(function RefTree({
                   )}
                   <span className="font-mono text-[10px] text-fg-subtle">{tag.targetHash}</span>
                 </div>
-              ))
+                )}
+              />
             )}
           </div>
         )}
@@ -526,6 +608,7 @@ export function RepoSidebar() {
   // content first, then the (possibly hundreds of) branch / tag rows in an interruptible background pass.
   const treeRefs = useDeferredValue(refs)
   const treeRepoPath = useDeferredValue(repoPath)
+  const [treeScrollEl, setTreeScrollEl] = useState<HTMLDivElement | null>(null)
 
   const [sections, setSections] = useState<SectionsState>({
     local: true,
@@ -1114,7 +1197,7 @@ export function RepoSidebar() {
       {/* Collapsible Git reference tree (one shared context menu for every row) */}
       <ContextMenu.Root>
         <ContextMenu.Trigger asChild onContextMenu={handleTreeContextMenu}>
-          <div className="flex-1 overflow-y-auto py-1.5 space-y-1.5">
+          <div ref={setTreeScrollEl} className="relative flex-1 overflow-y-auto py-1.5 space-y-1.5">
             <RefTree
               refs={treeRefs}
               repoPath={treeRepoPath}
@@ -1122,6 +1205,7 @@ export function RepoSidebar() {
               activeStashRef={activeStashRef}
               onToggleSection={toggleSection}
               act={act}
+              scrollEl={treeScrollEl}
             />
           </div>
         </ContextMenu.Trigger>

@@ -21,7 +21,7 @@ import {
   Undo2,
   X
 } from 'lucide-react'
-import type { CommitNode, ResetMode } from '@shared/git-types'
+import type { CommitNode, LanePairs, ResetMode } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
@@ -37,24 +37,105 @@ const FOOTER_HEIGHT = 40
 const LANE_WIDTH = 16
 const GRAPH_PAD_LEFT = 12
 
-const CommitGraphSvg = React.memo(function CommitGraphSvg({ node }: { node: CommitNode }) {
-  const width = Math.max(node.maxLanes, 1) * LANE_WIDTH + GRAPH_PAD_LEFT + 8
+function expandLanePairs(pairs: LanePairs): Array<{ lane: number; colorIndex: number }> {
+  const list: Array<{ lane: number; colorIndex: number }> = []
+  for (let i = 0; i + 1 < pairs.length; i += 2) {
+    list.push({ lane: pairs[i], colorIndex: pairs[i + 1] })
+  }
+  return list
+}
+
+/** Graph column width (px) that holds `lanes` lane positions */
+const graphWidthForLanes = (lanes: number): number =>
+  Math.max(lanes, 1) * LANE_WIDTH + GRAPH_PAD_LEFT + 8
+/** Lane positions that fit in a graph column `width` px wide */
+const lanesForGraphWidth = (width: number): number =>
+  Math.max(1, Math.floor((width - GRAPH_PAD_LEFT - 8) / LANE_WIDTH))
+/** Lanes shown before the column starts scrolling, unless the user widens it */
+const DEFAULT_GRAPH_LANES = 12
+/** Narrowest column */
+const MIN_GRAPH_LANES = 2
+/** Room kept right of the graph for ref badges, the subject and the author / date / hash columns */
+const GRAPH_RESERVED_RIGHT = 480
+const GRAPH_WIDTH_STORAGE_KEY = 'cleargit:history-graph-width'
+/** CSS variable (set on the commit list) holding the graph's horizontal scroll offset in px */
+const GRAPH_SCROLL_VAR = '--graph-scroll'
+/** Distance of an edge-pinned commit dot from the column edge */
+const PIN_INSET = 6
+
+/** The visible part of a horizontally scrolled graph, in lane indexes (inclusive) */
+interface GraphLaneWindow {
+  first: number
+  last: number
+}
+
+const FULL_LANE_WINDOW: GraphLaneWindow = { first: 0, last: Number.POSITIVE_INFINITY }
+
+function CommitDot({ node, cx, cy }: { node: CommitNode; cx: number; cy: number }) {
+  const color = getGraphColor(node.colorIndex)
+  if (node.isHead) {
+    return (
+      <>
+        <circle cx={cx} cy={cy} r={6} fill={color} fillOpacity={0.22} />
+        <circle cx={cx} cy={cy} r={4} fill="var(--bg-app)" stroke={color} strokeWidth={2.2} />
+      </>
+    )
+  }
+  if (node.parents.length > 1) {
+    return <circle cx={cx} cy={cy} r={4} fill="var(--bg-app)" stroke={color} strokeWidth={2} />
+  }
+  return <circle cx={cx} cy={cy} r={3.5} fill={color} />
+}
+
+/**
+ * One row of the commit graph inside a `viewWidth`-px column. A graph wider than the column is
+ * drawn at full width and slid left by the list's `--graph-scroll` (so horizontal scrolling never
+ * re-renders rows); only lanes in `window` (plus one either side) are drawn. A commit whose lane
+ * is scrolled out of view gets its dot pinned to that edge, so every row still shows its commit.
+ */
+const CommitGraphSvg = React.memo(function CommitGraphSvg({
+  node,
+  viewWidth,
+  window: view
+}: {
+  node: CommitNode
+  viewWidth: number
+  window: GraphLaneWindow
+}) {
+  const fullWidth = graphWidthForLanes(node.maxLanes)
+  const scrollable = fullWidth > viewWidth
+  const xOf = (lane: number) => GRAPH_PAD_LEFT + lane * LANE_WIDTH
   const cy = ROW_HEIGHT / 2
-  const cx = GRAPH_PAD_LEFT + node.lane * LANE_WIDTH
-  const nodeColor = getGraphColor(node.colorIndex)
+  const cx = xOf(node.lane)
 
-  const inSet = new Set(node.lanesIn.map((l) => l.lane))
-  const outSet = new Set(node.lanesOut.map((l) => l.lane))
+  // Skip lanes outside the window; a curve is kept while either end is (nearly) in view
+  const lo = view.first - 1
+  const hi = view.last + 1
+  const near = (lane: number) => lane >= lo && lane <= hi
+  const spans = (a: number, b: number) => Math.max(a, b) >= lo && Math.min(a, b) <= hi
+  const pin = node.lane < view.first ? 'left' : node.lane > view.last ? 'right' : null
 
-  return (
+  // Rows store lanes as shared flat pairs; expand them only for the (few) rows actually rendered
+  const lanesIn = expandLanePairs(node.lanesIn)
+  const lanesOut = expandLanePairs(node.lanesOut)
+  const inSet = new Set(lanesIn.map((l) => l.lane))
+  const outSet = new Set(lanesOut.map((l) => l.lane))
+
+  const graph = (
     <svg
-      width={width}
+      width={fullWidth}
       height={ROW_HEIGHT}
-      className="shrink-0 overflow-visible"
+      className="shrink-0"
       aria-hidden="true"
+      style={
+        scrollable
+          ? { transform: `translateX(calc(var(${GRAPH_SCROLL_VAR}, 0px) * -1))` }
+          : undefined
+      }
     >
-      {node.lanesIn.map((l) => {
-        const x = GRAPH_PAD_LEFT + l.lane * LANE_WIDTH
+      {lanesIn.map((l) => {
+        if (!spans(l.lane, outSet.has(l.lane) ? l.lane : node.lane)) return null
+        const x = xOf(l.lane)
         const color = getGraphColor(l.colorIndex)
         if (l.lane === node.lane) {
           return (
@@ -95,8 +176,9 @@ const CommitGraphSvg = React.memo(function CommitGraphSvg({ node }: { node: Comm
       })}
 
       {node.edgesToParents.map((edge, idx) => {
-        const x1 = GRAPH_PAD_LEFT + edge.fromLane * LANE_WIDTH
-        const x2 = GRAPH_PAD_LEFT + edge.toLane * LANE_WIDTH
+        if (!spans(edge.fromLane, edge.toLane)) return null
+        const x1 = xOf(edge.fromLane)
+        const x2 = xOf(edge.toLane)
         const color = getGraphColor(edge.colorIndex)
         if (x1 === x2) {
           return (
@@ -122,9 +204,10 @@ const CommitGraphSvg = React.memo(function CommitGraphSvg({ node }: { node: Comm
         )
       })}
 
-      {node.lanesOut.map((l) => {
+      {lanesOut.map((l) => {
         if (inSet.has(l.lane) || node.edgesToParents.some((e) => e.toLane === l.lane)) return null
-        const x = GRAPH_PAD_LEFT + l.lane * LANE_WIDTH
+        if (!near(l.lane)) return null
+        const x = xOf(l.lane)
         return (
           <line
             key={`out-${l.lane}`}
@@ -138,22 +221,39 @@ const CommitGraphSvg = React.memo(function CommitGraphSvg({ node }: { node: Comm
         )
       })}
 
-      {node.isHead ? (
-        <>
-          <circle cx={cx} cy={cy} r={6} fill={nodeColor} fillOpacity={0.22} />
-          <circle cx={cx} cy={cy} r={4} fill="var(--bg-app)" stroke={nodeColor} strokeWidth={2.2} />
-        </>
-      ) : node.parents.length > 1 ? (
-        <circle cx={cx} cy={cy} r={4} fill="var(--bg-app)" stroke={nodeColor} strokeWidth={2} />
-      ) : (
-        <circle cx={cx} cy={cy} r={3.5} fill={nodeColor} />
-      )}
+      {!pin && <CommitDot node={node} cx={cx} cy={cy} />}
     </svg>
+  )
+
+  if (!scrollable) return graph
+
+  return (
+    <div className="relative shrink-0 overflow-hidden" style={{ width: viewWidth, height: ROW_HEIGHT }}>
+      {graph}
+      {pin && (
+        <svg
+          width={viewWidth}
+          height={ROW_HEIGHT}
+          className="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        >
+          <CommitDot
+            node={node}
+            cx={pin === 'left' ? PIN_INSET : viewWidth - PIN_INSET}
+            cy={cy}
+          />
+        </svg>
+      )}
+    </div>
   )
 })
 
 interface CommitRowProps {
   node: CommitNode
+  /** Graph column width (px) */
+  graphViewWidth: number
+  /** Lanes currently scrolled into view */
+  graphWindow: GraphLaneWindow
   isSelected: boolean
   locale: LocaleCode
   primaryRemoteUrl?: string
@@ -164,6 +264,8 @@ interface CommitRowProps {
 
 const CommitRow = React.memo(function CommitRow({
   node,
+  graphViewWidth,
+  graphWindow,
   isSelected,
   locale,
   primaryRemoteUrl,
@@ -186,7 +288,7 @@ const CommitRow = React.memo(function CommitRow({
       )}
     >
       <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-hidden">
-        <CommitGraphSvg node={node} />
+        <CommitGraphSvg node={node} viewWidth={graphViewWidth} window={graphWindow} />
 
         {node.refs.length > 0 && (() => {
           const visibleRefs = node.refs.slice(0, 2)
@@ -302,7 +404,129 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   const setCommitDraft = useAppStore((s) => s.setCommitDraft)
 
   const listRef = useRef<HTMLDivElement>(null)
+  const paneRef = useRef<HTMLDivElement>(null)
   const [ctxMenu, setCtxMenu] = useState<{ node: CommitNode; x: number; y: number } | null>(null)
+
+  // ---- Graph column width -------------------------------------------------------------------
+  // The user's chosen width (px) persists across sessions; without one the column shows up to
+  // DEFAULT_GRAPH_LANES lanes. It never exceeds what the loaded graph needs, nor what the pane can
+  // spare next to the message and the author / date / hash columns.
+  const [storedGraphWidth, setStoredGraphWidth] = useState<number | null>(() => {
+    const raw = Number(window.localStorage.getItem(GRAPH_WIDTH_STORAGE_KEY))
+    return Number.isFinite(raw) && raw > 0 ? raw : null
+  })
+  const [graphDragWidth, setGraphDragWidth] = useState<number | null>(null)
+  const [paneWidth, setPaneWidth] = useState(0)
+
+  useEffect(() => {
+    const el = paneRef.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => {
+      setPaneWidth(Math.round(entry.contentRect.width))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const graphLanes = Math.max(commits[0]?.maxLanes ?? 1, 1)
+  const minGraphWidth = graphWidthForLanes(Math.min(MIN_GRAPH_LANES, graphLanes))
+  const maxGraphWidth = Math.max(
+    minGraphWidth,
+    Math.min(
+      graphWidthForLanes(graphLanes),
+      paneWidth > 0 ? paneWidth - GRAPH_RESERVED_RIGHT : Number.POSITIVE_INFINITY
+    )
+  )
+  const clampGraphWidth = (width: number) => Math.min(Math.max(width, minGraphWidth), maxGraphWidth)
+  const graphWidth = clampGraphWidth(
+    graphDragWidth ?? storedGraphWidth ?? graphWidthForLanes(DEFAULT_GRAPH_LANES)
+  )
+  const graphSlots = lanesForGraphWidth(graphWidth)
+  const graphViewWidth = graphWidthForLanes(Math.min(graphSlots, graphLanes))
+  const fullGraphWidth = graphWidthForLanes(graphLanes)
+  const graphScrollable = fullGraphWidth > graphViewWidth
+
+  // ---- Graph horizontal scroll ----------------------------------------------------------------
+  // The scrollbar under the list owns the position. Rows slide via a CSS variable on the list (no
+  // re-render per pixel) and only re-render when the window of visible lanes changes.
+  const graphScrollRef = useRef<HTMLDivElement>(null)
+  const [graphScrollLeft, setGraphScrollLeft] = useState(0)
+  const effectiveGraphScroll = graphScrollable
+    ? Math.min(graphScrollLeft, fullGraphWidth - graphViewWidth)
+    : 0
+
+  useEffect(() => {
+    if (!graphScrollable && graphScrollLeft !== 0) setGraphScrollLeft(0)
+  }, [graphScrollable, graphScrollLeft])
+
+  // A freshly mounted scrollbar starts at 0: bring it back to the remembered position
+  useEffect(() => {
+    const bar = graphScrollRef.current
+    if (bar && Math.abs(bar.scrollLeft - effectiveGraphScroll) >= 1) {
+      bar.scrollLeft = effectiveGraphScroll
+    }
+  }, [graphScrollable]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A lane counts as visible when its dot is fully inside the column
+  const windowFirst = graphScrollable
+    ? Math.max(0, Math.ceil((effectiveGraphScroll + PIN_INSET - GRAPH_PAD_LEFT) / LANE_WIDTH))
+    : 0
+  const windowLast = graphScrollable
+    ? Math.floor(
+        (effectiveGraphScroll + graphViewWidth - PIN_INSET - GRAPH_PAD_LEFT) / LANE_WIDTH
+      )
+    : Number.POSITIVE_INFINITY
+  const graphWindow = useMemo<GraphLaneWindow>(
+    () =>
+      windowLast === Number.POSITIVE_INFINITY
+        ? FULL_LANE_WINDOW
+        : { first: windowFirst, last: windowLast },
+    [windowFirst, windowLast]
+  )
+
+  // Shift + wheel, or a trackpad's sideways swipe, anywhere over the list scrolls the graph
+  const handleGraphWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const bar = graphScrollRef.current
+    if (!bar) return
+    const dx = e.shiftKey
+      ? e.deltaX || e.deltaY
+      : Math.abs(e.deltaX) > Math.abs(e.deltaY)
+        ? e.deltaX
+        : 0
+    if (dx !== 0) bar.scrollLeft += dx
+  }
+
+  const startGraphResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const startX = e.clientX
+    const startWidth = graphWidth
+    let latest = startWidth
+    setGraphDragWidth(startWidth)
+
+    const onMove = (ev: PointerEvent) => {
+      latest = clampGraphWidth(startWidth + ev.clientX - startX)
+      setGraphDragWidth(latest)
+    }
+    const onEnd = () => {
+      handle.removeEventListener('pointermove', onMove)
+      handle.removeEventListener('pointerup', onEnd)
+      handle.removeEventListener('pointercancel', onEnd)
+      setGraphDragWidth(null)
+      setStoredGraphWidth(latest)
+      window.localStorage.setItem(GRAPH_WIDTH_STORAGE_KEY, String(Math.round(latest)))
+    }
+    handle.addEventListener('pointermove', onMove)
+    handle.addEventListener('pointerup', onEnd)
+    handle.addEventListener('pointercancel', onEnd)
+  }
+
+  const resetGraphWidth = () => {
+    setStoredGraphWidth(null)
+    window.localStorage.removeItem(GRAPH_WIDTH_STORAGE_KEY)
+  }
 
   const showFooterRow = commits.length > 0
   const totalRowCount = commits.length + (showFooterRow ? 1 : 0)
@@ -527,17 +751,42 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   const localRefOnMenuNode = menuNode?.refs.find((r) => r.type === 'local' && !r.current)
 
   return (
-    <div className="history-graph-pane flex h-full flex-col min-h-0">
+    <div ref={paneRef} className="history-graph-pane flex h-full flex-col min-h-0">
       {/* Table Column Header */}
-      <div className="flex h-8 shrink-0 items-center border-b border-border-subtle bg-bg-sidebar/40 px-3 text-2xs font-medium text-fg-muted select-none">
+      <div className="relative flex h-8 shrink-0 items-center border-b border-border-subtle bg-bg-sidebar/40 px-3 text-2xs font-medium text-fg-muted select-none">
         <div className="flex-1 min-w-0 truncate">{t.history.colGraph}</div>
+        {/* Graph column resize handle: sits on the graph's right edge (row padding = 12px) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t.history.graphResizeHint}
+          title={t.history.graphResizeHint}
+          onPointerDown={startGraphResize}
+          onDoubleClick={resetGraphWidth}
+          style={{ left: 12 + graphViewWidth - 4 }}
+          className="group absolute inset-y-0 z-10 flex w-2 cursor-col-resize justify-center"
+        >
+          <span
+            className={cn(
+              'h-full w-px transition-colors',
+              graphDragWidth !== null ? 'bg-accent' : 'bg-transparent group-hover:bg-border-strong'
+            )}
+          />
+        </div>
         <div className="hist-col-author shrink-0 px-2">{t.history.colAuthor}</div>
         <div className="hist-col-date shrink-0 px-2 text-right">{t.history.colDate}</div>
         <div className="hist-col-hash shrink-0 pl-2 text-right">{t.history.colHash}</div>
       </div>
 
       {/* Virtualized Commit Rows */}
-      <div ref={listRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
+      <div
+        ref={listRef}
+        onScroll={handleScroll}
+        onWheel={handleGraphWheel}
+        // Vertical only: sideways scrolling belongs to the graph column's own scrollbar
+        className="flex-1 overflow-y-auto overflow-x-hidden"
+        style={{ [GRAPH_SCROLL_VAR]: `${effectiveGraphScroll}px` } as React.CSSProperties}
+      >
         {commitsLoading && commits.length === 0 ? (
           <div className="flex h-full items-center justify-center text-xs text-fg-muted">
             Loading...
@@ -619,6 +868,8 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
                 >
                   <CommitRow
                     node={node}
+                    graphViewWidth={graphViewWidth}
+                    graphWindow={graphWindow}
                     isSelected={node.hash === selectedCommitHash}
                     locale={locale}
                     primaryRemoteUrl={primaryRemoteUrl}
@@ -629,6 +880,22 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
                 </div>
               )
             })}
+          </div>
+        )}
+
+        {/* The graph column's own horizontal scrollbar, pinned to the bottom of the list viewport
+            right under the graph (negative margin: it overlays the rows instead of adding height) */}
+        {graphScrollable && (
+          <div className="pointer-events-none sticky bottom-0 z-10 -mt-2.5 h-2.5 px-3">
+            <div
+              ref={graphScrollRef}
+              onScroll={(e) => setGraphScrollLeft(e.currentTarget.scrollLeft)}
+              title={t.history.graphScrollHint}
+              className="graph-hscroll pointer-events-auto h-2.5 overflow-x-auto overflow-y-hidden"
+              style={{ width: graphViewWidth }}
+            >
+              <div style={{ width: fullGraphWidth, height: 1 }} />
+            </div>
           </div>
         )}
       </div>

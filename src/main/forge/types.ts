@@ -4,6 +4,7 @@ import type {
   ForgeCreateIssueInput,
   ForgeIssue,
   ForgeIssueDetail,
+  ForgeListPage,
   ForgeListQuery,
   ForgeProviderId,
   ForgePullRequest,
@@ -43,7 +44,7 @@ export interface ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgePullRequest[]>
+  ): Promise<ForgeListPage<ForgePullRequest>>
 
   getPullRequestDetail(
     target: ForgeRepoTarget,
@@ -55,7 +56,7 @@ export interface ForgeProvider {
     target: ForgeRepoTarget,
     query: ForgeListQuery,
     ctx: ForgeRequestContext
-  ): Promise<ForgeIssue[]>
+  ): Promise<ForgeListPage<ForgeIssue>>
 
   getIssueDetail(
     target: ForgeRepoTarget,

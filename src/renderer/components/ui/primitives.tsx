@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Info,
+  Loader2,
   Search,
   Terminal,
   X
@@ -47,13 +48,20 @@ export function AppTooltip({
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'subtle'
   size?: 'xs' | 'sm' | 'md'
+  /** 执行中：显示旋转图标并禁用点击，与普通禁用相比保持较高的不透明度，表明“正在处理”而非“不可用”。 */
+  loading?: boolean
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant = 'default', size = 'sm', ...props }, ref) => {
+  (
+    { className, variant = 'default', size = 'sm', loading = false, disabled, children, ...props },
+    ref
+  ) => {
     return (
       <button
         ref={ref}
+        disabled={disabled || loading}
+        aria-busy={loading || undefined}
         className={cn(
           'ui-press inline-flex items-center justify-center gap-1.5 rounded-md font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45 whitespace-nowrap',
           size === 'xs' && 'h-6 px-2 text-2xs',
@@ -65,10 +73,16 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
           variant === 'ghost' && 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover',
           variant === 'subtle' && 'bg-bg-hover text-fg-primary hover:bg-bg-active',
           variant === 'danger' && 'bg-status-deletedSolid text-white hover:brightness-110 shadow-sm',
+          loading && 'disabled:opacity-80',
           className
         )}
         {...props}
-      />
+      >
+        {loading && (
+          <Loader2 className={cn('shrink-0 animate-spin', size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5')} />
+        )}
+        {children}
+      </button>
     )
   }
 )
