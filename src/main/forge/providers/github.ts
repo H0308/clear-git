@@ -22,7 +22,13 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import { cleanCiLog, forgeFetchJson, forgeFetchText, parseGitRemoteUrl } from '../http'
+import {
+  cleanCiLog,
+  forgeFetchJson,
+  forgeFetchText,
+  listProtectedBranchNames,
+  parseGitRemoteUrl
+} from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
 
 interface GhUser {
@@ -347,6 +353,17 @@ export class GitHubForgeProvider implements ForgeProvider {
       ciWebUrl: `https://github.com/${parsed.fullPath}/actions`,
       ciApiSupported: true
     }
+  }
+
+  listProtectedBranches(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]> {
+    const token = resolveGitHubToken(ctx)
+    const repo = `${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`
+    return listProtectedBranchNames((page, perPage) =>
+      forgeFetchJson(
+        `https://api.github.com/repos/${repo}/branches?protected=true&per_page=${perPage}&page=${page}`,
+        { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+      )
+    )
   }
 
   async testAuth(ctx: ForgeRequestContext, overrideToken?: string): Promise<ForgeAuthTestResult> {

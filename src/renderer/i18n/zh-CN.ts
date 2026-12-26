@@ -29,6 +29,8 @@ export const zhCN = {
     issues: 'Issues',
     ci: 'CI/CD',
     localBranches: '本地分支',
+    protectedRemoteBranch: '受保护的远程分支。直接推送可能受限。',
+    tracksProtectedBranch: '跟踪受保护的远程分支 {branch}。可在本地提交，直接推送可能受限。',
     remoteBranches: '远程分支',
     tags: '标签',
     stashes: '临时储藏 (Stash)',

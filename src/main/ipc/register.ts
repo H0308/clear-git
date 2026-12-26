@@ -692,6 +692,12 @@ export function registerIpcHandlers(
   )
 
   ipcMain.handle(
+    'forge:listProtectedBranchRefs',
+    (_e, remotes: RemoteInfo[]) =>
+      wrapIpc(() => forgeService.listProtectedBranchRefs(remotes, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle(
     'forge:testAuth',
     (_e, provider: ForgeProviderId, token?: string, host?: string) =>
       forgeService.testAuth(provider, settingsStore.get().forgeTokens, token, host)

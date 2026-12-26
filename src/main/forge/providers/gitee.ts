@@ -14,7 +14,7 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import { forgeFetchJson, parseGitRemoteUrl } from '../http'
+import { forgeFetchJson, listProtectedBranchNames, parseGitRemoteUrl } from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
 
 /**
@@ -193,6 +193,20 @@ export class GiteeForgeProvider implements ForgeProvider {
       ciWebUrl: `https://gitee.com/${parsed.fullPath}/gitee_go/pipelines`,
       ciApiSupported: false
     }
+  }
+
+  listProtectedBranches(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]> {
+    const token = (ctx.tokens.giteeToken || '').trim()
+    const repo = `${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`
+    return listProtectedBranchNames((page, perPage) =>
+      forgeFetchJson(
+        withTokenQuery(
+          `https://gitee.com/api/v5/repos/${repo}/branches?per_page=${perPage}&page=${page}`,
+          token
+        ),
+        { providerLabel: this.label, hasToken: Boolean(token), redirect: 'error' }
+      )
+    )
   }
 
   async testAuth(ctx: ForgeRequestContext, overrideToken?: string): Promise<ForgeAuthTestResult> {

@@ -39,6 +39,8 @@ export interface ForgeProvider {
     ctx: ForgeRequestContext
   ): ForgeRepoTarget | null
 
+  listProtectedBranches?(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]>
+
   testAuth(
     ctx: ForgeRequestContext,
     overrideToken?: string,

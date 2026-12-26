@@ -103,6 +103,7 @@ export async function forgeFetchJson<T>(
     body?: unknown
     hasToken?: boolean
     requireAuthHint?: boolean
+    redirect?: 'follow' | 'error'
   }
 ): Promise<T> {
   const controller = new AbortController()
@@ -129,7 +130,7 @@ export async function forgeFetchJson<T>(
       method,
       headers,
       body: bodyStr,
-      redirect: 'follow',
+      redirect: options.redirect ?? 'follow',
       signal: controller.signal
     })
 
@@ -156,6 +157,20 @@ export async function forgeFetchJson<T>(
     throw new Error(`FORGE_NETWORK_ERROR:${options.providerLabel}:${msg}`)
   } finally {
     clearTimeout(timer)
+  }
+}
+
+export async function listProtectedBranchNames(
+  fetchPage: (page: number, perPage: number) => Promise<Array<{ name: string; protected?: boolean }>>
+): Promise<string[]> {
+  const names: string[] = []
+  const perPage = 100
+  for (let page = 1; ; page += 1) {
+    const branches = await fetchPage(page, perPage)
+    for (const branch of branches) {
+      if (branch.protected === true) names.push(branch.name)
+    }
+    if (branches.length < perPage) return names
   }
 }
 

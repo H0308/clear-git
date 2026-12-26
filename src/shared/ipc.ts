@@ -295,6 +295,7 @@ export interface GitDesktopAPI {
     repoPath: string,
     remoteDetails?: RemoteInfo[]
   ) => Promise<IpcResult<ForgeRepoTarget | null>>
+  forgeListProtectedBranchRefs: (remotes: RemoteInfo[]) => Promise<IpcResult<string[]>>
   forgeTestAuth: (
     provider: ForgeProviderId,
     token?: string,

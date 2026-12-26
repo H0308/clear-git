@@ -20,7 +20,13 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import { cleanCiLog, forgeFetchJson, forgeFetchText, parseGitRemoteUrl } from '../http'
+import {
+  cleanCiLog,
+  forgeFetchJson,
+  forgeFetchText,
+  listProtectedBranchNames,
+  parseGitRemoteUrl
+} from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
 
 interface GlUser {
@@ -279,6 +285,29 @@ export class GitLabForgeProvider implements ForgeProvider {
       ciWebUrl: `https://${parsed.host}/${parsed.fullPath}/-/pipelines`,
       ciApiSupported: true
     }
+  }
+
+  async listProtectedBranches(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]> {
+    // Unlike user-initiated forge actions, this lookup runs on opening a repository.
+    if (
+      target.host !== 'gitlab.com' &&
+      !parseCustomGitLabHosts(ctx.tokens.gitlabHosts).has(target.host)
+    ) {
+      return []
+    }
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const project = encodeURIComponent(target.fullPath)
+    return listProtectedBranchNames((page, perPage) =>
+      forgeFetchJson(
+        `${apiBase(target.host)}/projects/${project}/repository/branches?per_page=${perPage}&page=${page}`,
+        {
+          providerLabel: this.label,
+          headers: buildHeaders(token),
+          hasToken: Boolean(token),
+          redirect: 'error'
+        }
+      )
+    )
   }
 
   async testAuth(

@@ -32,6 +32,8 @@ export const enUS: TranslationSchema = {
     issues: 'Issues',
     ci: 'CI/CD',
     localBranches: 'Local Branches',
+    protectedRemoteBranch: 'Protected remote branch. Direct pushes may be restricted.',
+    tracksProtectedBranch: 'Tracks protected remote branch {branch}. Local commits are allowed, but direct pushes may be restricted.',
     remoteBranches: 'Remote Branches',
     tags: 'Tags',
     stashes: 'Stashes',

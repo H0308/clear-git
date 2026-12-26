@@ -43,6 +43,7 @@ export interface BranchInfo {
   remoteName?: string
   current: boolean
   upstream?: string
+  upstreamRef?: string
   ahead: number
   behind: number
   commitHash: string

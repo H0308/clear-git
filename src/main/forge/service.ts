@@ -77,6 +77,20 @@ export class ForgeService {
     return null
   }
 
+  async listProtectedBranchRefs(remotes: RemoteInfo[], tokens: ForgeTokensConfig): Promise<string[]> {
+    const results = await Promise.allSettled(
+      remotes.map(async (remote) => {
+        const target = this.detectFromRemotes([remote], tokens)
+        if (!target) return []
+        const branches = await this.getProvider(target.provider).listProtectedBranches?.(target, {
+          tokens
+        })
+        return (branches ?? []).map((name) => `refs/remotes/${remote.name}/${name}`)
+      })
+    )
+    return results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
+  }
+
   testAuth(
     providerId: ForgeProviderId,
     tokens: ForgeTokensConfig,

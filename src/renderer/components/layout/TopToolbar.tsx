@@ -34,8 +34,9 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { AppTooltip } from '@renderer/components/ui/primitives'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { cn } from '@renderer/utils/cn'
+import { BranchProtectionLock } from './BranchProtection'
 
-export function TopToolbar() {
+export function TopToolbar({ protectedBranches }: { protectedBranches?: ReadonlySet<string> }) {
   const { t, fmt, locale } = useI18n()
   const settings = useAppStore((s) => s.settings)
   const repoPath = settings.activeRepoPath
@@ -208,6 +209,7 @@ export function TopToolbar() {
                     {(refs?.localBranches ?? []).map((b) => (
                       <DropdownMenu.Item
                         key={b.fullName}
+                        textValue={b.name}
                         onSelect={() => !b.current && void doCheckout(b.name)}
                         className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
                       >
@@ -218,6 +220,11 @@ export function TopToolbar() {
                           )}
                         />
                         <span className="truncate flex-1">{b.name}</span>
+                        {b.upstream && b.upstreamRef && protectedBranches?.has(b.upstreamRef) && (
+                          <BranchProtectionLock
+                            description={fmt(t.nav.tracksProtectedBranch, { branch: b.upstream })}
+                          />
+                        )}
                         {(b.ahead > 0 || b.behind > 0) && (
                           <span className="font-mono text-[10px] text-fg-muted">
                             {b.ahead > 0 ? `↑${b.ahead}` : ''}

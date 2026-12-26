@@ -7,6 +7,7 @@ import { RepoRail } from '@renderer/components/layout/RepoRail'
 import { RepoTabs } from '@renderer/components/layout/RepoTabs'
 import { RepoSidebar } from '@renderer/components/layout/RepoSidebar'
 import { TopToolbar } from '@renderer/components/layout/TopToolbar'
+import { useProtectedBranches } from '@renderer/components/layout/BranchProtection'
 import { StatusBarAndLogDrawer } from '@renderer/components/layout/StatusBarAndLogDrawer'
 import { ChangesView } from '@renderer/components/changes/ChangesView'
 import { HistoryView } from '@renderer/components/history/HistoryView'
@@ -406,6 +407,7 @@ export function App() {
   ])
 
   // All hooks stay above the `!initialized` early return below (Rules of Hooks).
+  const protectedBranches = useProtectedBranches(activeRepoPath)
   const isIslands = settings.layoutMode === 'islands'
   const railCollapsed = Boolean(settings.railCollapsed)
   const sidebarCollapsed = Boolean(settings.sidebarCollapsed)
@@ -432,7 +434,7 @@ export function App() {
         )}
       >
         {/* Top single-line modern toolbar */}
-        <TopToolbar />
+        <TopToolbar protectedBranches={protectedBranches} />
 
         {/* Optional browser-style repository tabs (replaces the left rail) */}
         {useRepoTabs && <RepoTabs animateEnter={animateNavEnter} />}
@@ -541,7 +543,7 @@ export function App() {
                       : 'opacity-100 translate-x-0'
                   )}
                 >
-                  <RepoSidebar />
+                  <RepoSidebar protectedBranches={protectedBranches} />
                 </div>
               </div>
 

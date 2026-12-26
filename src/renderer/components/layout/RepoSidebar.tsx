@@ -50,6 +50,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppTooltip } from '@renderer/components/ui/primitives'
 import { cn, splitFilePath } from '@renderer/utils/cn'
+import { BranchProtectionLock } from './BranchProtection'
 
 function SectionHeader({
   title,
@@ -227,6 +228,7 @@ const ctxDangerCls =
 const RefTree = memo(function RefTree({
   refs,
   repoPath,
+  protectedBranches,
   sections,
   activeStashRef,
   onToggleSection,
@@ -235,6 +237,7 @@ const RefTree = memo(function RefTree({
 }: {
   refs: RepoRefs | null
   repoPath: string | null
+  protectedBranches?: ReadonlySet<string>
   sections: SectionsState
   /** The sidebar's scroll container (state, not a ref, so lists re-render once it mounts) */
   scrollEl: HTMLElement | null
@@ -242,7 +245,7 @@ const RefTree = memo(function RefTree({
   onToggleSection: (key: SectionKey) => void
   act: (action: RefTreeAction) => void
 }) {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const hasRemote = (refs?.remotes.length ?? 0) > 0
   const ctx = (kind: RefCtxTarget['kind'], id: string) => ({ [CTX_ATTR]: `${kind}:${id}` })
 
@@ -291,6 +294,11 @@ const RefTree = memo(function RefTree({
                   <GitBranch className="h-3 w-3 shrink-0 text-fg-muted" />
                 )}
                 <span className="truncate flex-1">{b.name}</span>
+                {b.upstream && b.upstreamRef && protectedBranches?.has(b.upstreamRef) && (
+                  <BranchProtectionLock
+                    description={fmt(t.nav.tracksProtectedBranch, { branch: b.upstream })}
+                  />
+                )}
                 {(b.ahead > 0 || b.behind > 0) && (
                   <span className="shrink-0 font-mono text-[10px] text-fg-muted">
                     {b.ahead > 0 ? `↑${b.ahead}` : ''}
@@ -330,7 +338,10 @@ const RefTree = memo(function RefTree({
                     className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary text-left"
                   >
                     <Cloud className="h-3 w-3 shrink-0 text-fg-muted" />
-                    <span className="truncate">{b.name}</span>
+                    <span className="flex-1 truncate">{b.name}</span>
+                    {protectedBranches?.has(b.fullName) && (
+                      <BranchProtectionLock description={t.nav.protectedRemoteBranch} />
+                    )}
                   </button>
                 )}
               />
@@ -579,7 +590,7 @@ const RefTree = memo(function RefTree({
   )
 })
 
-export function RepoSidebar() {
+export function RepoSidebar({ protectedBranches }: { protectedBranches?: ReadonlySet<string> }) {
   const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
@@ -1216,6 +1227,7 @@ export function RepoSidebar() {
             <RefTree
               refs={treeRefs}
               repoPath={treeRepoPath}
+              protectedBranches={treeRepoPath === repoPath ? protectedBranches : undefined}
               sections={sections}
               activeStashRef={activeStashRef}
               onToggleSection={toggleSection}
