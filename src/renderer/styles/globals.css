@@ -235,7 +235,8 @@ textarea::selection {
   background-clip: content-box;
 }
 
-*:hover::-webkit-scrollbar-thumb {
+*:hover::-webkit-scrollbar-thumb,
+.is-scrolling::-webkit-scrollbar-thumb {
   background-color: var(--border-default);
 }
 
