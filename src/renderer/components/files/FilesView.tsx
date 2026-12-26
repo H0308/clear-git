@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import hljs from 'highlight.js'
@@ -18,6 +19,7 @@ import {
   FolderTree,
   History,
   Loader2,
+  MoreHorizontal,
   RefreshCw,
   RotateCcw,
   Save,
@@ -28,10 +30,14 @@ import {
 import type { FileStatusKind, RepoFileContent, RepoFsEntry } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { Button } from '@renderer/components/ui/primitives'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon, FolderTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { cn, formatBytes, splitFilePath } from '@renderer/utils/cn'
+
+const FILE_TREE_MIN_PX = 220
+const FILE_EDITOR_MIN_PERCENT = 48
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -366,6 +372,7 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
 
 export function FilesView() {
   const { t, fmt } = useI18n()
+  const fileTreePane = usePanelMinSize(FILE_TREE_MIN_PX, 18, 100 - FILE_EDITOR_MIN_PERCENT)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const defaultWordWrap = useAppStore((s) => s.settings.wordWrap)
@@ -899,48 +906,85 @@ export function FilesView() {
 
   if (!repoPath) return null
 
+  const treeActions = [
+    { label: t.files.collapseAll, icon: ChevronsDownUp, run: () => setExpandedDirs(new Set()) },
+    { label: t.files.refresh, icon: RefreshCw, run: () => void refreshTree() },
+    {
+      label: t.toolbar.showInExplorer,
+      icon: FolderOpen,
+      run: () => void window.gitDesktop.showInExplorer(repoPath)
+    }
+  ]
+  const treeActionClass =
+    'h-6 w-6 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+
   return (
-    <div className={cn('flex h-full flex-col bg-bg-app', isIslands && 'island-card')}>
+    <div
+      ref={fileTreePane.ref}
+      className={cn('flex h-full flex-col bg-bg-app', isIslands && 'island-card')}
+    >
       <PanelGroup direction="horizontal" autoSaveId="files-explorer-split" className="h-full">
         {/* Left: Modern Directory Tree Explorer */}
         <Panel
-          defaultSize={25}
-          minSize={18}
-          maxSize={46}
-          className="flex flex-col bg-bg-sidebar/40 min-w-0"
+          id="files-explorer-tree"
+          defaultSize={Math.max(25, fileTreePane.minSize)}
+          minSize={fileTreePane.minSize}
+          maxSize={Math.max(46, fileTreePane.minSize)}
+          className="files-explorer-pane flex min-w-0 flex-col bg-bg-sidebar/40"
         >
           {/* Explorer Header */}
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3">
-            <span className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-fg-primary">
+          <div className="files-explorer-header flex h-10 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs font-semibold text-fg-primary">
               <FolderTree className="h-3.5 w-3.5 shrink-0 text-accent" />
-              <span className="truncate">{repoName}</span>
+              <span className="min-w-0 truncate" title={repoName}>
+                {repoName}
+              </span>
             </span>
-            <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setExpandedDirs(new Set())}
-                title={t.files.collapseAll}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-              >
-                <ChevronsDownUp className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void refreshTree()}
-                title={t.files.refresh}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void window.gitDesktop.showInExplorer(repoPath)}
-                title={t.toolbar.showInExplorer}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-              </button>
+            <div className="files-explorer-actions flex shrink-0 items-center gap-0.5">
+              {treeActions.map(({ label, icon: Icon, run }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={run}
+                  aria-label={label}
+                  title={label}
+                  className={cn('flex', treeActionClass)}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              ))}
             </div>
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label={t.toolbar.moreActions}
+                  title={t.toolbar.moreActions}
+                  className={cn('files-explorer-more max-w-full', treeActionClass)}
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" />
+                </button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  align="end"
+                  sideOffset={6}
+                  hideWhenDetached
+                  className="ui-popover-anim z-50 rounded-lg border border-border-default bg-bg-elevated p-1 text-xs shadow-popover"
+                >
+                  {treeActions.map(({ label, icon: Icon, run }) => (
+                    <DropdownMenu.Item
+                      key={label}
+                      onSelect={run}
+                      className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover"
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                      {label}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
           </div>
 
           {/* Quick File Search */}
@@ -1149,7 +1193,11 @@ export function FilesView() {
         <PanelResizeHandle className="w-[1px]" />
 
         {/* Right: Modern Pill Tabs + Inline Editor / Preview */}
-        <Panel defaultSize={75} minSize={48} className="files-viewer-pane flex flex-col min-w-0 bg-bg-app">
+        <Panel
+          id="files-explorer-editor"
+          minSize={FILE_EDITOR_MIN_PERCENT}
+          className="files-viewer-pane flex min-w-0 flex-col bg-bg-app"
+        >
           {/* Modern Floating Pill Tabs Bar */}
           {openTabs.length > 0 && (
             <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-subtle bg-bg-sidebar/45 px-1.5">

@@ -662,6 +662,29 @@ html[data-glass='on'][data-theme='light'] .ui-tooltip-anim {
   }
 }
 
+.files-explorer-pane {
+  container: files-explorer / inline-size;
+}
+
+.files-explorer-more {
+  display: none;
+}
+
+@container files-explorer (max-width: 144px) {
+  .files-explorer-header {
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+
+  .files-explorer-actions {
+    display: none;
+  }
+
+  .files-explorer-more {
+    display: flex;
+  }
+}
+
 .files-viewer-pane {
   container-type: inline-size;
 }
