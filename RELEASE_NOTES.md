@@ -20,6 +20,7 @@ ClearGit **v0.2.1** adds model and reasoning controls to the AI Assistant and im
 - Fixed a CI type-check failure by updating the Git engine verification script to await terminal profile detection and session creation.
 - The file tree retains usable width in narrow windows. The file tab strip keeps the active tab in view and supports horizontal scrolling with the mouse wheel.
 - Open a working copy directly in Project Files from the changed-file context menu or from diff headers in commit history, file history, stashes, and pull requests. The editor opens the matching file tab when the file exists locally.
+- Added a customizable **Discard** button to the top toolbar. Its confirmation dialog lets you toggle categories or select individual files, with tracked unstaged changes selected by default and untracked files left unchecked until opted in (moved to the system Trash when selected). Staged and conflicted files are preserved, and the working tree status is rechecked before discarding.
 - Tooltips appear near the pointer, skip duplicate text when a label is fully visible, and use the frosted-glass style when enabled. Empty-state text is centered in Issues, Pull Requests, and CI/CD.
 - The new [ClearGit website and documentation](https://h0308.github.io/clear-git/) provide a feature tour, platform downloads, and setup guides.
 
@@ -60,6 +61,7 @@ ClearGit **v0.2.1** 在 AI 助手侧栏加入模型与思考程度切换，并�
 - 修复 Git 引擎校验脚本未等待终端配置探测和会话创建而导致的 CI 类型检查失败。
 - 窄窗口下文件树保留可用宽度。文件标签支持通过鼠标滚轮横向浏览，当前标签会自动滚入视野。
 - 可从变更文件右键菜单，以及提交历史、文件历史、储藏和 PR 的差异视图直接打开本地工作区文件，并切换到内置编辑器的对应标签。
+- 顶部工具栏新增可自定义显示的「丢弃更改」入口，点击后可在确认弹窗中按类别切换或逐个勾选文件。默认勾选已跟踪的未暂存更改，未跟踪新文件默认不勾选并在选中后移至系统回收站；已暂存和冲突文件会被保留，执行前会重新校验工作区状态是否变化。
 - 悬停提示显示在指针附近，已完整显示的文字不会重复提示，开启磨砂玻璃时提示也会使用相同效果。Issue、PR 和 CI/CD 的空状态文字换行后会居中。
 - 新增 [ClearGit 官网与文档中心](https://h0308.github.io/clear-git/)，提供功能预览、各平台下载和配置指南。
 
