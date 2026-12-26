@@ -24,6 +24,14 @@ import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { applyAppearanceToDocument } from '@renderer/utils/appearance'
 import { cn } from '@renderer/utils/cn'
 
+const ASSISTANT_MIN_WIDTH = 300
+const ASSISTANT_MAX_WIDTH = 600
+/** Cap relative to the window so narrow windows keep a usable main view */
+const ASSISTANT_MAX_VW = 35
+
+const assistantWidthCss = (width: number) =>
+  `clamp(${ASSISTANT_MIN_WIDTH}px, ${width}px, ${ASSISTANT_MAX_VW}vw)`
+
 export function App() {
   const { t, fmt } = useI18n()
   const initApp = useAppStore((s) => s.initApp)
@@ -63,6 +71,10 @@ export function App() {
   const sidebarInnerRef = useRef<HTMLDivElement>(null)
   const notifiedVersionRef = useRef<string | null>(null)
 
+  const [assistantWidth, setAssistantWidth] = useState(360)
+  const [draggingAssistant, setDraggingAssistant] = useState(false)
+  const assistantElRef = useRef<HTMLDivElement>(null)
+
   useEffect(() => {
     const saved = settings.panelSizes.rail
     if (saved && saved >= 180 && saved <= 340) {
@@ -78,6 +90,13 @@ export function App() {
       setSidebarWidth(320)
     }
   }, [settings.panelSizes.sidebar])
+
+  useEffect(() => {
+    const saved = settings.panelSizes.assistant
+    if (saved && saved >= ASSISTANT_MIN_WIDTH && saved <= ASSISTANT_MAX_WIDTH) {
+      setAssistantWidth(saved)
+    }
+  }, [settings.panelSizes.assistant])
 
   const startRailResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -171,6 +190,57 @@ export function App() {
         panelSizes: {
           ...useAppStore.getState().settings.panelSizes,
           sidebar: latestW
+        }
+      })
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  // The panel sits on the right, so dragging left widens it
+  const startAssistantResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const startX = e.clientX
+    // Start from the rendered width: the vw cap can hold it below the stored value
+    const startW = assistantElRef.current?.getBoundingClientRect().width ?? assistantWidth
+    const maxW = Math.max(
+      ASSISTANT_MIN_WIDTH,
+      Math.min(ASSISTANT_MAX_WIDTH, (window.innerWidth * ASSISTANT_MAX_VW) / 100)
+    )
+    setDraggingAssistant(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    let latestW = Math.round(startW)
+    let rafId = 0
+
+    const applyWidth = () => {
+      rafId = 0
+      if (assistantElRef.current) assistantElRef.current.style.width = assistantWidthCss(latestW)
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      latestW = Math.round(
+        Math.min(maxW, Math.max(ASSISTANT_MIN_WIDTH, startW - (ev.clientX - startX)))
+      )
+      if (!rafId) rafId = requestAnimationFrame(applyWidth)
+    }
+
+    const onUp = () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      applyWidth()
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      setAssistantWidth(latestW)
+      setDraggingAssistant(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      void updateSettings({
+        panelSizes: {
+          ...useAppStore.getState().settings.panelSizes,
+          assistant: latestW
         }
       })
     }
@@ -515,7 +585,37 @@ export function App() {
               </div>
 
               {/* Zone 3b: AI assistant side panel */}
-              {assistantOpen && aiEnabled && <AssistantPanel />}
+              {assistantOpen && aiEnabled && (
+                <>
+                  {/* Resize handle / Islands gap between main workspace and the assistant */}
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    onPointerDown={startAssistantResize}
+                    className={cn(
+                      'group relative z-20 shrink-0 cursor-col-resize select-none',
+                      isIslands
+                        ? 'w-2 bg-transparent'
+                        : 'w-0 before:absolute before:inset-y-0 before:-left-[3px] before:-right-[4px] before:content-[""]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
+                        isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
+                        draggingAssistant ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                      )}
+                    />
+                  </div>
+                  <div
+                    ref={assistantElRef}
+                    style={{ width: assistantWidthCss(assistantWidth) }}
+                    className="h-full shrink-0"
+                  >
+                    <AssistantPanel />
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

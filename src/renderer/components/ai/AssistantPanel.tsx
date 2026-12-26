@@ -349,9 +349,9 @@ export function AssistantPanel() {
   return (
     <aside
       className={cn(
-        // Narrower on small windows so the main view keeps usable width at 1024px
-        'flex h-full w-[clamp(300px,30vw,400px)] shrink-0 flex-col bg-bg-app',
-        isIslands ? 'island-card ml-2' : 'border-l border-border-subtle'
+        // Width and the Islands gap come from the resizable wrapper in App.tsx
+        'flex h-full w-full flex-col bg-bg-app',
+        isIslands ? 'island-card' : 'border-l border-border-subtle'
       )}
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-3">

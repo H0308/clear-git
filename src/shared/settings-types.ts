@@ -30,6 +30,8 @@ export interface PanelSizes {
   changesList?: number
   historyList?: number
   logDrawerHeight?: number
+  /** AI assistant side panel width (px) */
+  assistant?: number
 }
 
 export interface GlobalGitIdentity {
@@ -200,6 +202,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     sidebar: 224,
     changesList: 320,
     historyList: 54,
-    logDrawerHeight: 220
+    logDrawerHeight: 220,
+    assistant: 360
   }
 }
