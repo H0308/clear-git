@@ -134,7 +134,7 @@ export function OnboardingModal() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
           <Dialog.Content className="ui-dialog-anim pointer-events-auto flex max-h-[86vh] w-[680px] max-w-[92vw] flex-col overflow-hidden rounded-xl border border-border-default bg-bg-elevated shadow-modal focus:outline-none">
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-bg-sidebar px-5 py-3.5">
+            <div className="glass-pane-tint flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-bg-sidebar px-5 py-3.5">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="inline-flex items-center gap-1.5 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
                   <Compass className="h-3.5 w-3.5" />
@@ -177,7 +177,7 @@ export function OnboardingModal() {
             </div>
 
             {/* Body */}
-            <div className="flex-1 overflow-y-auto bg-bg-app p-5">
+            <div className="glass-pane-clear flex-1 overflow-y-auto bg-bg-app p-5">
               <div key={step} className="ui-overlay-anim space-y-4">
                 {/* Step Title Hero */}
                 <div className="flex items-start gap-3.5">
@@ -571,7 +571,7 @@ export function OnboardingModal() {
             </div>
 
             {/* Footer */}
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border-subtle bg-bg-sidebar px-5 py-3">
+            <div className="glass-pane-tint flex shrink-0 items-center justify-between gap-3 border-t border-border-subtle bg-bg-sidebar px-5 py-3">
               <button
                 type="button"
                 onClick={finishAndClose}

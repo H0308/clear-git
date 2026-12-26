@@ -1613,9 +1613,9 @@ function CommandPaletteModal() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
+        <Dialog.Overlay className={overlayCls} />
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-[16vh] px-4 pointer-events-none">
-          <Dialog.Content className="pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated shadow-modal overflow-hidden focus:outline-none">
+          <Dialog.Content className="ui-dialog-anim pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated shadow-modal overflow-hidden focus:outline-none">
           <div className="flex items-center gap-2.5 border-b border-border-subtle px-3.5 py-2.5">
             <Search className="h-4 w-4 text-fg-muted shrink-0" />
             <input

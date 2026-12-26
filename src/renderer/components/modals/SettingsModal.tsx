@@ -546,7 +546,7 @@ export function SettingsModal() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
           <Dialog.Content className="ui-dialog-anim pointer-events-auto flex h-[620px] max-h-[88vh] w-[780px] max-w-[92vw] overflow-hidden rounded-xl border border-border-default bg-bg-elevated shadow-modal focus:outline-none">
           {/* Left Settings Nav */}
-          <div className="flex w-[204px] shrink-0 flex-col border-r border-border-subtle bg-bg-sidebar p-3">
+          <div className="glass-pane-tint flex w-[204px] shrink-0 flex-col border-r border-border-subtle bg-bg-sidebar p-3">
             <div className="mb-3 flex items-center gap-2 px-2 py-1 text-sm font-semibold text-fg-primary">
               <Settings className="h-4 w-4 text-accent" />
               <Dialog.Title>{t.settings.title}</Dialog.Title>
@@ -580,7 +580,7 @@ export function SettingsModal() {
           </div>
 
           {/* Right Settings Content */}
-          <div className="flex flex-1 flex-col min-w-0 bg-bg-app">
+          <div className="glass-pane-clear flex flex-1 flex-col min-w-0 bg-bg-app">
             <div className="flex h-11 shrink-0 items-center justify-between border-b border-border-subtle px-5">
               <span className="text-sm font-semibold text-fg-primary">
                 {navItems.find((i) => i.id === tab)?.label}

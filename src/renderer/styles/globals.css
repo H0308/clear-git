@@ -424,6 +424,16 @@ html[data-glass='on'] .ui-drawer-anim {
   -webkit-backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
 }
 
+/* 大对话框内层分区：磨砂模式下不再叠加整块半透明底色，否则总不透明度约 90%，背后的模糊透不出来。
+   内容区完全透明，只保留弹层自身的 --bg-elevated；导航、页眉、页脚保留一层淡色以区分结构。 */
+html[data-glass='on'] .glass-pane-clear {
+  background-color: transparent;
+}
+
+html[data-glass='on'] .glass-pane-tint {
+  background-color: color-mix(in srgb, var(--bg-sidebar) 40%, transparent);
+}
+
 html[data-glass='on'] .ui-tooltip-anim {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
