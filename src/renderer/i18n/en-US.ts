@@ -314,6 +314,7 @@ export const enUS: TranslationSchema = {
     runningTask: 'Running: {label}',
     commandLog: 'Command Log',
     logCanceled: 'Canceled (switched to another repository)',
+    logWaitingOutput: 'Running, waiting for output…',
     integratedTerminal: 'Terminal',
     switchShellType: 'Switch Terminal Shell',
     newTerminalTab: 'New Terminal Tab',

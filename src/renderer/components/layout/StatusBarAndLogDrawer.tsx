@@ -18,6 +18,68 @@ import { cn } from '@renderer/utils/cn'
 
 type LogFilter = 'all' | 'write' | 'error'
 
+/**
+ * Expanded output of one command log entry. While the command runs, the box follows new output
+ * like a terminal (unless the user scrolled up to read). Git writes progress and hints to stderr
+ * even when it succeeds, so stderr is only tinted red for a failed command.
+ */
+function LogOutput({
+  stdout,
+  stderr,
+  running,
+  failed,
+  waitingLabel
+}: {
+  stdout: string
+  stderr: string
+  running: boolean
+  failed: boolean
+  waitingLabel: string
+}) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const followRef = useRef(true)
+  const err = stderr.trim()
+  const out = stdout.trim()
+
+  useEffect(() => {
+    const el = boxRef.current
+    if (el && running && followRef.current) el.scrollTop = el.scrollHeight
+  }, [stdout, stderr, running])
+
+  return (
+    <div
+      ref={boxRef}
+      onScroll={(e) => {
+        const el = e.currentTarget
+        followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+      }}
+      className="mt-1.5 ml-5 max-h-[260px] space-y-1 overflow-y-auto rounded-md border border-border-subtle bg-bg-app p-2 selectable"
+    >
+      {err && (
+        <pre
+          className={cn(
+            'whitespace-pre-wrap break-words text-[11px] leading-relaxed',
+            failed ? 'text-status-deleted' : 'text-fg-secondary'
+          )}
+        >
+          {err}
+        </pre>
+      )}
+      {out && (
+        <pre className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-fg-secondary">
+          {out}
+        </pre>
+      )}
+      {running && !err && !out && (
+        <div className="flex items-center gap-1.5 font-sans text-2xs text-fg-muted">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          {waitingLabel}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function StatusBarAndLogDrawer() {
   const { t, fmt } = useI18n()
   const settings = useAppStore((s) => s.settings)
@@ -36,7 +98,15 @@ export function StatusBarAndLogDrawer() {
   const pushToast = useAppStore((s) => s.pushToast)
 
   const [filter, setFilter] = useState<LogFilter>('all')
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  // Failed commands start expanded, everything else collapsed; a click flips that default per entry
+  const [toggledIds, setToggledIds] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleExpanded = (id: string) =>
+    setToggledIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   const [drawerHeight, setDrawerHeight] = useState(settings.panelSizes.logDrawerHeight ?? 240)
   const [resizing, setResizing] = useState(false)
   const [hasOpenedDrawer, setHasOpenedDrawer] = useState(logDrawerOpen)
@@ -248,13 +318,14 @@ export function StatusBarAndLogDrawer() {
                   </div>
                 ) : (
                   filteredLogs.map((log) => {
-                    const isExpanded = expandedId === log.id || log.status === 'error'
+                    const isExpanded = (log.status === 'error') !== toggledIds.has(log.id)
                     const hasOutput = Boolean(log.stdout.trim() || log.stderr.trim())
                     return (
                       <div key={log.id} className="px-3 py-1.5 hover:bg-bg-hover/40">
                         <button
                           type="button"
-                          onClick={() => setExpandedId(expandedId === log.id ? null : log.id)}
+                          onClick={() => toggleExpanded(log.id)}
+                          aria-expanded={isExpanded}
                           className="flex w-full items-center gap-2 text-left"
                         >
                           {log.status === 'running' ? (
@@ -299,19 +370,14 @@ export function StatusBarAndLogDrawer() {
                           )}
                         </button>
 
-                        {isExpanded && hasOutput && (
-                          <div className="mt-1.5 ml-5 space-y-1 rounded-md bg-bg-app p-2 border border-border-subtle selectable">
-                            {log.stderr.trim() && (
-                              <pre className="whitespace-pre-wrap break-all text-status-deleted text-[11px] leading-relaxed">
-                                {log.stderr.trim()}
-                              </pre>
-                            )}
-                            {log.stdout.trim() && (
-                              <pre className="whitespace-pre-wrap break-all text-fg-secondary text-[11px] leading-relaxed">
-                                {log.stdout.trim()}
-                              </pre>
-                            )}
-                          </div>
+                        {isExpanded && (hasOutput || log.status === 'running') && (
+                          <LogOutput
+                            stdout={log.stdout}
+                            stderr={log.stderr}
+                            running={log.status === 'running'}
+                            failed={log.status === 'error'}
+                            waitingLabel={t.statusbar.logWaitingOutput}
+                          />
                         )}
                       </div>
                     )

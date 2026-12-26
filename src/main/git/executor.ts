@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { StringDecoder } from 'node:string_decoder'
 import type { CommandLogEntry } from '@shared/git-types'
 
 /** Marks reads started on behalf of the renderer's *active* repository (see `runForegroundRead`). */
@@ -55,10 +56,46 @@ type LogListener = (entry: CommandLogEntry) => void
 const MAX_LOG_HISTORY = 300
 const MAX_LOG_TEXT_LEN = 4000
 
+/** Keeps the head (what the command started with) and the tail (where errors and results land). */
 function truncateLog(text: string): string {
   if (text.length <= MAX_LOG_TEXT_LEN) return text
-  return `${text.slice(0, MAX_LOG_TEXT_LEN)}\n... (${text.length - MAX_LOG_TEXT_LEN} chars truncated)`
+  const head = 1200
+  const tail = MAX_LOG_TEXT_LEN - head
+  return `${text.slice(0, head)}\n... (${text.length - MAX_LOG_TEXT_LEN} chars truncated) ...\n${text.slice(-tail)}`
 }
+
+/**
+ * Applies terminal carriage-return semantics: git redraws progress ("Updating files: 8% ...\r
+ * Updating files: 9% ...\r") on one line, which reads as one run-on paragraph when shown raw.
+ * Each line keeps only its last non-empty segment; a trailing `\r` is preserved so text appended
+ * later (live streaming) still overwrites it. Log copies only — never applied to parsed stdout.
+ */
+function collapseCarriageReturns(text: string): string {
+  if (!text.includes('\r')) return text
+  return text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => {
+      if (!line.includes('\r')) return line
+      const parts = line.split('\r')
+      let i = parts.length - 1
+      while (i > 0 && parts[i] === '') i--
+      return parts[i] + (i < parts.length - 1 ? '\r' : '')
+    })
+    .join('\n')
+}
+
+/** Final, display-ready log text */
+const formatLogText = (text: string) =>
+  truncateLog(collapseCarriageReturns(text).replace(/\r/g, ''))
+
+/** Running commands push their output to the log this often */
+const LIVE_LOG_INTERVAL_MS = 200
+/** Live output keeps only its tail: enough for the latest progress and messages */
+const LIVE_LOG_TAIL_LEN = 8000
+
+const liveTail = (text: string) =>
+  text.length > LIVE_LOG_TAIL_LEN ? text.slice(-LIVE_LOG_TAIL_LEN) : text
 
 function formatArgForDisplay(arg: string): string {
   if (/[\s"'`\\]/.test(arg)) {
@@ -189,11 +226,60 @@ export class GitExecutor {
       let stdoutSize = 0
       let stderrSize = 0
 
+      // Live output for logged commands: decoded incrementally (multi-byte safe), progress lines
+      // collapsed, tail-capped, and pushed to the log at most every LIVE_LOG_INTERVAL_MS while running.
+      const live = skipLog
+        ? null
+        : {
+            out: '',
+            err: '',
+            outDecoder: new StringDecoder('utf8'),
+            errDecoder: new StringDecoder('utf8'),
+            timer: null as NodeJS.Timeout | null,
+            finished: false
+          }
+      const flushLive = (): void => {
+        if (!live || live.finished) return
+        live.timer = null
+        this.emitLog({
+          id,
+          repoPath: cwd,
+          command: displayCommand,
+          args: finalArgs,
+          cwd,
+          startedAt,
+          durationMs: Date.now() - startedAt,
+          exitCode: null,
+          stdout: live.out.replace(/\r/g, ''),
+          stderr: live.err.replace(/\r/g, ''),
+          isWrite,
+          status: 'running'
+        })
+      }
+      const appendLive = (stream: 'out' | 'err', chunk: Buffer): void => {
+        if (!live || live.finished) return
+        if (stream === 'out') {
+          live.out = liveTail(collapseCarriageReturns(live.out + live.outDecoder.write(chunk)))
+        } else {
+          live.err = liveTail(collapseCarriageReturns(live.err + live.errDecoder.write(chunk)))
+        }
+        if (!live.timer) live.timer = setTimeout(flushLive, LIVE_LOG_INTERVAL_MS)
+      }
+      const stopLive = (): void => {
+        if (!live) return
+        live.finished = true
+        if (live.timer) {
+          clearTimeout(live.timer)
+          live.timer = null
+        }
+      }
+
       child.stdout.on('data', (chunk: Buffer) => {
         if (stdoutSize < maxOutputBytes) {
           stdoutChunks.push(chunk)
           stdoutSize += chunk.length
         }
+        appendLive('out', chunk)
       })
 
       child.stderr.on('data', (chunk: Buffer) => {
@@ -201,6 +287,7 @@ export class GitExecutor {
           stderrChunks.push(chunk)
           stderrSize += chunk.length
         }
+        appendLive('err', chunk)
       })
 
       // A killed read must settle as "canceled" (quietly logged), never as a git failure
@@ -209,6 +296,7 @@ export class GitExecutor {
         if (!tracked) return false
         this.foregroundChildren.delete(tracked)
         if (!tracked.canceled) return false
+        stopLive()
         // `error` and `close` can both fire for a killed child: settle once
         if (canceledSettled) return true
         canceledSettled = true
@@ -236,6 +324,7 @@ export class GitExecutor {
 
       child.on('error', (err) => {
         if (settleCanceled()) return
+        stopLive()
         const durationMs = Date.now() - startedAt
         if (!skipLog) {
           this.emitLog({
@@ -258,6 +347,7 @@ export class GitExecutor {
 
       child.on('close', (code) => {
         if (settleCanceled()) return
+        stopLive()
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
         const stdout = Buffer.concat(stdoutChunks).toString('utf-8')
@@ -274,8 +364,8 @@ export class GitExecutor {
             startedAt,
             durationMs,
             exitCode,
-            stdout: truncateLog(stdout),
-            stderr: truncateLog(stderr),
+            stdout: formatLogText(stdout),
+            stderr: formatLogText(stderr),
             isWrite,
             status: ok ? 'success' : 'error'
           })

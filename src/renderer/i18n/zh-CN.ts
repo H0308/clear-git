@@ -310,6 +310,7 @@ export const zhCN = {
     runningTask: '正在执行：{label}',
     commandLog: '命令日志',
     logCanceled: '已取消（已切换到其他仓库）',
+    logWaitingOutput: '正在执行，等待输出…',
     integratedTerminal: '集成终端',
     switchShellType: '切换当前终端类型',
     newTerminalTab: '新建终端标签',

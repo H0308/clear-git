@@ -901,8 +901,11 @@ export function ChangesView() {
           isIslands ? 'island-card bg-bg-sidebar' : 'bg-bg-sidebar/40'
         )}
       >
+        {/* Scroll wrapper (the Panel itself clips): when the column is too short for the lists'
+            minimum height plus the commit form, the column scrolls instead of squashing the lists */}
+        <div className="flex h-full min-h-0 flex-col overflow-y-auto overflow-x-hidden">
         {(status.isMerging || status.isRebasing || status.isCherryPicking || status.isReverting) && (
-          <div className="border-b border-status-modified/30 bg-status-modifiedBg px-3 py-2 text-[11px] text-status-modified space-y-2">
+          <div className="shrink-0 border-b border-status-modified/30 bg-status-modifiedBg px-3 py-2 text-[11px] text-status-modified space-y-2">
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>
@@ -970,8 +973,9 @@ export function ChangesView() {
           </div>
         )}
 
-        {/* Dual vertical file lists */}
-        <div className="flex-1 min-h-0">
+        {/* Dual vertical file lists. Never shorter than 140px: at the split's 22% minimum that still
+            leaves each section ≥ 30px, enough for its (shrinkable, ≥ 28px) header */}
+        <div className="flex-1 min-h-[140px]">
           {status.totalChanges === 0 ? (
             <div className="flex h-full flex-col items-center justify-center px-6 text-center">
               <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-status-addedBg text-status-added">
@@ -984,7 +988,7 @@ export function ChangesView() {
             <PanelGroup direction="vertical" autoSaveId="changes-staged-split" className="h-full">
               {/* Unstaged section */}
               <Panel defaultSize={55} minSize={22} className="flex flex-col min-h-0">
-                <div className="flex h-9 shrink-0 items-center justify-between gap-1.5 overflow-hidden border-b border-border-subtle px-2.5 bg-bg-sidebar/70">
+                <div className="flex h-9 min-h-[28px] shrink items-center justify-between gap-1.5 overflow-hidden border-b border-border-subtle px-2.5 bg-bg-sidebar/70">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="whitespace-nowrap text-xs font-semibold text-fg-primary">
                       {t.changes.unstaged}
@@ -1032,7 +1036,7 @@ export function ChangesView() {
 
               {/* Staged section */}
               <Panel defaultSize={45} minSize={22} className="flex flex-col min-h-0">
-                <div className="flex h-9 shrink-0 items-center justify-between gap-1.5 overflow-hidden border-b border-border-subtle px-2.5 bg-bg-sidebar/70">
+                <div className="flex h-9 min-h-[28px] shrink items-center justify-between gap-1.5 overflow-hidden border-b border-border-subtle px-2.5 bg-bg-sidebar/70">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="whitespace-nowrap text-xs font-semibold text-status-added">
                       {t.changes.staged}
@@ -1081,6 +1085,7 @@ export function ChangesView() {
 
         {/* Isolated Commit Form */}
         <CommitFormPanel repoPath={repoPath} stagedCount={stagedList.length} />
+        </div>
       </Panel>
 
       <PanelResizeHandle
