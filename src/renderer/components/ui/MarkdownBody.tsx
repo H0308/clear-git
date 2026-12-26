@@ -254,6 +254,49 @@ function extractGithubAlert(
   return { kind, bodyNodes }
 }
 
+/**
+ * react-markdown keeps the source's line breaks as `"\n"` text nodes between block children
+ * (between `<li>`s, and around the `<p>` / nested list inside a loose list item). List items use
+ * `whitespace-pre-line` so soft line breaks inside their text show up, but that also turns each of
+ * those formatting newlines into an empty line. Dropping whitespace-only text between blocks
+ * removes the gaps and leaves the item's own text (and its line breaks) untouched.
+ */
+const BLOCK_TAGS = new Set([
+  'p',
+  'ul',
+  'ol',
+  'li',
+  'pre',
+  'blockquote',
+  'table',
+  'hr',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6'
+])
+
+/** Overridden elements carry their hast node (react-markdown `passNode`); plain ones are tag strings */
+function isBlockChild(child: React.ReactNode): boolean {
+  if (!React.isValidElement<{ node?: { tagName?: string } }>(child)) return false
+  const tag = typeof child.type === 'string' ? child.type : child.props.node?.tagName
+  return tag !== undefined && BLOCK_TAGS.has(tag)
+}
+
+function stripBlankText(children: React.ReactNode): React.ReactNode[] {
+  const list = React.Children.toArray(children)
+  return list.filter((child, i) => {
+    if (typeof child !== 'string' || child.trim() !== '') return true
+    // Keep spaces between inline content ("**a** **b**"); drop them next to a block or at an edge
+    const prev = list[i - 1]
+    const next = list[i + 1]
+    return !(prev === undefined || next === undefined || isBlockChild(prev) || isBlockChild(next))
+  })
+}
+
 function createMarkdownComponents(
   onZoomImage: (src: string, alt: string) => void,
   locale: string
@@ -275,9 +318,15 @@ function createMarkdownComponents(
     p: ({ children }) => (
       <p className="whitespace-pre-line leading-relaxed text-fg-primary/95">{children}</p>
     ),
-    ul: ({ children }) => <ul className="list-disc pl-5 space-y-1">{children}</ul>,
-    ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1">{children}</ol>,
-    li: ({ children }) => <li className="whitespace-pre-line leading-relaxed">{children}</li>,
+    ul: ({ children }) => <ul className="list-disc pl-5 space-y-1">{stripBlankText(children)}</ul>,
+    ol: ({ children }) => (
+      <ol className="list-decimal pl-5 space-y-1">{stripBlankText(children)}</ol>
+    ),
+    li: ({ children }) => (
+      <li className="whitespace-pre-line leading-relaxed [&>p+*]:mt-1">
+        {stripBlankText(children)}
+      </li>
+    ),
     blockquote: ({ children }) => {
       const alert = extractGithubAlert(children)
       if (alert) {
