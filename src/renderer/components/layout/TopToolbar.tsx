@@ -167,7 +167,7 @@ export function TopToolbar() {
       )}
     >
       {/* Left: App icon, repo title & current branch switcher */}
-      <div className="app-no-drag flex items-center gap-2 min-w-0">
+      <div className="app-no-drag flex items-center gap-2 min-w-0 overflow-hidden">
         <span
           title={t.app.name}
           className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10"
@@ -176,15 +176,15 @@ export function TopToolbar() {
         </span>
         {currentRepo ? (
           <>
-            <span className="ml-0.5 text-xs font-semibold text-fg-primary truncate max-w-[160px]">
+            <span className="ml-0.5 min-w-0 shrink-[99] text-xs font-semibold text-fg-primary truncate max-w-[160px]">
               {currentRepo.name}
             </span>
-            <span className="text-fg-subtle">/</span>
+            <span className="shrink-0 text-fg-subtle">/</span>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
                 <button
                   type="button"
-                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-subtle bg-bg-surface px-2 text-xs font-medium text-fg-primary hover:border-border-default hover:bg-bg-hover transition-colors max-w-[200px]"
+                  className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-border-subtle bg-bg-surface px-2 text-xs font-medium text-fg-primary hover:border-border-default hover:bg-bg-hover transition-colors max-w-[200px]"
                 >
                   <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" />
                   <span className="truncate">
@@ -262,7 +262,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <GitBranch className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.newBranch}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.newBranch}</span>
                 </button>
               )}
               {toolbar.merge && (
@@ -274,7 +274,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <GitMerge className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.merge}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.merge}</span>
                 </button>
               )}
               {toolbar.stash && (
@@ -286,7 +286,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <Archive className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.stash}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.stash}</span>
                 </button>
               )}
               {hasWorkflowPrimary && toolbar.discard && (
@@ -302,7 +302,7 @@ export function TopToolbar() {
                   className={cn(actionBtnCls, 'hover:enabled:text-status-deleted')}
                 >
                   <Undo2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.discard}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.discard}</span>
                 </button>
               )}
             </div>
@@ -324,7 +324,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.fetch}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.fetch}</span>
                 </button>
               )}
               {toolbar.pull && (
@@ -336,7 +336,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.pull}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.pull}</span>
                   {(status?.behind ?? 0) > 0 && (
                     <span className="rounded bg-status-modifiedBg px-1 text-[10px] font-mono font-semibold text-status-modified">
                       ↓{status?.behind}
@@ -353,7 +353,7 @@ export function TopToolbar() {
                   className={actionBtnCls}
                 >
                   <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1180px]:inline">{t.toolbar.push}</span>
+                  <span className="hidden min-[1360px]:inline">{t.toolbar.push}</span>
                   {(status?.ahead ?? 0) > 0 && (
                     <span className="rounded bg-accent-soft px-1 text-[10px] font-mono font-semibold text-accent">
                       ↑{status?.ahead}
