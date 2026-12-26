@@ -21,6 +21,7 @@ import type { DiffHunk, DiffLine, FileDiff } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppTooltip, Button, StatusBadge } from '@renderer/components/ui/primitives'
+import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
 import { cn, formatBytes } from '@renderer/utils/cn'
 
 interface DiffViewerProps {
@@ -481,6 +482,7 @@ export const DiffViewer = React.memo(function DiffViewer({
 
         {/* Diff View Controls */}
         <div className="flex items-center gap-1 shrink-0">
+          <OpenWorkingFileButton path={diff.path} />
           {/* Split / Unified switcher */}
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5">
             <AppTooltip content={t.diff.splitView}>

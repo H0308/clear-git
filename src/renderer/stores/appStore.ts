@@ -7,6 +7,7 @@ import type {
   FileHistoryEntry,
   ReflogEntry,
   RefreshScope,
+  RepoFileContent,
   RepoRefs,
   RepoStatus,
   RepoSummary,
@@ -65,6 +66,7 @@ interface AppState {
 
   // Active workspace data
   activeView: MainViewMode
+  fileToOpen: RepoFileContent | null
   status: RepoStatus | null
   refs: RepoRefs | null
   forgeTarget: ForgeRepoTarget | null
@@ -162,6 +164,7 @@ interface AppState {
   refreshActiveRepo: (scopes?: RefreshScope[]) => Promise<void>
 
   setActiveView: (view: MainViewMode) => void
+  openWorkingFile: (filePath: string) => Promise<void>
   detectForgeTarget: () => Promise<void>
   selectChange: (item: SelectedChangeItem | null) => Promise<void>
   reloadActiveDiff: () => Promise<void>
@@ -283,6 +286,7 @@ interface RepoSnapshotCacheEntry {
 const MAX_REPO_CACHE_SIZE = 20
 const repoSnapshotCache = new Map<string, RepoSnapshotCacheEntry>()
 let repoSwitchSeq = 0
+let openWorkingFileSeq = 0
 let repoSwitchTimer: ReturnType<typeof setTimeout> | null = null
 let persistSwitchTimer: ReturnType<typeof setTimeout> | null = null
 let commitsLoadedForRepo: string | null = null
@@ -314,6 +318,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   repoSummaries: [],
   activeView: 'changes',
+  fileToOpen: null,
   status: null,
   refs: null,
   forgeTarget: null,
@@ -683,6 +688,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         sidebarCollapsed: nextSidebarCollapsed
       },
       loadingRepo: !cached,
+      fileToOpen: null,
       status: cached ? cached.status : null,
       refs: cached ? cached.refs : null,
       forgeTarget: cached ? cached.forgeTarget : null,
@@ -885,7 +891,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setActiveView: (activeView) => {
-    set({ activeView })
+    openWorkingFileSeq += 1
+    set({ activeView, fileToOpen: null })
     const state = get()
     const repoPath = state.settings.activeRepoPath
     if (!repoPath) return
@@ -910,6 +917,21 @@ export const useAppStore = create<AppState>((set, get) => ({
         })
       }
     }
+  },
+
+  openWorkingFile: async (filePath) => {
+    const repoPath = get().settings.activeRepoPath
+    if (!repoPath) return
+    const repoSeq = repoSwitchSeq
+    const requestSeq = ++openWorkingFileSeq
+    const result = await window.gitDesktop.fsReadFile(repoPath, filePath)
+    if (
+      requestSeq !== openWorkingFileSeq ||
+      repoSeq !== repoSwitchSeq ||
+      get().settings.activeRepoPath !== repoPath
+    ) return
+    if (!get().handleGitResult(result) || !result.data) return
+    set({ activeView: 'files', fileToOpen: result.data })
   },
 
   detectForgeTarget: async () => {

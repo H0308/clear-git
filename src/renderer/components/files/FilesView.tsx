@@ -374,6 +374,7 @@ export function FilesView() {
   const { t, fmt } = useI18n()
   const fileTreePane = usePanelMinSize(FILE_TREE_MIN_PX, 18, 100 - FILE_EDITOR_MIN_PERCENT)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const fileToOpen = useAppStore((s) => s.fileToOpen)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const defaultWordWrap = useAppStore((s) => s.settings.wordWrap)
   const tabSize = useAppStore((s) => s.settings.tabSize)
@@ -499,6 +500,15 @@ export function FilesView() {
     [repoPath, handleGitResult]
   )
 
+  const cacheFile = useCallback((relPath: string, data: RepoFileContent) => {
+    setFileCache((prev) => ({ ...prev, [relPath]: data }))
+    if (data.content === undefined) return
+    const content = data.content
+    const eol = content.includes('\r\n') ? '\r\n' : '\n'
+    setEolCache((prev) => ({ ...prev, [relPath]: eol }))
+    setDraftCache((prev) => ({ ...prev, [relPath]: content.replace(/\r\n/g, '\n') }))
+  }, [])
+
   const loadFile = useCallback(
     async (relPath: string, force = false) => {
       if (!repoPath) return
@@ -507,13 +517,7 @@ export function FilesView() {
       try {
         const res = await window.gitDesktop.fsReadFile(repoPath, relPath)
         if (res.ok && res.data) {
-          const data = res.data
-          setFileCache((prev) => ({ ...prev, [relPath]: data }))
-          if (data.content !== undefined) {
-            const eol: '\r\n' | '\n' = data.content.includes('\r\n') ? '\r\n' : '\n'
-            setEolCache((prev) => ({ ...prev, [relPath]: eol }))
-            setDraftCache((prev) => ({ ...prev, [relPath]: data.content!.replace(/\r\n/g, '\n') }))
-          }
+          cacheFile(relPath, res.data)
           setExternalConflictFiles((prev) => {
             if (!prev.has(relPath)) return prev
             const next = new Set(prev)
@@ -527,7 +531,7 @@ export function FilesView() {
         setFileLoading(false)
       }
     },
-    [repoPath, fileCache, handleGitResult]
+    [repoPath, fileCache, handleGitResult, cacheFile]
   )
 
   const saveFile = useCallback(
@@ -605,26 +609,10 @@ export function FilesView() {
     [fileCache]
   )
 
-  // Reset workspace state when active repository changes
+  // The parent mounts a fresh file workspace for each repository.
   useEffect(() => {
-    setDirCache({})
-    setExpandedDirs(new Set())
-    setSearchQuery('')
-    setSearchResults(null)
-    setOpenTabs([])
-    setActiveFile(null)
-    setFileCache({})
-    setDraftCache({})
-    setEolCache({})
-    setExternalConflictFiles(new Set())
-    setFindOpen(false)
-    setFindQuery('')
-    setTreeCtxMenu(null)
-    setTabCtxMenu(null)
-    if (repoPath) {
-      void loadDirectory('')
-    }
-  }, [repoPath]) // eslint-disable-line react-hooks/exhaustive-deps
+    void loadDirectory('')
+  }, [loadDirectory])
 
   // Watch external disk modifications on the active open file:
   // auto-sync if clean, or surface a non-destructive conflict banner if dirty.
@@ -723,7 +711,7 @@ export function FilesView() {
   }, [activeFile, findOpen, isTabDirty, saveFile])
 
   const openFileTab = useCallback(
-    (relPath: string) => {
+    (relPath: string, preloaded?: RepoFileContent) => {
       setOpenTabs((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]))
       setActiveFile(relPath)
       setImageZoomActual(false)
@@ -734,10 +722,19 @@ export function FilesView() {
           : 'source'
       )
       setActiveMatchIdx(0)
-      void loadFile(relPath)
+      if (!fileCache[relPath]) {
+        if (preloaded) cacheFile(relPath, preloaded)
+        else void loadFile(relPath)
+      }
     },
-    [loadFile]
+    [loadFile, fileCache, cacheFile]
   )
+
+  useEffect(() => {
+    if (!fileToOpen || useAppStore.getState().fileToOpen !== fileToOpen) return
+    useAppStore.setState({ fileToOpen: null })
+    openFileTab(fileToOpen.relPath, fileToOpen)
+  }, [fileToOpen, openFileTab])
 
   // Unified batch tab closer with unsaved-changes protection
   const closeTabs = useCallback(

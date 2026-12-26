@@ -14,6 +14,7 @@ import {
   Copy,
   ExternalLink,
   FileClock,
+  FileCode2,
   FolderOpen,
   GitCommitHorizontal,
   Loader2,
@@ -70,6 +71,7 @@ function VirtualFileList({
 }: VirtualFileListProps) {
   const { t, fmt } = useI18n()
   const pushToast = useAppStore((s) => s.pushToast)
+  const openWorkingFile = useAppStore((s) => s.openWorkingFile)
   const parentRef = useRef<HTMLDivElement>(null)
   const [ctxMenu, setCtxMenu] = useState<{ file: FileChange; x: number; y: number } | null>(null)
 
@@ -162,7 +164,7 @@ function VirtualFileList({
                 onContextMenu={(e) => {
                   e.preventDefault()
                   const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 230))
-                  const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 340))
+                  const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 380))
                   setCtxMenu({ file, x, y })
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && onSelect(file)}
@@ -221,7 +223,7 @@ function VirtualFileList({
             style={{ left: ctxMenu.x, top: ctxMenu.y }}
             onPointerDown={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
-            className="ui-context-anim fixed z-[70] min-w-[215px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+            className="ui-context-anim fixed z-[70] max-h-[calc(100vh-16px)] min-w-[215px] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
           >
             {menuIsConflicted && (
               <>
@@ -351,6 +353,17 @@ function VirtualFileList({
 
             <div className="my-1 h-px bg-border-subtle" />
 
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null)
+                void openWorkingFile(menuFile.path)
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <FileCode2 className="h-3.5 w-3.5 text-fg-muted" />
+              {t.changes.openInFiles}
+            </button>
             <button
               type="button"
               onClick={() => {

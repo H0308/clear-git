@@ -579,7 +579,7 @@ export function App() {
                   ) : activeView === 'history' ? (
                     <HistoryView />
                   ) : activeView === 'files' ? (
-                    <FilesView />
+                    <FilesView key={activeRepoPath} />
                   ) : activeView === 'stash' ? (
                     <StashView />
                   ) : activeView === 'reflog' ? (

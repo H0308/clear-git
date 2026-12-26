@@ -47,6 +47,7 @@ import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
+import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
 import { AiItemSummary } from '@renderer/components/ai/AiItemSummary'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
@@ -149,27 +150,31 @@ const PatchBlock = React.memo(function PatchBlock({ file }: { file: ForgeChanged
 
   return (
     <div className="rounded-lg border border-border-default bg-bg-app overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 border-b border-border-subtle bg-bg-sidebar/70 px-3 py-2 text-left text-xs hover:bg-bg-hover"
-      >
-        <span className="flex items-center gap-1.5 min-w-0 font-mono text-fg-primary">
-          {open ? (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-          )}
-          <FileTypeIcon name={file.filename} className="h-3.5 w-3.5" />
-          <span className="truncate">
-            {file.previousFilename ? `${file.previousFilename} → ${file.filename}` : file.filename}
+      <div className="flex items-center gap-1 border-b border-border-subtle bg-bg-sidebar/70 pr-2">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-bg-hover"
+        >
+          <span className="flex items-center gap-1.5 min-w-0 font-mono text-fg-primary">
+            {open ? (
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            )}
+            <FileTypeIcon name={file.filename} className="h-3.5 w-3.5" />
+            <span className="truncate">
+              {file.previousFilename ? `${file.previousFilename} → ${file.filename}` : file.filename}
+            </span>
           </span>
-        </span>
-        <span className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
-          {file.additions > 0 && <span className="text-status-added">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="text-status-deleted">-{file.deletions}</span>}
-        </span>
-      </button>
+          <span className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+            {file.additions > 0 && <span className="text-status-added">+{file.additions}</span>}
+            {file.deletions > 0 && <span className="text-status-deleted">-{file.deletions}</span>}
+          </span>
+        </button>
+        <OpenWorkingFileButton path={file.filename} />
+      </div>
 
       {open && (
         <div className="code-diff-text selectable overflow-x-auto bg-bg-app py-1 text-[11.5px] leading-[1.6]">
