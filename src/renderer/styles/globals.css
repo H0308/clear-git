@@ -186,7 +186,6 @@ input,
 textarea {
   user-select: text;
   -webkit-user-select: text;
-  -webkit-app-region: no-drag;
 }
 
 ::selection {
