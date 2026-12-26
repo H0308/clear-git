@@ -341,7 +341,7 @@ async function run(): Promise<void> {
 
     // 15. Integrated Terminal (real PTY + profile detection)
     const term = new IntegratedTerminalManager()
-    const profiles = term.listProfiles()
+    const profiles = await term.listProfiles()
     const minProfiles = process.platform === 'win32' ? 2 : 1
     assert.ok(
       profiles.length >= minProfiles,
@@ -351,7 +351,7 @@ async function run(): Promise<void> {
     term.subscribe((ev) => {
       if (ev.kind === 'data') termOut += ev.data
     })
-    const sess = term.createSession(TEST_WORK, 'auto', { cols: 80, rows: 20 })
+    const sess = await term.createSession(TEST_WORK, 'auto', { cols: 80, rows: 20 })
     term.write(sess.sessionId, 'git --version\r')
     await new Promise<void>((res) => {
       const check = setInterval(() => {
