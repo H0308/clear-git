@@ -298,7 +298,7 @@ const OriginalPostCard = React.memo(function OriginalPostCard({
 
   return (
     <div className="relative">
-      <span className="absolute -left-5 top-3.5 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 border-accent bg-bg-app" />
+      <span className="surface-solid-app absolute -left-5 top-3.5 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 border-accent" />
       <div className="rounded-xl border border-border-default border-t-2 border-t-accent bg-bg-app shadow-sm overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border-subtle bg-accent-soft px-3.5 py-2 text-2xs">
           <span className="inline-flex flex-wrap items-center gap-1.5 min-w-0">
@@ -451,7 +451,7 @@ const CommentCard = React.memo(function CommentCard({
     ? 'border-accent bg-accent'
     : isOwner
       ? 'border-status-added bg-status-added'
-      : 'border-border-strong bg-bg-elevated'
+      : 'border-border-strong surface-solid-elevated'
 
   const cardBorderCls = isOp
     ? 'border-border-default border-l-[3px] border-l-accent'

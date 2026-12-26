@@ -304,7 +304,7 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
           <div
             style={{ width: gutterWidthPx }}
             aria-hidden="true"
-            className="sticky left-0 z-10 shrink-0 select-none border-r border-border-subtle bg-bg-app py-2.5 pr-3 pl-2 text-right font-code text-[11px] leading-[1.6]"
+            className="surface-solid-app sticky left-0 z-10 shrink-0 select-none border-r border-border-subtle py-2.5 pr-3 pl-2 text-right font-code text-[11px] leading-[1.6]"
           >
             {lines.map((_, idx) => {
               const isMatch = idx === activeMatchLine

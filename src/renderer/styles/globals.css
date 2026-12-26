@@ -426,6 +426,26 @@ html[data-glass='on'] .ui-drawer-anim {
 
 /* 大对话框内层分区：磨砂模式下不再叠加整块半透明底色，否则总不透明度约 90%，背后的模糊透不出来。
    内容区完全透明，只保留弹层自身的 --bg-elevated；导航、页眉、页脚保留一层淡色以区分结构。 */
+/* Layers that cover other content (sticky gutters, timeline dots): glass surfaces are translucent,
+   so these paint the surface over the opaque canvas color to hide what is underneath. */
+.surface-solid-app {
+  background-color: var(--bg-app);
+}
+
+.surface-solid-elevated {
+  background-color: var(--bg-elevated);
+}
+
+html[data-glass='on'] .surface-solid-app {
+  background-color: var(--glass-canvas-a);
+  background-image: linear-gradient(var(--bg-app), var(--bg-app));
+}
+
+html[data-glass='on'] .surface-solid-elevated {
+  background-color: var(--glass-canvas-a);
+  background-image: linear-gradient(var(--bg-elevated), var(--bg-elevated));
+}
+
 html[data-glass='on'] .glass-pane-clear {
   background-color: transparent;
 }

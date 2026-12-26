@@ -109,6 +109,20 @@ const CiLogViewer = React.memo(function CiLogViewer({
   const scrollRef = useRef<HTMLDivElement>(null)
   const lines = useMemo(() => parseCiLogLines(log.text), [log.text])
   const gutterCh = String(lines.length).length + 1
+  // Rows are absolutely positioned, so each is only as wide as its own text: a short row would
+  // scroll away horizontally, taking its sticky line number with it. Every row gets the widest
+  // line's width instead (estimated generously: tabs as 8 columns, wide characters as 2).
+  const contentCh = useMemo(() => {
+    let max = 0
+    for (const line of lines) {
+      let width = 0
+      for (const ch of line.text) {
+        width += ch === '\t' ? 8 : (ch.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1
+      }
+      if (width > max) max = width
+    }
+    return max
+  }, [lines])
 
   const virtualizer = useVirtualizer({
     count: lines.length,
@@ -144,14 +158,21 @@ const CiLogViewer = React.memo(function CiLogViewer({
         </div>
       )}
       <div ref={scrollRef} className="selectable flex-1 overflow-auto font-code text-[11.5px]">
-        <div style={{ height: virtualizer.getTotalSize(), position: 'relative', minWidth: '100%' }}>
+        <div
+          style={{
+            height: virtualizer.getTotalSize(),
+            position: 'relative',
+            // Gutter (gutterCh + 2) + text + the row's 1rem right padding
+            width: `max(100%, calc(${gutterCh + 2 + contentCh}ch + 1rem))`
+          }}
+        >
           {virtualizer.getVirtualItems().map((row) => {
             const line = lines[row.index]
             return (
               <div
                 key={row.index}
                 className={cn(
-                  'absolute left-0 flex w-max min-w-full whitespace-pre pr-4',
+                  'absolute left-0 flex w-full whitespace-pre pr-4',
                   line.tone === 'group' && 'font-semibold text-fg-primary',
                   line.tone === 'error' && 'bg-status-deletedBg text-status-deleted',
                   line.tone === 'warning' && 'bg-status-modifiedBg text-status-modified',
@@ -162,7 +183,7 @@ const CiLogViewer = React.memo(function CiLogViewer({
                 style={{ top: row.start, height: CI_LOG_LINE_HEIGHT, lineHeight: `${CI_LOG_LINE_HEIGHT}px` }}
               >
                 <span
-                  className="sticky left-0 shrink-0 select-none bg-bg-app pr-3 text-right text-fg-subtle"
+                  className="surface-solid-app sticky left-0 shrink-0 select-none pr-3 text-right text-fg-subtle"
                   style={{ width: `${gutterCh + 2}ch` }}
                 >
                   {row.index + 1}
