@@ -500,32 +500,90 @@ export class GitExecutor {
 
   async execBuffer(cwd: string, args: string[]): Promise<Buffer | null> {
     const finalArgs = ['--no-optional-locks', '-c', 'core.quotepath=false', ...args]
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const child = spawn('git', finalArgs, {
         cwd,
         windowsHide: true,
         env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
       })
+      const scope = this.foregroundScope.getStore()
+      const tracked: ForegroundChild | null = scope
+        ? { repoKey: scope.repoKey, child, canceled: false }
+        : null
+      if (tracked) this.foregroundChildren.add(tracked)
+
+      let settled = false
+      let timer: NodeJS.Timeout | null = null
+      const clearTimer = (): void => {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+      }
+      const cleanupTracked = (): void => {
+        if (tracked) this.foregroundChildren.delete(tracked)
+      }
+      const displayCommand = `git ${args.map(redactSecrets).map(formatArgForDisplay).join(' ')}`
+      const settleCanceled = (): boolean => {
+        cleanupTracked()
+        if (!tracked?.canceled) return false
+        clearTimer()
+        if (settled) return true
+        settled = true
+        reject(new GitReadCanceledError(displayCommand))
+        return true
+      }
+
+      timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        clearTimer()
+        cleanupTracked()
+        const message = `GIT_TIMEOUT: command timed out after ${DEFAULT_READ_TIMEOUT_MS}ms`
+        try {
+          child.kill()
+        } catch {
+          // The process may have already exited.
+        }
+        reject(new GitCommandError(message, -1, '', message, displayCommand))
+      }, DEFAULT_READ_TIMEOUT_MS)
+
       const chunks: Buffer[] = []
       let total = 0
       let truncated = false
       const limit = 8 * 1024 * 1024
       child.stdout.on('data', (chunk: Buffer) => {
+        if (settled || truncated) return
         if (total + chunk.length <= limit) {
           chunks.push(chunk)
           total += chunk.length
         } else {
           truncated = true
+          settled = true
+          clearTimer()
+          cleanupTracked()
           try {
             child.kill()
           } catch {
             // ignore
           }
+          resolve(null)
         }
       })
       child.stdin.on('error', () => {})
-      child.on('error', () => resolve(null))
+      child.stderr.resume()
+      child.on('error', () => {
+        if (settleCanceled()) return
+        if (settled) return
+        settled = true
+        clearTimer()
+        resolve(null)
+      })
       child.on('close', (code) => {
+        if (settleCanceled()) return
+        if (settled) return
+        settled = true
+        clearTimer()
         if (code !== 0 || truncated) {
           resolve(null)
           return

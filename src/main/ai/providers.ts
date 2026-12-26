@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
 import Anthropic from '@anthropic-ai/sdk'
-import { GoogleGenAI } from '@google/genai'
+import { GoogleGenAI, type Part } from '@google/genai'
 import {
   AI_PROVIDER_DEFAULT_BASE_URL,
   type AiModelInfo,
@@ -24,14 +24,35 @@ export type AiStreamFn = (
   config: AiProviderConfig,
   apiKey: string | null,
   request: AiChatRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  reportProgress?: () => void
 ) => AsyncIterable<string>
+
+type OpenAiDelta = OpenAI.ChatCompletionChunk['choices'][number]['delta'] & {
+  reasoning?: string
+  reasoning_content?: string
+}
+
+export function openAiDeltaHasProgress(delta: OpenAiDelta): boolean {
+  return Boolean(
+    delta.content ||
+      delta.refusal ||
+      delta.reasoning ||
+      delta.reasoning_content ||
+      delta.tool_calls?.some((call) => call.id || call.function?.name || call.function?.arguments)
+  )
+}
+
+export function geminiPartHasProgress(part: Part): boolean {
+  return Boolean(part.text || part.functionCall || part.thoughtSignature)
+}
 
 async function* streamOpenAi(
   config: AiProviderConfig,
   apiKey: string | null,
   request: AiChatRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  reportProgress?: () => void
 ): AsyncIterable<string> {
   const client = new OpenAI({
     // The SDK refuses an empty key; Ollama ignores it
@@ -56,7 +77,9 @@ async function* streamOpenAi(
     { signal }
   )
   for await (const chunk of stream) {
-    const text = chunk.choices[0]?.delta?.content
+    const delta = chunk.choices[0]?.delta
+    if (delta && openAiDeltaHasProgress(delta)) reportProgress?.()
+    const text = delta?.content
     if (text) yield text
   }
 }
@@ -65,7 +88,8 @@ async function* streamAnthropic(
   config: AiProviderConfig,
   apiKey: string | null,
   request: AiChatRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  reportProgress?: () => void
 ): AsyncIterable<string> {
   const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined })
   const stream = await client.messages.create(
@@ -79,6 +103,9 @@ async function* streamAnthropic(
     { signal }
   )
   for await (const event of stream) {
+    if (event.type === 'content_block_start' || event.type === 'content_block_delta') {
+      reportProgress?.()
+    }
     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
       yield event.delta.text
     }
@@ -89,7 +116,8 @@ async function* streamGemini(
   config: AiProviderConfig,
   apiKey: string | null,
   request: AiChatRequest,
-  signal: AbortSignal
+  signal: AbortSignal,
+  reportProgress?: () => void
 ): AsyncIterable<string> {
   const client = new GoogleGenAI({
     apiKey: apiKey ?? undefined,
@@ -108,6 +136,7 @@ async function* streamGemini(
     }
   })
   for await (const chunk of stream) {
+    if (chunk.candidates?.[0]?.content?.parts?.some(geminiPartHasProgress)) reportProgress?.()
     const text = chunk.text
     if (text) yield text
   }

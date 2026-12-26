@@ -7,6 +7,7 @@ import type {
   AvatarResolveResult,
   AvatarSource
 } from '@shared/git-types'
+import { withProgressTimeout } from '../timeout'
 
 interface CachedAvatarRecord {
   v: number
@@ -90,33 +91,39 @@ function parseCommitsAtomFeed(xml: string): Map<string, string> {
  * Use Electron's net.fetch so requests inherit OS proxy settings (Clash/v2ray/corporate proxy),
  * falling back to Node global fetch outside Electron runtime.
  */
-async function proxyFetch(url: string, headers?: Record<string, string>): Promise<Response> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-  try {
-    const fetchImpl = typeof net?.fetch === 'function' ? net.fetch.bind(net) : fetch
-    return await fetchImpl(url, {
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'ClearGit/0.1',
-        ...headers
-      }
-    })
-  } finally {
-    clearTimeout(timer)
-  }
+function proxyFetch<T>(
+  url: string,
+  read: (response: Response) => Promise<T>,
+  headers?: Record<string, string>
+): Promise<T> {
+  const fetchImpl = typeof net?.fetch === 'function' ? net.fetch.bind(net) : fetch
+  return withProgressTimeout(
+    FETCH_TIMEOUT_MS,
+    new Error('Avatar request timed out'),
+    async (signal) => {
+      const response = await fetchImpl(url, {
+        redirect: 'follow',
+        signal,
+        headers: {
+          'User-Agent': 'ClearGit/0.1',
+          ...headers
+        }
+      })
+      return read(response)
+    }
+  )
 }
 
 async function fetchImageAsDataUrl(url: string): Promise<string | null> {
   try {
-    const res = await proxyFetch(url)
-    if (!res.ok) return null
-    const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (!contentType.startsWith('image/')) return null
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length === 0 || buf.length > MAX_AVATAR_BYTES) return null
-    return `data:${contentType};base64,${buf.toString('base64')}`
+    return await proxyFetch(url, async (res) => {
+      if (!res.ok) return null
+      const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+      if (!contentType.startsWith('image/')) return null
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length === 0 || buf.length > MAX_AVATAR_BYTES) return null
+      return `data:${contentType};base64,${buf.toString('base64')}`
+    })
   } catch {
     return null
   }
@@ -179,10 +186,11 @@ export class AvatarService {
 
   private async fetchAtomMap(url: string): Promise<Map<string, string>> {
     try {
-      const res = await proxyFetch(url, { Accept: 'application/atom+xml, application/xml, text/xml' })
-      if (!res.ok) return new Map()
-      const xml = await res.text()
-      return parseCommitsAtomFeed(xml)
+      return await proxyFetch<Map<string, string>>(
+        url,
+        async (res) => (res.ok ? parseCommitsAtomFeed(await res.text()) : new Map()),
+        { Accept: 'application/atom+xml, application/xml, text/xml' }
+      )
     } catch {
       return new Map()
     }

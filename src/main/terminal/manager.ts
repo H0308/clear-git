@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -19,21 +19,24 @@ interface ActivePtySession {
   ptyProc: pty.IPty
 }
 
-function commandExistsWindows(name: string): string | null {
-  try {
-    const out = execFileSync('where.exe', [name], {
-      encoding: 'utf-8',
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore']
-    })
-    const first = out
-      .split(/\r?\n/)
-      .map((s) => s.trim())
-      .find(Boolean)
-    return first || null
-  } catch {
-    return null
-  }
+const TERMINAL_PROFILE_TIMEOUT_MS = 5_000
+
+function findWindowsCommand(name: string): Promise<string | null | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      'where.exe',
+      [name],
+      { encoding: 'utf-8', windowsHide: true, timeout: TERMINAL_PROFILE_TIMEOUT_MS },
+      (error, stdout) => {
+        if (error) {
+          resolve(error.killed ? undefined : null)
+          return
+        }
+        const matches = stdout.split(/\r?\n/).map((line) => line.trim())
+        resolve(matches.find(Boolean) ?? null)
+      }
+    )
+  })
 }
 
 function findGitBashWindows(): string | null {
@@ -49,13 +52,17 @@ function findGitBashWindows(): string | null {
 }
 
 let cachedProfiles: TerminalProfile[] | null = null
+let pendingProfiles: Promise<TerminalProfile[]> | null = null
 
-export function detectTerminalProfiles(): TerminalProfile[] {
-  if (cachedProfiles) return cachedProfiles
-
+async function readTerminalProfiles(): Promise<TerminalProfile[]> {
   const list: TerminalProfile[] = []
   if (process.platform === 'win32') {
-    const pwsh = commandExistsWindows('pwsh.exe')
+    const [pwsh, winPs, cmd, wsl] = await Promise.all([
+      findWindowsCommand('pwsh.exe'),
+      findWindowsCommand('powershell.exe'),
+      findWindowsCommand('cmd.exe'),
+      findWindowsCommand('wsl.exe')
+    ])
     if (pwsh) {
       list.push({ id: 'pwsh', label: 'PowerShell 7', executable: pwsh, args: ['-NoLogo'] })
     }
@@ -63,7 +70,6 @@ export function detectTerminalProfiles(): TerminalProfile[] {
     if (gitBash) {
       list.push({ id: 'git-bash', label: 'Git Bash', executable: gitBash, args: ['--login', '-i'] })
     }
-    const winPs = commandExistsWindows('powershell.exe')
     if (winPs) {
       list.push({
         id: 'powershell',
@@ -72,13 +78,12 @@ export function detectTerminalProfiles(): TerminalProfile[] {
         args: ['-NoLogo']
       })
     }
-    const cmdExe = commandExistsWindows('cmd.exe') || 'cmd.exe'
-    list.push({ id: 'cmd', label: 'Command Prompt (CMD)', executable: cmdExe, args: [] })
+    list.push({ id: 'cmd', label: 'Command Prompt (CMD)', executable: cmd || 'cmd.exe', args: [] })
 
-    const wsl = commandExistsWindows('wsl.exe')
     if (wsl) {
       list.push({ id: 'wsl', label: 'WSL', executable: wsl, args: [] })
     }
+    if ([pwsh, winPs, cmd, wsl].includes(undefined)) return list
   } else {
     if (existsSync('/bin/zsh')) {
       list.push({ id: 'zsh', label: 'Zsh', executable: '/bin/zsh', args: ['-l'] })
@@ -93,6 +98,14 @@ export function detectTerminalProfiles(): TerminalProfile[] {
 
   cachedProfiles = list
   return list
+}
+
+export async function detectTerminalProfiles(): Promise<TerminalProfile[]> {
+  if (cachedProfiles) return cachedProfiles
+  pendingProfiles ??= readTerminalProfiles().finally(() => {
+    pendingProfiles = null
+  })
+  return pendingProfiles
 }
 
 let spawnHelperChecked = false
@@ -123,6 +136,7 @@ function ensureUnixSpawnHelperExecutable(): void {
 export class IntegratedTerminalManager {
   private sessions = new Map<string, ActivePtySession>()
   private listeners = new Set<TerminalListener>()
+  private sessionGeneration = 0
 
   subscribe(listener: TerminalListener): () => void {
     this.listeners.add(listener)
@@ -135,15 +149,15 @@ export class IntegratedTerminalManager {
     }
   }
 
-  listProfiles(): TerminalProfile[] {
+  listProfiles(): Promise<TerminalProfile[]> {
     return detectTerminalProfiles()
   }
 
-  private resolveProfile(
+  private async resolveProfile(
     requestedId: TerminalProfileId | undefined,
     defaultPref: TerminalPreference
-  ): TerminalProfile {
-    const profiles = detectTerminalProfiles()
+  ): Promise<TerminalProfile> {
+    const profiles = await this.listProfiles()
     if (requestedId) {
       const exact = profiles.find((p) => p.id === requestedId)
       if (exact) return exact
@@ -155,12 +169,16 @@ export class IntegratedTerminalManager {
     return profiles[0]
   }
 
-  createSession(
+  async createSession(
     repoPath: string,
     defaultPref: TerminalPreference,
     options?: { profileId?: TerminalProfileId; cols?: number; rows?: number }
-  ): TerminalSessionInfo {
-    const profile = this.resolveProfile(options?.profileId, defaultPref)
+  ): Promise<TerminalSessionInfo> {
+    const generation = this.sessionGeneration
+    const profile = await this.resolveProfile(options?.profileId, defaultPref)
+    if (generation !== this.sessionGeneration) {
+      throw new Error('Terminal session creation was cancelled')
+    }
     const cwd = existsSync(repoPath) ? repoPath : process.cwd()
     const cols = Math.max(20, options?.cols ?? 100)
     const rows = Math.max(6, options?.rows ?? 20)
@@ -235,6 +253,7 @@ export class IntegratedTerminalManager {
   }
 
   closeAll(): void {
+    this.sessionGeneration += 1
     for (const session of this.sessions.values()) {
       try {
         session.ptyProc.kill()

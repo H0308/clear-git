@@ -84,6 +84,7 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
   const instancesRef = useRef<Map<string, LiveTerminalInstance>>(new Map())
   const pendingDataRef = useRef<Map<string, string[]>>(new Map())
   const creatingRef = useRef(false)
+  const mountedRef = useRef(true)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const activeIdRef = useRef(activeSessionId)
@@ -179,7 +180,9 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
 
   // Clean up all xterm instances on unmount
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       for (const inst of instancesRef.current.values()) {
         void window.gitDesktop.terminalKill(inst.info.sessionId)
         inst.term.dispose()
@@ -266,6 +269,12 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
           return
         }
         const info = res.data
+        if (!mountedRef.current) {
+          void window.gitDesktop.terminalKill(info.sessionId)
+          term.dispose()
+          containerEl.remove()
+          return
+        }
 
         // Let global app shortcuts pass through & support VS Code-style Ctrl+C / Ctrl+V
         term.attachCustomKeyEventHandler((e) => {

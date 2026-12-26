@@ -1,17 +1,24 @@
 import { app, net, shell } from 'electron'
-import { autoUpdater, type UpdateInfo } from 'electron-updater'
-import type {
-  AppRuntimeInfo,
-  ReleaseNoteAsset,
-  UpdateReleaseInfo,
-  UpdateStateSnapshot
+import { autoUpdater, type UpdateCheckResult, type UpdateInfo } from 'electron-updater'
+import {
+  UPDATE_CHECK_TIMEOUT,
+  UPDATE_DOWNLOAD_TIMEOUT,
+  type AppRuntimeInfo,
+  type ReleaseNoteAsset,
+  type UpdateDownloadProgress,
+  type UpdateReleaseInfo,
+  type UpdateStateSnapshot
 } from '@shared/updater-types'
+import { withProgressTimeout } from '../timeout'
 
 export const GITHUB_OWNER = 'H0308'
 export const GITHUB_REPO = 'clear-git'
 export const GITHUB_REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`
 export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues`
+
+const UPDATE_CHECK_TIMEOUT_MS = 15_000
+const UPDATE_DOWNLOAD_IDLE_TIMEOUT_MS = 120_000
 
 type UpdateListener = (state: UpdateStateSnapshot) => void
 
@@ -111,6 +118,10 @@ export class UpdaterService {
   private readonly onBeforeInstall?: () => void
   private state: UpdateStateSnapshot
   private checkingPromise: Promise<UpdateStateSnapshot> | null = null
+  private showCheckError = false
+  private downloadPromise: Promise<void> | null = null
+  private downloadToken: UpdateCheckResult['cancellationToken']
+  private nativeUpdaterSettled = Promise.resolve()
 
   constructor(options?: { onBeforeInstall?: () => void }) {
     this.onBeforeInstall = options?.onBeforeInstall
@@ -130,75 +141,9 @@ export class UpdaterService {
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.allowPrerelease = false
 
-    autoUpdater.on('checking-for-update', () => {
-      this.patchState({
-        status: 'checking',
-        errorMessage: null,
-        progress: null
-      })
-    })
-
-    autoUpdater.on('update-available', (info: UpdateInfo) => {
-      const version = normalizeVersion(info.version)
-      const fallbackRelease: UpdateReleaseInfo = {
-        version,
-        tagName: `v${version}`,
-        releaseName: info.releaseName || `ClearGit v${version}`,
-        releaseDate: info.releaseDate || '',
-        releaseNotes: extractReleaseNotes(info.releaseNotes),
-        htmlUrl: `${GITHUB_RELEASES_URL}/tag/v${version}`,
-        assets: []
-      }
-      this.patchState({
-        status: 'available',
-        release: this.state.release?.version === version ? this.state.release : fallbackRelease,
-        progress: null,
-        errorMessage: null,
-        lastCheckedAt: new Date().toISOString()
-      })
-      // Enrich with full GitHub Release Markdown & downloadable assets when available
-      void this.fetchLatestGithubRelease().then((ghRelease) => {
-        if (ghRelease && ghRelease.version === version) {
-          this.patchState({ release: ghRelease })
-        }
-      })
-    })
-
-    autoUpdater.on('update-not-available', () => {
-      this.patchState({
-        status: 'not-available',
-        progress: null,
-        errorMessage: null,
-        lastCheckedAt: new Date().toISOString()
-      })
-    })
-
-    autoUpdater.on('download-progress', (p) => {
-      this.patchState({
-        status: 'downloading',
-        progress: {
-          percent: Math.min(100, Math.max(0, Math.round(p.percent * 10) / 10)),
-          transferred: p.transferred,
-          total: p.total,
-          bytesPerSecond: p.bytesPerSecond
-        }
-      })
-    })
-
-    autoUpdater.on('update-downloaded', () => {
-      this.patchState({
-        status: 'downloaded',
-        progress: {
-          percent: 100,
-          transferred: this.state.progress?.total ?? 0,
-          total: this.state.progress?.total ?? 0,
-          bytesPerSecond: 0
-        },
-        errorMessage: null
-      })
-    })
-
     autoUpdater.on('error', (err) => {
+      // Checks and transfers report their own failures. Native installation can fail later.
+      if (this.state.status !== 'downloaded') return
       this.patchState({
         status: 'error',
         progress: null,
@@ -240,10 +185,51 @@ export class UpdaterService {
     }
   }
 
-  private async fetchLatestGithubRelease(): Promise<UpdateReleaseInfo | null> {
+  private runNativeUpdater<T>(
+    timeoutMs: number,
+    error: Error,
+    run: (
+      signal: AbortSignal,
+      reportProgress: () => void,
+      setSettled: (pending: Promise<unknown>) => void
+    ) => Promise<T>
+  ): Promise<T> {
+    return withProgressTimeout(timeoutMs, error, async (signal, reportProgress) => {
+      await this.nativeUpdaterSettled
+      signal.throwIfAborted()
+      // Give the actual native operation its full timeout budget after waiting for cleanup.
+      reportProgress()
+
+      let closing: Promise<void> | undefined
+      let settledPromise: Promise<unknown> | undefined
+      const closeConnections = () => {
+        // electron-updater uses its own Electron session for checks and downloads.
+        closing = Promise.resolve()
+          .then(() => autoUpdater.netSession.closeAllConnections())
+          .catch(() => undefined)
+      }
+      signal.addEventListener('abort', closeConnections, { once: true })
+      try {
+        const operation = run(signal, reportProgress, (pending) => {
+          settledPromise = pending
+        })
+        const tracked = settledPromise ?? operation
+        this.nativeUpdaterSettled = Promise.resolve(tracked).then(
+          () => closing,
+          () => closing
+        )
+        return await operation
+      } finally {
+        signal.removeEventListener('abort', closeConnections)
+      }
+    })
+  }
+
+  private async fetchLatestGithubRelease(signal: AbortSignal): Promise<UpdateReleaseInfo | null> {
     const res = await net.fetch(
       `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
       {
+        signal,
         headers: {
           Accept: 'application/vnd.github+json',
           'User-Agent': `ClearGit/${app.getVersion()}`,
@@ -287,10 +273,17 @@ export class UpdaterService {
   }
 
   async checkForUpdates(options?: { silent?: boolean }): Promise<UpdateStateSnapshot> {
+    if (this.downloadPromise) return this.state
+    if (!options?.silent) this.showCheckError = true
     if (this.checkingPromise) return this.checkingPromise
-    const silent = Boolean(options?.silent)
+    const timeoutError = new Error(UPDATE_CHECK_TIMEOUT)
+    const fetchRelease = () =>
+      withProgressTimeout(UPDATE_CHECK_TIMEOUT_MS, timeoutError, (signal) =>
+        this.fetchLatestGithubRelease(signal)
+      )
 
     this.checkingPromise = (async () => {
+      this.downloadToken = undefined
       this.patchState({
         status: 'checking',
         errorMessage: null,
@@ -300,25 +293,45 @@ export class UpdaterService {
 
       try {
         if (this.state.canAutoUpdate) {
-          // Run native electron-updater check; also fetch GitHub Release metadata for rich notes
-          const [ghRelease] = await Promise.all([
-            this.fetchLatestGithubRelease().catch(() => null),
-            autoUpdater.checkForUpdates()
-          ])
-          if (ghRelease) {
-            this.patchState({ release: ghRelease })
-          }
-          if (this.state.status === 'checking') {
+          const result = await this.runNativeUpdater(
+            UPDATE_CHECK_TIMEOUT_MS,
+            timeoutError,
+            () => autoUpdater.checkForUpdates()
+          )
+          if (!result?.isUpdateAvailable) {
             this.patchState({
               status: 'not-available',
+              release: null,
               lastCheckedAt: new Date().toISOString()
             })
+            return this.state
           }
+
+          const { updateInfo: info, cancellationToken } = result
+          this.downloadToken = cancellationToken
+          const version = normalizeVersion(info.version)
+          const release: UpdateReleaseInfo = {
+            version,
+            tagName: `v${version}`,
+            releaseName: info.releaseName || `ClearGit v${version}`,
+            releaseDate: info.releaseDate || '',
+            releaseNotes: extractReleaseNotes(info.releaseNotes),
+            htmlUrl: `${GITHUB_RELEASES_URL}/tag/v${version}`,
+            assets: []
+          }
+          this.patchState({ status: 'available', release, lastCheckedAt: new Date().toISOString() })
+          void fetchRelease()
+            .then((details) => {
+              if (this.state.release === release && details?.version === version) {
+                this.patchState({ release: details })
+              }
+            })
+            .catch(() => undefined)
           return this.state
         }
 
         // Dev mode / portable fallback: query GitHub Releases directly so release info & version check still work
-        const ghRelease = await this.fetchLatestGithubRelease()
+        const ghRelease = await fetchRelease()
         const now = new Date().toISOString()
         if (!ghRelease) {
           this.patchState({
@@ -339,7 +352,7 @@ export class UpdaterService {
         })
         return this.state
       } catch (err) {
-        if (silent) {
+        if (!this.showCheckError) {
           this.patchState({
             status: 'idle',
             errorMessage: null
@@ -354,6 +367,7 @@ export class UpdaterService {
         }
         return this.state
       } finally {
+        this.showCheckError = false
         this.checkingPromise = null
       }
     })()
@@ -367,17 +381,93 @@ export class UpdaterService {
       await shell.openExternal(targetUrl)
       return
     }
+    if (this.downloadPromise) return this.downloadPromise
+
+    const token = this.downloadToken
+    if (this.state.status !== 'available' || !token) return
+    const timeoutError = new Error(UPDATE_DOWNLOAD_TIMEOUT)
     this.patchState({
       status: 'downloading',
       errorMessage: null,
-      progress: this.state.progress ?? {
+      progress: {
         percent: 0,
         transferred: 0,
         total: 0,
         bytesPerSecond: 0
       }
     })
-    await autoUpdater.downloadUpdate()
+
+    const download = this.runNativeUpdater(
+      UPDATE_DOWNLOAD_IDLE_TIMEOUT_MS,
+      timeoutError,
+      async (signal, reportProgress, setSettled) => {
+        let transferred = 0
+        const onProgress = (p: UpdateDownloadProgress & { delta: number }) => {
+          if (p.transferred > transferred || (p.transferred < transferred && p.delta > 0)) {
+            reportProgress()
+          }
+          transferred = p.transferred
+          this.patchState({
+            progress: {
+              percent: Math.min(100, Math.max(0, Math.round(p.percent * 10) / 10)),
+              transferred: p.transferred,
+              total: p.total,
+              bytesPerSecond: p.bytesPerSecond
+            }
+          })
+        }
+        let onDownloaded!: () => void
+        const downloaded = new Promise<void>((resolve) => {
+          onDownloaded = resolve
+        })
+        const removeListeners = () => {
+          autoUpdater.off('download-progress', onProgress)
+          autoUpdater.off('update-downloaded', onDownloaded)
+        }
+        const onAbort = () => {
+          removeListeners()
+          token.cancel()
+        }
+        autoUpdater.on('download-progress', onProgress)
+        autoUpdater.on('update-downloaded', onDownloaded)
+        signal.addEventListener('abort', onAbort, { once: true })
+        try {
+          reportProgress()
+          const nativeDownload = autoUpdater.downloadUpdate(token)
+          nativeDownload.catch(() => undefined)
+          setSettled(nativeDownload)
+          // Only macOS finishes local Squirrel handoff after emitting `update-downloaded`.
+          if (process.platform === 'darwin') {
+            await Promise.race([nativeDownload, downloaded])
+          } else {
+            await nativeDownload
+          }
+        } finally {
+          signal.removeEventListener('abort', onAbort)
+          removeListeners()
+        }
+      }
+    )
+    this.downloadPromise = download
+    try {
+      await download
+      const total = this.state.progress?.total ?? 0
+      this.patchState({
+        status: 'downloaded',
+        progress: { percent: 100, transferred: total, total, bytesPerSecond: 0 },
+        errorMessage: null
+      })
+    } catch (err) {
+      this.patchState({
+        status: 'error',
+        progress: null,
+        errorMessage: err instanceof Error ? err.message : String(err),
+        rateLimit: null
+      })
+      throw err
+    } finally {
+      this.downloadPromise = null
+    }
   }
 
   installUpdate(): void {

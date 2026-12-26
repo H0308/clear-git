@@ -42,7 +42,7 @@ import type {
   WorktreeInfo
 } from '@shared/git-types'
 import { resolveSafeRepoPath } from '../fs/path-guard'
-import { GitCommandError, GitExecutor, type GitExecResult } from './executor'
+import { GitCommandError, GitExecutor, GitReadCanceledError, type GitExecResult } from './executor'
 import { RepoTaskScheduler } from './scheduler'
 import { parsePorcelainV2Status } from './parsers/status'
 import {
@@ -661,13 +661,13 @@ export class GitService {
       if (diff.isImage) {
         const mime = getImageMime(filePath)
         const oldRef = staged ? `HEAD:${filePath}` : `:${filePath}`
-        const oldBuf = await this.executor.execBuffer(repoPath, ['show', oldRef])
+        const oldBuf = await this.execPreviewBuffer(repoPath, ['show', oldRef])
         if (oldBuf && oldBuf.length > 0) {
           diff.oldImageDataUrl = `data:${mime};base64,${oldBuf.toString('base64')}`
         }
 
         if (staged) {
-          const newBuf = await this.executor.execBuffer(repoPath, ['show', `:${filePath}`])
+          const newBuf = await this.execPreviewBuffer(repoPath, ['show', `:${filePath}`])
           if (newBuf && newBuf.length > 0) {
             diff.newImageDataUrl = `data:${mime};base64,${newBuf.toString('base64')}`
           }
@@ -684,6 +684,15 @@ export class GitService {
 
       return diff
     })
+  }
+
+  private async execPreviewBuffer(cwd: string, args: string[]): Promise<Buffer | null> {
+    try {
+      return await this.executor.execBuffer(cwd, args)
+    } catch (err) {
+      if (err instanceof GitReadCanceledError) throw err
+      return null
+    }
   }
 
   async getCommitGraph(repoPath: string, options: CommitQueryOptions): Promise<CommitNode[]> {
@@ -872,8 +881,8 @@ export class GitService {
       if (diff.isImage) {
         const mime = getImageMime(filePath)
         const [oldBuf, newBuf] = await Promise.all([
-          this.executor.execBuffer(repoPath, ['show', `${hash}^:${filePath}`]),
-          this.executor.execBuffer(repoPath, ['show', `${hash}:${filePath}`])
+          this.execPreviewBuffer(repoPath, ['show', `${hash}^:${filePath}`]),
+          this.execPreviewBuffer(repoPath, ['show', `${hash}:${filePath}`])
         ])
         if (oldBuf && oldBuf.length > 0) {
           diff.oldImageDataUrl = `data:${mime};base64,${oldBuf.toString('base64')}`

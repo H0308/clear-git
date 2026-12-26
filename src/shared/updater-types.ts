@@ -1,3 +1,6 @@
+export const UPDATE_CHECK_TIMEOUT = 'UPDATE_CHECK_TIMEOUT'
+export const UPDATE_DOWNLOAD_TIMEOUT = 'UPDATE_DOWNLOAD_TIMEOUT'
+
 export type UpdateStatusKind =
   | 'idle'
   | 'checking'

@@ -62,11 +62,14 @@ async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
 }
 
 let cachedSystemFonts: string[] | null = null
+let pendingSystemFonts: Promise<string[]> | null = null
+const SYSTEM_FONT_TIMEOUT_MS = 10_000
 
 function queryInstalledSystemFonts(): Promise<string[]> {
   if (cachedSystemFonts) return Promise.resolve(cachedSystemFonts)
+  if (pendingSystemFonts) return pendingSystemFonts
 
-  return new Promise((resolveFonts) => {
+  pendingSystemFonts = new Promise<string[]>((resolveFonts) => {
     if (process.platform === 'win32') {
       execFile(
         'powershell.exe',
@@ -78,7 +81,12 @@ function queryInstalledSystemFonts(): Promise<string[]> {
           // truncated to 31 chars, which Chromium cannot resolve.
           '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName PresentationCore; $zh=[System.Windows.Markup.XmlLanguage]::GetLanguage("zh-cn"); $en=[System.Windows.Markup.XmlLanguage]::GetLanguage("en-us"); [System.Windows.Media.Fonts]::SystemFontFamilies | ForEach-Object { $n=$_.FamilyNames; if ($n.ContainsKey($zh)) { $n[$zh] } elseif ($n.ContainsKey($en)) { $n[$en] } else { $n.Values | Select-Object -First 1 } } | Sort-Object -Unique'
         ],
-        { windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8' },
+        {
+          windowsHide: true,
+          maxBuffer: 4 * 1024 * 1024,
+          encoding: 'utf-8',
+          timeout: SYSTEM_FONT_TIMEOUT_MS
+        },
         (err, stdout) => {
           if (err || !stdout) {
             resolveFonts([])
@@ -98,7 +106,7 @@ function queryInstalledSystemFonts(): Promise<string[]> {
     execFile(
       'fc-list',
       [':', 'family'],
-      { maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8' },
+      { maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8', timeout: SYSTEM_FONT_TIMEOUT_MS },
       (err, stdout) => {
         if (err || !stdout) {
           resolveFonts([])
@@ -115,7 +123,10 @@ function queryInstalledSystemFonts(): Promise<string[]> {
         resolveFonts(cachedSystemFonts)
       }
     )
+  }).finally(() => {
+    pendingSystemFonts = null
   })
+  return pendingSystemFonts
 }
 
 function openExternalTerminal(cwd: string, pref: TerminalPreference = 'auto'): void {
@@ -331,7 +342,7 @@ export function registerIpcHandlers(
       repoPath: string,
       options?: { profileId?: TerminalProfileId; cols?: number; rows?: number }
     ) =>
-      wrapIpc(async () =>
+      wrapIpc(() =>
         terminalManager.createSession(repoPath, settingsStore.get().preferredTerminal, options)
       )
   )

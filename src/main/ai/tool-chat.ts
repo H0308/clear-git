@@ -2,7 +2,7 @@ import OpenAI from 'openai'
 import Anthropic from '@anthropic-ai/sdk'
 import { GoogleGenAI, type Content, type Part } from '@google/genai'
 import { AI_PROVIDER_DEFAULT_BASE_URL, type AiProviderConfig } from '@shared/ai-types'
-import type { AiChatMessage } from './providers'
+import { geminiPartHasProgress, openAiDeltaHasProgress, type AiChatMessage } from './providers'
 
 export interface AiToolDef {
   name: string
@@ -37,7 +37,11 @@ export interface AiToolChatRequest {
  */
 export interface AiToolSession {
   /** Streams the model's text; resolves with the tools it asked for (empty = final answer) */
-  next(signal: AbortSignal, onText: (text: string) => void): Promise<AiToolCall[]>
+  next(
+    signal: AbortSignal,
+    onText: (text: string) => void,
+    reportProgress: () => void
+  ): Promise<AiToolCall[]>
   addToolResults(results: AiToolResult[]): void
 }
 
@@ -76,7 +80,7 @@ function openAiSession(
       : { max_tokens: request.maxTokens }
 
   return {
-    async next(signal, onText) {
+    async next(signal, onText, reportProgress) {
       const stream = await client.chat.completions.create(
         { model: config.model, stream: true, messages, tools, ...tokenLimit },
         { signal }
@@ -87,6 +91,7 @@ function openAiSession(
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta
         if (!delta) continue
+        if (openAiDeltaHasProgress(delta)) reportProgress()
         if (delta.content) {
           text += delta.content
           onText(delta.content)
@@ -145,7 +150,7 @@ function anthropicSession(
   }))
 
   return {
-    async next(signal, onText) {
+    async next(signal, onText, reportProgress) {
       const stream = await client.messages.create(
         {
           model: config.model,
@@ -161,6 +166,9 @@ function anthropicSession(
         { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; json: string }
       > = []
       for await (const event of stream) {
+        if (event.type === 'content_block_start' || event.type === 'content_block_delta') {
+          reportProgress()
+        }
         if (event.type === 'content_block_start') {
           const block = event.content_block
           if (block.type === 'text') blocks[event.index] = { type: 'text', text: block.text }
@@ -230,7 +238,7 @@ function geminiSession(
   let callSeq = 0
 
   return {
-    async next(signal, onText) {
+    async next(signal, onText, reportProgress) {
       const stream = await client.models.generateContentStream({
         model: config.model,
         contents,
@@ -244,7 +252,9 @@ function geminiSession(
       // Parts are kept as returned (thought signatures included): Gemini requires them back
       const parts: Part[] = []
       for await (const chunk of stream) {
-        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+        const chunkParts = chunk.candidates?.[0]?.content?.parts ?? []
+        if (chunkParts.some(geminiPartHasProgress)) reportProgress()
+        for (const part of chunkParts) {
           parts.push(part)
           if (part.text && !part.thought) onText(part.text)
         }

@@ -770,6 +770,8 @@ export const zhCN = {
     updateStatusDownloading: '正在下载新版本安装包...',
     updateStatusDownloaded: '新版本 {version} 已下载完成，点击“重启并安装更新”即可完成升级。',
     updateStatusError: '检查或下载更新失败：{message}',
+    updateStatusCheckTimeout: '检查更新超时，请重试。',
+    updateStatusDownloadTimeout: '下载长时间没有进展，请重新检查更新后再试。',
     updateRateLimited: 'GitHub 请求次数已达上限（每小时 60 次），请在 {time} 后重试。',
     updateRateLimitedNoTime: 'GitHub 请求次数已达上限（每小时 60 次），请稍后重试。',
     updateLastChecked: '上次检查：{time}',

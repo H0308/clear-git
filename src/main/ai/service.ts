@@ -16,6 +16,7 @@ import type { ForgeRepoTarget } from '@shared/forge-types'
 import type { GitService } from '../git/service'
 import type { ForgeService } from '../forge/service'
 import type { SettingsStore } from '../store/settings'
+import { withProgressTimeout } from '../timeout'
 import {
   ASSISTANT_TOOLS,
   PROPOSE_PLAN_TOOL,
@@ -38,6 +39,7 @@ type AiEventListener = (event: AiTaskEvent) => void
 
 const TASK_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/
 const TEST_TIMEOUT_MS = 30_000
+const AI_GENERATION_IDLE_TIMEOUT_MS = 120_000
 const MAX_ASSISTANT_ROUNDS = 8
 
 /** Drops `<think>` blocks before a summary is cached; Markdown (and its code fences) stays */
@@ -254,12 +256,21 @@ export class AiService {
     onComplete?: (text: string) => void
   ): Promise<void> {
     try {
-      let full = ''
-      for await (const text of getAiStream(config.kind)(config, apiKey, chat, controller.signal)) {
-        if (controller.signal.aborted) break
-        full += text
-        this.emit({ taskId, kind: 'delta', text })
-      }
+      const full = await withProgressTimeout(
+        AI_GENERATION_IDLE_TIMEOUT_MS,
+        aiError('TIMEOUT'),
+        async (timeoutSignal, reportProgress) => {
+          const signal = AbortSignal.any([controller.signal, timeoutSignal])
+          let output = ''
+          const stream = getAiStream(config.kind)(config, apiKey, chat, signal, reportProgress)
+          for await (const text of stream) {
+            if (signal.aborted) break
+            output += text
+            this.emit({ taskId, kind: 'delta', text })
+          }
+          return output
+        }
+      )
       if (!full && !controller.signal.aborted) throw aiError('EMPTY')
       if (!controller.signal.aborted) onComplete?.(stripModelWrappingKeepMarkdown(full))
       this.emit({ taskId, kind: 'done' })
@@ -298,11 +309,22 @@ export class AiService {
       })
       let produced = false
       for (let round = 0; round < MAX_ASSISTANT_ROUNDS && !signal.aborted; round++) {
-        const calls = await session.next(signal, (text) => {
-          if (signal.aborted) return
-          produced = true
-          this.emit({ taskId, kind: 'delta', text })
-        })
+        const calls = await withProgressTimeout(
+          AI_GENERATION_IDLE_TIMEOUT_MS,
+          aiError('TIMEOUT'),
+          (timeoutSignal, reportProgress) => {
+            const requestSignal = AbortSignal.any([signal, timeoutSignal])
+            return session.next(
+              requestSignal,
+              (text) => {
+                if (requestSignal.aborted) return
+                produced = true
+                this.emit({ taskId, kind: 'delta', text })
+              },
+              reportProgress
+            )
+          }
+        )
         if (calls.length === 0 || signal.aborted) break
 
         const results: AiToolResult[] = []
@@ -373,7 +395,9 @@ export class AiService {
   async listModels(providerId: string): Promise<AiModelInfo[]> {
     const { config, apiKey } = this.resolveProvider(providerId, { requireModel: false })
     try {
-      return await listAiModels(config, apiKey, AbortSignal.timeout(TEST_TIMEOUT_MS))
+      return await withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), (signal) =>
+        listAiModels(config, apiKey, signal)
+      )
     } catch (err) {
       throw new Error(toFriendlyAiError(err).rawMessage)
     }
@@ -382,25 +406,28 @@ export class AiService {
   /** Sends a tiny prompt with the stored key; resolves with the model's (trimmed) reply */
   async testProvider(providerId: string): Promise<string> {
     const { config, apiKey } = this.resolveProvider(providerId)
-    const signal = AbortSignal.timeout(TEST_TIMEOUT_MS)
-    let reply = ''
     try {
-      for await (const text of getAiStream(config.kind)(
-        config,
-        apiKey,
-        {
-          system: 'You are a connectivity check.',
-          messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
-          maxTokens: 256
-        },
-        signal
-      )) {
-        reply += text
-      }
+      const reply = await withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), async (signal) => {
+        let output = ''
+        for await (const text of getAiStream(config.kind)(
+          config,
+          apiKey,
+          {
+            system: 'You are a connectivity check.',
+            messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
+            maxTokens: 256
+          },
+          signal
+        )) {
+          if (signal.aborted) break
+          output += text
+        }
+        return output
+      })
+      return reply.trim().slice(0, 200)
     } catch (err) {
       const friendly = toFriendlyAiError(err)
       throw new Error(friendly.rawMessage)
     }
-    return reply.trim().slice(0, 200)
   }
 }

@@ -29,7 +29,11 @@ import {
   Sun,
   X
 } from 'lucide-react'
-import type { AppRuntimeInfo } from '@shared/updater-types'
+import {
+  UPDATE_CHECK_TIMEOUT,
+  UPDATE_DOWNLOAD_TIMEOUT,
+  type AppRuntimeInfo
+} from '@shared/updater-types'
 import {
   DEFAULT_SETTINGS,
   type AccentChoice,
@@ -519,7 +523,7 @@ export function SettingsModal() {
     setUpdaterActionBusy(true)
     try {
       const res = await window.gitDesktop.updaterDownload()
-      if (!res.ok) {
+      if (!res.ok && res.error?.rawMessage !== UPDATE_DOWNLOAD_TIMEOUT) {
         handleGitResult(res)
       }
     } finally {
@@ -2058,6 +2062,19 @@ export function SettingsModal() {
                             }
                             if (st === 'error') {
                               const rateLimit = updateState?.rateLimit
+                              const errorMessage = updateState?.errorMessage
+                              if (
+                                errorMessage === UPDATE_CHECK_TIMEOUT ||
+                                errorMessage === UPDATE_DOWNLOAD_TIMEOUT
+                              ) {
+                                return (
+                                  <span className="text-status-deleted break-words">
+                                    {errorMessage === UPDATE_CHECK_TIMEOUT
+                                      ? t.settings.updateStatusCheckTimeout
+                                      : t.settings.updateStatusDownloadTimeout}
+                                  </span>
+                                )
+                              }
                               return (
                                 <span className="text-status-deleted break-words">
                                   {rateLimit
@@ -2067,7 +2084,7 @@ export function SettingsModal() {
                                         })
                                       : t.settings.updateRateLimitedNoTime
                                     : fmt(t.settings.updateStatusError, {
-                                        message: updateState?.errorMessage || 'Unknown error'
+                                        message: errorMessage || 'Unknown error'
                                       })}
                                 </span>
                               )

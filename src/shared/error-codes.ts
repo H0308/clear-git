@@ -101,6 +101,12 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
     hintZh: '可以重试一次，或换一个模型。',
     hintEn: 'Try again or switch to another model.'
   },
+  TIMEOUT: {
+    titleZh: 'AI 生成超时',
+    titleEn: 'AI generation timed out',
+    hintZh: '模型长时间没有返回新内容，请重试或切换模型。',
+    hintEn: 'The model stopped making progress. Try again or switch models.'
+  },
   REQUEST_FAILED: {
     titleZh: 'AI 请求失败',
     titleEn: 'AI request failed',

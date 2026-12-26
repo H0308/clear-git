@@ -777,6 +777,8 @@ export const enUS: TranslationSchema = {
     updateStatusDownloading: 'Downloading update package...',
     updateStatusDownloaded: 'Version {version} is ready. Click Restart & Install to finish updating.',
     updateStatusError: 'Update check or download failed: {message}',
+    updateStatusCheckTimeout: 'The update check timed out. Try again.',
+    updateStatusDownloadTimeout: 'The download stopped making progress. Check for updates and try again.',
     updateRateLimited: 'GitHub request limit reached (60 per hour). Please try again after {time}.',
     updateRateLimitedNoTime: 'GitHub request limit reached (60 per hour). Please try again later.',
     updateLastChecked: 'Last checked: {time}',
