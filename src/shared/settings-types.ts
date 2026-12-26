@@ -80,6 +80,7 @@ export interface AppSettings {
   uiFontSize: number
   monoFontPreset: MonoFontPreset
   monoCustomFont: string
+  monoFallbackFont: string
   codeFontSize: number
   diffViewMode: DiffViewMode
   diffContextLines: number
@@ -136,6 +137,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiFontSize: 13,
   monoFontPreset: 'jetbrains',
   monoCustomFont: '',
+  monoFallbackFont: '',
   codeFontSize: 12,
   diffViewMode: 'split',
   diffContextLines: 3,

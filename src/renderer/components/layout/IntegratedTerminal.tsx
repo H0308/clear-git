@@ -18,7 +18,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import {
   ACCENT_PALETTES,
-  resolveMonoFontFamily,
+  resolveSettingsMonoFontFamily,
   resolveTheme
 } from '@renderer/utils/appearance'
 import { cn } from '@renderer/utils/cn'
@@ -111,7 +111,7 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
 
   const resolvedTheme = resolveTheme(settings.theme)
   const accentHex = (ACCENT_PALETTES[settings.accentColor] ?? ACCENT_PALETTES.indigo)[resolvedTheme].accent
-  const fontFamily = resolveMonoFontFamily(settings.monoFontPreset, settings.monoCustomFont)
+  const fontFamily = resolveSettingsMonoFontFamily(settings)
   const fontSize = Math.max(11, settings.codeFontSize)
 
   const xtermTheme = useMemo(

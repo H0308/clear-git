@@ -65,7 +65,10 @@ function queryInstalledSystemFonts(): Promise<string[]> {
         [
           '-NoProfile',
           '-Command',
-          '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name | Sort-Object -Unique'
+          // WPF enumerates DirectWrite family names (the names Chromium matches in CSS font-family).
+          // GDI+ InstalledFontCollection returns per-weight legacy names ("Foo W04", "Foo Light"),
+          // truncated to 31 chars, which Chromium cannot resolve.
+          '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName PresentationCore; $zh=[System.Windows.Markup.XmlLanguage]::GetLanguage("zh-cn"); $en=[System.Windows.Markup.XmlLanguage]::GetLanguage("en-us"); [System.Windows.Media.Fonts]::SystemFontFamilies | ForEach-Object { $n=$_.FamilyNames; if ($n.ContainsKey($zh)) { $n[$zh] } elseif ($n.ContainsKey($en)) { $n[$en] } else { $n.Values | Select-Object -First 1 } } | Sort-Object -Unique'
         ],
         { windowsHide: true, maxBuffer: 4 * 1024 * 1024, encoding: 'utf-8' },
         (err, stdout) => {

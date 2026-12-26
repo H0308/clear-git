@@ -237,6 +237,7 @@ const APPEARANCE_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = [
   'uiFontSize',
   'monoFontPreset',
   'monoCustomFont',
+  'monoFallbackFont',
   'codeFontSize',
   'tabSize'
 ]

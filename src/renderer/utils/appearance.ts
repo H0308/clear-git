@@ -187,16 +187,35 @@ export function resolveUiFontFamily(preset: UiFontPreset, custom: string): strin
 export function resolveMonoFontFamily(
   preset: MonoFontPreset,
   custom: string,
+  fallbackFont = '',
   uiFontStack?: string
 ): string {
-  const cjkFallback = uiFontStack
+  const uiFallback = uiFontStack
     ? uiFontStack.replace(/,\s*sans-serif\s*$/i, '').trim()
     : DEFAULT_CJK_FALLBACK
+  const cjkFallback = fallbackFont.trim()
+    ? `"${fallbackFont.trim()}", ${uiFallback}`
+    : uiFallback
   const base =
     preset === 'custom' && custom.trim()
       ? `"${custom.trim()}", ${MONO_FONT_BASES.jetbrains}`
       : MONO_FONT_BASES[preset === 'custom' ? 'jetbrains' : preset]
   return `${base}, ${cjkFallback}, monospace`
+}
+
+/** Full mono stack for the current settings: mono font -> CJK fallback font -> UI font stack. */
+export function resolveSettingsMonoFontFamily(
+  settings: Pick<
+    AppSettings,
+    'monoFontPreset' | 'monoCustomFont' | 'monoFallbackFont' | 'uiFontPreset' | 'uiCustomFont'
+  >
+): string {
+  return resolveMonoFontFamily(
+    settings.monoFontPreset,
+    settings.monoCustomFont,
+    settings.monoFallbackFont ?? '',
+    resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
+  )
 }
 
 export function applyAppearanceToDocument(settings: AppSettings): void {
@@ -217,10 +236,7 @@ export function applyAppearanceToDocument(settings: AppSettings): void {
 
   const uiFontFamily = resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
   root.style.setProperty('--font-sans', uiFontFamily)
-  root.style.setProperty(
-    '--font-mono',
-    resolveMonoFontFamily(settings.monoFontPreset, settings.monoCustomFont, uiFontFamily)
-  )
+  root.style.setProperty('--font-mono', resolveSettingsMonoFontFamily(settings))
   root.style.setProperty('--ui-font-size', `${settings.uiFontSize}px`)
   root.style.setProperty('--code-font-size', `${settings.codeFontSize}px`)
   root.style.setProperty('--diff-tab-size', String(settings.tabSize))

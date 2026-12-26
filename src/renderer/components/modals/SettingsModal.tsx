@@ -55,6 +55,7 @@ import {
   ACCENT_PALETTES,
   applyAppearanceToDocument,
   resolveMonoFontFamily,
+  resolveSettingsMonoFontFamily,
   resolveTheme,
   resolveUiFontFamily
 } from '@renderer/utils/appearance'
@@ -227,6 +228,21 @@ export function SettingsModal() {
     [t]
   )
 
+  // Preset ids are the font family names themselves; '' (follow UI font) is stored as an empty string.
+  const monoFallbackPresets = useMemo<FontPresetItem[]>(() => {
+    const uiStack = resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
+    return [
+      { id: '', label: t.settings.monoFallbackFollowUi, fontFamilyPreview: uiStack },
+      ...['PingFang SC', 'Microsoft YaHei UI', 'Sarasa Mono SC'].map((name) => ({
+        id: name,
+        label: name,
+        fontFamilyPreview: `"${name}", ${uiStack}`
+      }))
+    ]
+  }, [t, settings.uiFontPreset, settings.uiCustomFont])
+
+  const selectedMonoFallbackLabel = settings.monoFallbackFont || t.settings.monoFallbackFollowUi
+
   const selectedUiFontLabel =
     settings.uiFontPreset === 'custom' && settings.uiCustomFont
       ? settings.uiCustomFont
@@ -267,6 +283,7 @@ export function SettingsModal() {
       uiFontSize: DEFAULT_SETTINGS.uiFontSize,
       monoFontPreset: DEFAULT_SETTINGS.monoFontPreset,
       monoCustomFont: '',
+      monoFallbackFont: DEFAULT_SETTINGS.monoFallbackFont,
       codeFontSize: DEFAULT_SETTINGS.codeFontSize
     })
     pushToast({ kind: 'info', title: t.toast.appearanceReset })
@@ -931,10 +948,7 @@ export function SettingsModal() {
                         </label>
                         <FontPicker
                           selectedLabel={selectedMonoFontLabel}
-                          selectedPreviewFont={resolveMonoFontFamily(
-                            settings.monoFontPreset,
-                            settings.monoCustomFont
-                          )}
+                          selectedPreviewFont={resolveSettingsMonoFontFamily(settings)}
                           isSelected={(kind, key) =>
                             kind === 'preset'
                               ? settings.monoFontPreset === key
@@ -985,6 +999,43 @@ export function SettingsModal() {
                           })}
                         </div>
                       </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                      <div>
+                        <label className="block text-xs font-semibold text-fg-primary mb-1.5">
+                          {t.settings.monoFallbackLabel}
+                        </label>
+                        <FontPicker
+                          selectedLabel={selectedMonoFallbackLabel}
+                          selectedPreviewFont={
+                            monoFallbackPresets.find((p) => p.id === settings.monoFallbackFont)
+                              ?.fontFamilyPreview ??
+                            `"${settings.monoFallbackFont}", ${resolveUiFontFamily(
+                              settings.uiFontPreset,
+                              settings.uiCustomFont
+                            )}`
+                          }
+                          isSelected={(kind, key) =>
+                            kind === 'preset'
+                              ? settings.monoFallbackFont === key
+                              : settings.monoFallbackFont === key &&
+                                !monoFallbackPresets.some((p) => p.id === key)
+                          }
+                          presets={monoFallbackPresets}
+                          systemFonts={systemFonts}
+                          loadingFonts={loadingFonts}
+                          onSelectPreset={(presetId) =>
+                            void updateSettings({ monoFallbackFont: presetId })
+                          }
+                          onSelectSystemFont={(fontName) =>
+                            void updateSettings({ monoFallbackFont: fontName })
+                          }
+                        />
+                      </div>
+                      <p className="pb-1.5 text-2xs leading-relaxed text-fg-muted">
+                        {t.settings.monoFallbackHint}
+                      </p>
                     </div>
                   </section>
 
