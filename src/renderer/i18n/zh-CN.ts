@@ -539,6 +539,8 @@ export const zhCN = {
     customColorBorder: '边框',
     repoColorLabel: '项目图标配色风格',
     repoColorDesc: '为左侧仓库列表中的项目缩写图标选择渐变色系，切换后即时生效。',
+    repoIconLabel: '项目图标',
+    repoIconOffDesc: '已隐藏项目图标，仓库列表只显示名称；折叠仓库栏时将显示单色缩写。',
     repoColorElegant: '典雅',
     repoColorVibrant: '鲜艳',
     repoColorPastel: '柔彩',

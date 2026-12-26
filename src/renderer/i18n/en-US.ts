@@ -543,6 +543,8 @@ export const enUS: TranslationSchema = {
     customColorBorder: 'Border',
     repoColorLabel: 'Project Icon Palette',
     repoColorDesc: 'Choose the gradient color style for repository icons in the left rail.',
+    repoIconLabel: 'Project Icons',
+    repoIconOffDesc: 'Icons are hidden and the repository list shows names only; the collapsed rail shows monochrome initials.',
     repoColorElegant: 'Elegant',
     repoColorVibrant: 'Vibrant',
     repoColorPastel: 'Soft',

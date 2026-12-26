@@ -390,6 +390,7 @@ export function SettingsModal() {
       colorTheme: DEFAULT_SETTINGS.colorTheme,
       accentColor: DEFAULT_SETTINGS.accentColor,
       customColors: { light: {}, dark: {} },
+      showRepoIcons: DEFAULT_SETTINGS.showRepoIcons,
       repoColorStyle: DEFAULT_SETTINGS.repoColorStyle,
       layoutMode: DEFAULT_SETTINGS.layoutMode,
       islandRadius: DEFAULT_SETTINGS.islandRadius,
@@ -465,6 +466,8 @@ export function SettingsModal() {
     },
     [currentSeeds, customColors, customColorMode, updateSettings]
   )
+
+  const showRepoIcons = settings.showRepoIcons ?? true
 
   const repoColorOptions: Array<{ id: RepoColorStyle; label: string; swatches: readonly string[] }> = [
     { id: 'elegant', label: t.settings.repoColorElegant, swatches: REPO_AVATAR_PALETTES.elegant.slice(0, 4) },
@@ -775,21 +778,36 @@ export function SettingsModal() {
                     )}
                   </section>
 
-                  {/* Project Icon Color Palette */}
+                  {/* Project Icon: visibility switch + color palette */}
                   <section className="space-y-2 border-t border-border-subtle pt-4">
-                    <div>
-                      <div className="text-xs font-semibold text-fg-primary">
-                        {t.settings.repoColorLabel}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-fg-primary">
+                          {t.settings.repoIconLabel}
+                        </div>
+                        <p className="mt-0.5 text-2xs text-fg-muted">
+                          {showRepoIcons ? t.settings.repoColorDesc : t.settings.repoIconOffDesc}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.repoColorDesc}</p>
+                      <AppSwitch
+                        checked={showRepoIcons}
+                        onCheckedChange={(checked) => void updateSettings({ showRepoIcons: checked })}
+                      />
                     </div>
-                    <div className="grid grid-cols-5 gap-2">
+                    <div
+                      className={cn(
+                        'grid grid-cols-5 gap-2 transition-opacity',
+                        !showRepoIcons && 'pointer-events-none opacity-45'
+                      )}
+                      aria-disabled={!showRepoIcons}
+                    >
                       {repoColorOptions.map((opt) => {
                         const active = (settings.repoColorStyle ?? 'elegant') === opt.id
                         return (
                           <button
                             key={opt.id}
                             type="button"
+                            disabled={!showRepoIcons}
                             onClick={() => void updateSettings({ repoColorStyle: opt.id })}
                             className={cn(
                               'ui-press flex flex-col items-center gap-2 rounded-lg border px-2 py-2.5 text-[11px] font-medium',

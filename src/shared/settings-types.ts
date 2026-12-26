@@ -83,6 +83,8 @@ export interface AppSettings {
   colorTheme: ColorThemeId
   accentColor: AccentChoice
   customColors: CustomColorsConfig
+  /** Show colored initials tiles in the repo rail; off = text-only rows (collapsed rail keeps monochrome initials) */
+  showRepoIcons: boolean
   repoColorStyle: RepoColorStyle
   layoutMode: LayoutMode
   islandRadius: number
@@ -128,6 +130,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   colorTheme: 'cleargit',
   accentColor: 'theme',
   customColors: { light: {}, dark: {} },
+  showRepoIcons: true,
   repoColorStyle: 'elegant',
   layoutMode: 'compact',
   islandRadius: 10,

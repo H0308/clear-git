@@ -48,6 +48,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
   const isIslands = settings.layoutMode === 'islands'
   const activeRepoPath = settings.activeRepoPath
   const repoColorStyle = settings.repoColorStyle ?? 'elegant'
+  const showRepoIcons = settings.showRepoIcons ?? true
   const openRepos = settings.openRepos
   const repoFolders = settings.repoFolders ?? []
   const repoSummaries = useAppStore((s) => s.repoSummaries)
@@ -106,6 +107,9 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
       Boolean(activeRepoPath) && activeRepoPath!.toLowerCase() === repo.path.toLowerCase()
     const initials = getRepoInitials(repo.name)
     const nested = Boolean(options?.nested)
+    // Icons off: expanded rows are text-only; the collapsed rail keeps a monochrome initials tile as click target
+    const showTile = showRepoIcons || (collapsed && !nested)
+    const colorTile = showRepoIcons && repo.exists
     const tooltipTitle = isActive
       ? sidebarCollapsed
         ? t.app.expandSidebarHint
@@ -137,47 +141,60 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
           />
         )}
 
-        <div
-          style={
-            repo.exists ? { backgroundImage: getRepoGradient(repo.path, repoColorStyle) } : undefined
-          }
-          className={cn(
-            'relative flex shrink-0 items-center justify-center rounded-[6px] font-sans font-semibold leading-none tracking-[0.04em]',
-            nested ? 'h-6 w-6 text-[9.5px]' : 'h-7 w-7 text-[10.5px]',
-            repo.exists
-              ? 'text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-inset ring-black/10'
-              : 'bg-bg-surface border border-border-default'
-          )}
-        >
-          {repo.exists ? (
-            initials
-          ) : (
-            <AlertTriangle className="h-3.5 w-3.5 text-status-deleted" />
-          )}
-          {collapsed && !nested && repo.changesCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent-solid px-1 text-[9px] font-bold text-accent-fg">
-              {repo.changesCount > 99 ? '99' : repo.changesCount}
-            </span>
-          )}
-        </div>
+        {showTile && (
+          <div
+            style={colorTile ? { backgroundImage: getRepoGradient(repo.path, repoColorStyle) } : undefined}
+            className={cn(
+              'relative flex shrink-0 items-center justify-center rounded-[6px] font-sans font-semibold leading-none tracking-[0.04em] transition-colors',
+              nested ? 'h-6 w-6 text-[9.5px]' : 'h-7 w-7 text-[10.5px]',
+              colorTile
+                ? 'text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-inset ring-black/10'
+                : repo.exists && isActive
+                  ? 'border border-accent text-accent'
+                  : 'bg-bg-surface border border-border-default text-fg-secondary'
+            )}
+          >
+            {repo.exists ? (
+              initials
+            ) : (
+              <AlertTriangle className="h-3.5 w-3.5 text-status-deleted" />
+            )}
+            {collapsed && !nested && repo.changesCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent-solid px-1 text-[9px] font-bold text-accent-fg">
+                {repo.changesCount > 99 ? '99' : repo.changesCount}
+              </span>
+            )}
+          </div>
+        )}
 
         <div
           className={cn(
             'min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-[opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
+            !showTile && 'pl-1',
             collapsed && !nested
               ? 'opacity-0 -translate-x-2 pointer-events-none'
               : 'opacity-100 translate-x-0'
           )}
         >
           <div className="flex items-center justify-between gap-1">
-            <span className="truncate text-xs font-medium">{repo.name}</span>
+            <span className="flex min-w-0 items-center gap-1">
+              {!showTile && !repo.exists && (
+                <AlertTriangle className="h-3 w-3 shrink-0 text-status-deleted" />
+              )}
+              <span className="truncate text-xs font-medium">{repo.name}</span>
+            </span>
             {repo.changesCount > 0 && (
               <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent font-mono leading-none">
                 {repo.changesCount}
               </span>
             )}
           </div>
-          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-fg-muted">
+          <div
+            className={cn(
+              'mt-0.5 flex items-center gap-1 text-[11px]',
+              !showTile && !repo.exists ? 'text-status-deleted' : 'text-fg-muted'
+            )}
+          >
             <GitBranch className="h-2.5 w-2.5 shrink-0" />
             <span className="truncate">
               {!repo.exists
@@ -390,12 +407,14 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
                               : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
                           )}
                         >
-                          <span
-                            style={{ backgroundImage: getRepoGradient(repo.path, repoColorStyle) }}
-                            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white"
-                          >
-                            {getRepoInitials(repo.name)}
-                          </span>
+                          {showRepoIcons && (
+                            <span
+                              style={{ backgroundImage: getRepoGradient(repo.path, repoColorStyle) }}
+                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white"
+                            >
+                              {getRepoInitials(repo.name)}
+                            </span>
+                          )}
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-xs">{repo.name}</div>
                             <div className="truncate text-[10px] text-fg-muted">
@@ -454,13 +473,18 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
                       <span className="absolute left-0 top-1/2 h-4 w-[2.5px] -translate-y-1/2 rounded-r bg-accent" />
                     )}
 
-                    {/* 28x28 square tile aligned pixel-for-pixel with standalone repo avatars */}
+                    {/* Icons on: 28x28 tile aligned with repo avatars. Icons off: bare 14px glyph aligned with text rows */}
                     <div
                       className={cn(
-                        'relative flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border transition-colors',
-                        isOpen || containsActive
-                          ? 'border-border-default bg-accent-soft text-accent'
-                          : 'border-border-default bg-bg-surface text-fg-secondary group-hover:text-fg-primary'
+                        'relative flex shrink-0 items-center justify-center transition-colors',
+                        showRepoIcons ? 'h-7 w-7 rounded-[6px] border' : 'h-7 w-4 pl-0.5',
+                        showRepoIcons
+                          ? isOpen || containsActive
+                            ? 'border-border-default bg-accent-soft text-accent'
+                            : 'border-border-default bg-bg-surface text-fg-secondary group-hover:text-fg-primary'
+                          : isOpen || containsActive
+                            ? 'text-accent'
+                            : 'text-fg-secondary group-hover:text-fg-primary'
                       )}
                     >
                       {isOpen ? (
@@ -527,7 +551,12 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
               </ContextMenu.Root>
 
               {isOpen && (
-                <div className="ml-[19.5px] border-l border-border-default pl-2 py-0.5 space-y-0.5">
+                <div
+                  className={cn(
+                    'border-l border-border-default py-0.5 space-y-0.5',
+                    showRepoIcons ? 'ml-[19.5px] pl-2' : 'ml-[13.5px] pl-1'
+                  )}
+                >
                   {childSummaries.map((repo) =>
                     renderRepoRow(repo, {
                       nested: true,
