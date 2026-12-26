@@ -37,22 +37,24 @@
 
 ## Overview
 
-**ClearGit** draws inspiration from mainstream desktop Git GUI clients and modern developer tools, bringing daily version control, visual code review, in-app file editing, an integrated terminal, and multi-forge PR/Issue collaboration together in one lightweight, responsive desktop workspace.
+**ClearGit** draws inspiration from mainstream desktop Git GUI clients and modern developer tools, bringing daily version control, visual code review, in-app file editing, an integrated terminal, multi-forge PR/Issue and CI/CD collaboration, and an optional AI assistant together in one lightweight, responsive desktop workspace.
 
-It ships with both Compact and Islands layouts, Dark / Light / System themes, adjustable frosted glass, five gradient repository icon palettes, customizable top navigation controls, and global interface zoom — letting you stay in full control of every change and branch graph without leaving the app.
+It ships with Compact and Islands layouts, a left rail or top tabs for repositories, Dark / Light / System appearance with preset color themes and custom colors, adjustable frosted glass, five gradient repository icon palettes, customizable top navigation controls, and global interface zoom, so you can stay in control of every change and branch graph without leaving the app.
 
 ## Features
 
 | Area | Capabilities |
 | --- | --- |
 | **Visual Diff & Precision Staging** | Split / Unified diff views, word-level highlights, line wrap, collapsible unchanged context, whitespace toggle, image diff preview, and file / hunk / single-line staging, unstaging, and discard; built-in Ours / Theirs merge conflict resolution |
-| **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery |
-| **High-Performance Commit Graph** | Virtualized rendering for large repositories, color-coded multi-branch lanes, author avatar resolution, All / Current branch scope switching, instant search by message / author / hash, plus Checkout, Merge, Rebase, Cherry-pick, Revert, Reset, and File History |
-| **Multi-Repo & Nested Folder Workspace** | Left repository rail supporting standalone repos and multi-level sub-repo auto-discovery under parent folders, five gradient color palettes (Elegant / Vibrant / Soft / Ocean / Minimal), and sidebar management for branches, tags, stashes, remotes, and worktrees |
+| **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery; HEAD checks before undo, remote checks before force push, Git command timeouts, credential redaction in logs, and discarded untracked files moved to the system trash |
+| **High-Performance Commit Graph** | Virtualized rendering and incremental loading for large repositories, color-coded multi-branch lanes, author avatar resolution, All / Current branch scope switching, instant search by message / author / hash, plus Checkout, Merge, Rebase, Cherry-pick, Revert, Reset, and File History |
+| **Multi-Repo & Nested Folder Workspace** | Repositories shown in the left rail or as top tabs, standalone repos and multi-level sub-repo auto-discovery under parent folders, five gradient color palettes (Elegant / Vibrant / Soft / Ocean / Minimal) or name-only lists with icons turned off, and sidebar management for branches, tags, stashes, remotes, and worktrees |
 | **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick repo-wide file search, multi-tab management with context actions, syntax-highlighted inline editing (preserving CRLF/LF with external modification conflict checks), Markdown preview (with GitHub Alerts), and SVG/image preview |
 | **Integrated PTY Terminal & Command Log** | Real multi-tab terminal built on `node-pty` and `xterm.js` with instant switching across PowerShell 7 / Git Bash / CMD / WSL; transparent real-time Git command log drawer |
-| **Multi-Forge PR & Issue Workflow** | Native GitHub, Gitee, and GitLab (including self-hosted hosts) support to inspect & filter PRs/Issues, fetch PR branches locally, post / quote-reply / inline-edit & delete comments, create & close/reopen items, with `@member` and `#reference` autocomplete |
-| **Desktop Polish & Auto-Updates** | Compact / Islands layouts with corner radius tuning, frosted glass intensity, interface zoom (`80%–130%`), customizable top toolbar, minimize-to-tray, English / Simplified Chinese UI, and built-in GitHub Releases update checking & auto-upgrade |
+| **Multi-Forge PR & Issue Workflow** | Native GitHub, Gitee, and GitLab (including self-hosted hosts) support to inspect & filter PRs/Issues with paginated loading, fetch PR branches locally, post / quote-reply / inline-edit & delete comments, create & close/reopen items, with `@member` and `#reference` autocomplete |
+| **CI/CD Runs & Logs** | Browse GitHub Actions and GitLab pipeline runs filtered by status and branch, inspect jobs and logs with auto-refresh while running, copy logs, and rerun, rerun failed jobs, or cancel runs; Gitee Go links to its web pipeline page |
+| **AI Assistant (Optional)** | Works with OpenAI, Anthropic, Gemini, Ollama, and OpenAI-compatible services; generates commit messages from staged changes with streaming and custom prompts, chats per repository with Git status lookup and confirm-before-run action plans, analyzes failed CI logs, summarizes PRs/Issues, and explains terminal output or turns descriptions into shell commands with high-risk warnings. API keys are stored encrypted, common secrets can be masked before diffs are sent, and AI can be disabled per repository |
+| **Desktop Polish & Auto-Updates** | Compact / Islands layouts with corner radius tuning, preset color themes (Default / GitHub / One / Catppuccin / Notion Style) with accent and per-mode custom colors, frosted glass intensity, separate code font with CJK fallback, interface zoom (`80%–130%`), customizable top toolbar, minimize-to-tray, English / Simplified Chinese UI, and built-in GitHub Releases update checking & auto-upgrade |
 
 ## Tech Stack
 
@@ -134,6 +136,7 @@ You can also trigger the `Release` workflow manually via `workflow_dispatch`, op
 | `Ctrl / Cmd + B` | Toggle Repository Sidebar |
 | `` Ctrl / Cmd + ` `` | Toggle Integrated Terminal |
 | `Ctrl / Cmd + J` | Toggle Git Command Log Drawer |
+| `Ctrl / Cmd + Shift + A` | Toggle AI Assistant Panel (when AI is enabled) |
 | `Ctrl / Cmd + = / - / 0` | Zoom In / Zoom Out / Reset Interface Zoom |
 | `Ctrl / Cmd + Enter` | Quick Submit in Commit or PR/Issue Comment Composer |
 
