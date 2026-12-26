@@ -141,7 +141,7 @@ export function TopToolbar() {
       <div className="app-no-drag flex items-center gap-2 min-w-0">
         <span
           title={t.app.name}
-          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10"
+          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10"
         >
           <ClearGitMark className="h-[14px] w-[14px]" />
         </span>

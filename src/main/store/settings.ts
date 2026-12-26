@@ -55,6 +55,11 @@ export class SettingsStore {
           toolbarItems: {
             ...DEFAULT_SETTINGS.toolbarItems,
             ...(raw.toolbarItems ?? {})
+          },
+          // Replaced wholesale on update (so a cleared seed stays cleared); only fill missing groups here
+          customColors: {
+            light: { ...(raw.customColors?.light ?? {}) },
+            dark: { ...(raw.customColors?.dark ?? {}) }
           }
         }
         // If user has no repos or folders saved yet, pre-populate sandbox repos if present

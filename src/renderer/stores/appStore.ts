@@ -227,7 +227,9 @@ function formatErrorForLocale(err: FriendlyGitError, locale: LocaleCode): { titl
 
 const APPEARANCE_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = [
   'theme',
+  'colorTheme',
   'accentColor',
+  'customColors',
   'layoutMode',
   'islandRadius',
   'glassEnabled',

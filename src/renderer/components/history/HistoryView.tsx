@@ -200,7 +200,7 @@ const CommitRow = React.memo(function CommitRow({
                   className={cn(
                     'inline-flex min-w-[42px] shrink max-w-[130px] items-center gap-1 whitespace-nowrap rounded px-1.5 py-[1px] text-[10px] font-medium leading-[1.4] border overflow-hidden',
                     ref.current
-                      ? 'border-accent bg-accent text-white'
+                      ? 'border-accent-solid bg-accent-solid text-accent-fg'
                       : ref.type === 'local'
                         ? 'border-status-added bg-status-addedBg text-status-added'
                         : ref.type === 'remote'

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Compass,
   Download,
   ExternalLink,
@@ -31,8 +32,10 @@ import {
 import type { AppRuntimeInfo } from '@shared/updater-types'
 import {
   DEFAULT_SETTINGS,
-  type AccentColor,
+  type AccentChoice,
+  type ColorThemeId,
   type CommitActionMode,
+  type CustomColorSeeds,
   type MonoFontPreset,
   type RepoColorStyle,
   type TerminalPreference,
@@ -60,6 +63,119 @@ import {
   resolveUiFontFamily
 } from '@renderer/utils/appearance'
 import { cn, REPO_AVATAR_PALETTES } from '@renderer/utils/cn'
+import {
+  COLOR_THEME_IDS,
+  getThemePalette,
+  normalizeHexColor,
+  resolveThemeColors
+} from '@shared/themes'
+
+type CustomColorKey = keyof CustomColorSeeds
+const CUSTOM_COLOR_KEYS: readonly CustomColorKey[] = [
+  'background',
+  'sidebar',
+  'foreground',
+  'accent',
+  'border'
+]
+
+/**
+ * One editable seed color. Typing stays local (isolated from the settings modal);
+ * the value is committed on blur / Enter, or when the native color picker closes.
+ */
+const CustomColorRow = memo(function CustomColorRow({
+  colorKey,
+  label,
+  value,
+  fallback,
+  resetLabel,
+  onCommit
+}: {
+  colorKey: CustomColorKey
+  label: string
+  value: string | undefined
+  fallback: string
+  resetLabel: string
+  onCommit: (key: CustomColorKey, value: string | undefined) => void
+}) {
+  const [draft, setDraft] = useState(value ?? '')
+  const pickerRef = useRef<HTMLInputElement>(null)
+  const latestRef = useRef({ value, onCommit })
+  latestRef.current = { value, onCommit }
+
+  useEffect(() => setDraft(value ?? ''), [value])
+
+  useEffect(() => {
+    const el = pickerRef.current
+    if (!el) return
+    const handleChange = () => {
+      const next = normalizeHexColor(el.value)
+      if (next && next !== latestRef.current.value) latestRef.current.onCommit(colorKey, next)
+    }
+    el.addEventListener('change', handleChange)
+    return () => el.removeEventListener('change', handleChange)
+  }, [colorKey])
+
+  const commitText = () => {
+    const raw = draft.trim()
+    if (!raw) {
+      if (value) onCommit(colorKey, undefined)
+      return
+    }
+    const next = normalizeHexColor(raw.startsWith('#') ? raw : `#${raw}`)
+    if (next) {
+      setDraft(next)
+      if (next !== value) onCommit(colorKey, next)
+    } else {
+      setDraft(value ?? '')
+    }
+  }
+
+  const shown = normalizeHexColor(draft) ?? value ?? fallback
+  const fallbackHex = normalizeHexColor(fallback)
+
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="w-[64px] shrink-0 truncate text-xs text-fg-secondary">{label}</span>
+      <label
+        className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border-default"
+        style={{ backgroundColor: shown }}
+      >
+        <input
+          ref={pickerRef}
+          type="color"
+          value={normalizeHexColor(shown) ?? fallbackHex ?? '#000000'}
+          onChange={(e) => setDraft(e.target.value)}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </label>
+      <input
+        type="text"
+        value={draft}
+        maxLength={9}
+        spellCheck={false}
+        placeholder={fallbackHex ?? ''}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commitText}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') commitText()
+        }}
+        className="h-7 min-w-0 flex-1 rounded-md border border-border-default bg-bg-surface px-2 font-mono text-[11px] text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+      />
+      <button
+        type="button"
+        title={resetLabel}
+        aria-label={resetLabel}
+        disabled={!value}
+        onClick={() => onCommit(colorKey, undefined)}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:pointer-events-none disabled:opacity-0"
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+})
 
 const UI_FONT_SIZES = [12, 13, 14, 15, 16]
 const CODE_FONT_SIZES = [11, 12, 13, 14, 15, 16, 18]
@@ -118,6 +234,7 @@ export function SettingsModal() {
   const [systemFonts, setSystemFonts] = useState<string[]>([])
   const [loadingFonts, setLoadingFonts] = useState(false)
   const [glassSlider, setGlassSlider] = useState(settings.glassIntensity ?? 55)
+  const [customColorsOpen, setCustomColorsOpen] = useState(false)
 
   useEffect(() => {
     setGlassSlider(settings.glassIntensity ?? 55)
@@ -270,7 +387,9 @@ export function SettingsModal() {
   const resetAppearance = async () => {
     await updateSettings({
       theme: DEFAULT_SETTINGS.theme,
+      colorTheme: DEFAULT_SETTINGS.colorTheme,
       accentColor: DEFAULT_SETTINGS.accentColor,
+      customColors: { light: {}, dark: {} },
       repoColorStyle: DEFAULT_SETTINGS.repoColorStyle,
       layoutMode: DEFAULT_SETTINGS.layoutMode,
       islandRadius: DEFAULT_SETTINGS.islandRadius,
@@ -290,7 +409,10 @@ export function SettingsModal() {
   }
 
   const resolvedTheme = resolveTheme(settings.theme)
-  const accentOptions: Array<{ id: AccentColor; label: string; swatch: string }> = [
+  const isDarkMode = resolvedTheme === 'dark'
+  const themePalette = getThemePalette(settings.colorTheme, isDarkMode)
+  const accentOptions: Array<{ id: AccentChoice; label: string; swatch: string; checkColor?: string }> = [
+    { id: 'theme', label: t.settings.accentTheme, swatch: themePalette.accent, checkColor: themePalette.accentFg },
     { id: 'indigo', label: t.settings.accentIndigo, swatch: ACCENT_PALETTES.indigo[resolvedTheme].swatch },
     { id: 'blue', label: t.settings.accentBlue, swatch: ACCENT_PALETTES.blue[resolvedTheme].swatch },
     { id: 'emerald', label: t.settings.accentEmerald, swatch: ACCENT_PALETTES.emerald[resolvedTheme].swatch },
@@ -299,6 +421,50 @@ export function SettingsModal() {
     { id: 'rose', label: t.settings.accentRose, swatch: ACCENT_PALETTES.rose[resolvedTheme].swatch },
     { id: 'slate', label: t.settings.accentSlate, swatch: ACCENT_PALETTES.slate[resolvedTheme].swatch }
   ]
+
+  const colorThemeLabels: Record<ColorThemeId, string> = {
+    cleargit: t.settings.colorThemeCleargit,
+    github: 'GitHub',
+    one: 'One',
+    catppuccin: 'Catppuccin',
+    notion: t.settings.colorThemeNotion
+  }
+
+  const customColorLabels: Record<CustomColorKey, string> = {
+    background: t.settings.customColorBackground,
+    sidebar: t.settings.customColorSidebar,
+    foreground: t.settings.customColorForeground,
+    accent: t.settings.customColorAccent,
+    border: t.settings.customColorBorder
+  }
+  const customColorMode = isDarkMode ? 'dark' : 'light'
+  const customColors = settings.customColors ?? DEFAULT_SETTINGS.customColors
+  const currentSeeds = customColors[customColorMode] ?? {}
+  const overrideCount = CUSTOM_COLOR_KEYS.filter((k) => currentSeeds[k]).length
+  // What each seed resolves to without the user's overrides (shown as placeholder / swatch fallback)
+  const seedFallbacks = useMemo(() => {
+    const base = resolveThemeColors(
+      { colorTheme: settings.colorTheme, accentColor: settings.accentColor, customColors: { light: {}, dark: {} } },
+      isDarkMode
+    )
+    return {
+      background: base.palette.app,
+      sidebar: base.palette.sidebar,
+      foreground: base.palette.fg,
+      accent: base.accent,
+      border: base.palette.border
+    } satisfies Record<CustomColorKey, string>
+  }, [settings.colorTheme, settings.accentColor, isDarkMode])
+
+  const commitCustomColor = useCallback(
+    (key: CustomColorKey, value: string | undefined) => {
+      const nextSeeds: CustomColorSeeds = { ...currentSeeds }
+      if (value) nextSeeds[key] = value
+      else delete nextSeeds[key]
+      void updateSettings({ customColors: { ...customColors, [customColorMode]: nextSeeds } })
+    },
+    [currentSeeds, customColors, customColorMode, updateSettings]
+  )
 
   const repoColorOptions: Array<{ id: RepoColorStyle; label: string; swatches: readonly string[] }> = [
     { id: 'elegant', label: t.settings.repoColorElegant, swatches: REPO_AVATAR_PALETTES.elegant.slice(0, 4) },
@@ -465,12 +631,54 @@ export function SettingsModal() {
                     </div>
                   </section>
 
+                  {/* Color Theme Presets */}
+                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                    <div>
+                      <div className="text-xs font-semibold text-fg-primary">
+                        {t.settings.colorThemeLabel}
+                      </div>
+                      <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.colorThemeDesc}</p>
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {COLOR_THEME_IDS.map((id) => {
+                        const active = settings.colorTheme === id
+                        const pal = getThemePalette(id, isDarkMode)
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => void updateSettings({ colorTheme: id })}
+                            className={cn(
+                              'ui-press flex min-w-0 flex-col gap-1.5 rounded-lg border p-1.5 text-[11px] font-medium',
+                              active
+                                ? 'border-accent bg-accent-soft text-fg-primary'
+                                : 'border-border-subtle bg-bg-surface text-fg-secondary hover:border-border-default hover:bg-bg-hover hover:text-fg-primary'
+                            )}
+                          >
+                            <span
+                              className="flex h-11 w-full overflow-hidden rounded-md"
+                              style={{ backgroundColor: pal.app, boxShadow: `inset 0 0 0 1px ${pal.border}` }}
+                            >
+                              <span className="w-[30%] shrink-0" style={{ backgroundColor: pal.sidebar }} />
+                              <span className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-1.5">
+                                <span className="h-1 w-3/4 rounded-full" style={{ backgroundColor: pal.fg }} />
+                                <span className="h-1 w-1/2 rounded-full" style={{ backgroundColor: pal.fgMuted }} />
+                                <span className="mt-0.5 h-1.5 w-5 rounded-full" style={{ backgroundColor: pal.accent }} />
+                              </span>
+                            </span>
+                            <span className="truncate text-center">{colorThemeLabels[id]}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
                   {/* Accent Color Swatches */}
                   <section className="space-y-2 border-t border-border-subtle pt-4">
                     <div className="text-xs font-semibold text-fg-primary">
                       {t.settings.accentLabel}
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5">
+                    <div className="grid grid-cols-8 gap-1.5">
                       {accentOptions.map((opt) => {
                         const active = settings.accentColor === opt.id
                         return (
@@ -489,13 +697,82 @@ export function SettingsModal() {
                               className="flex h-5 w-5 items-center justify-center rounded-full shadow-sm"
                               style={{ backgroundColor: opt.swatch }}
                             >
-                              {active && <Check className="h-3 w-3 text-white stroke-[2.5]" />}
+                              {active && (
+                                <Check
+                                  className="h-3 w-3 stroke-[2.5]"
+                                  style={{ color: opt.checkColor ?? '#ffffff' }}
+                                />
+                              )}
                             </span>
                             <span className="truncate max-w-full">{opt.label}</span>
                           </button>
                         )
                       })}
                     </div>
+                  </section>
+
+                  {/* Custom Color Overrides (per light / dark) */}
+                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomColorsOpen((v) => !v)}
+                        className="flex min-w-0 items-center gap-1.5 text-left"
+                      >
+                        <ChevronDown
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0 text-fg-muted transition-transform duration-150',
+                            !customColorsOpen && '-rotate-90'
+                          )}
+                        />
+                        <span className="text-xs font-semibold text-fg-primary">
+                          {t.settings.customColorsLabel}
+                        </span>
+                        {overrideCount > 0 && (
+                          <span className="rounded-full bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent">
+                            {overrideCount}
+                          </span>
+                        )}
+                      </button>
+                      {customColorsOpen && overrideCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateSettings({
+                              customColors: { ...customColors, [customColorMode]: {} }
+                            })
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 text-2xs text-fg-secondary hover:text-accent"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          {t.settings.customColorsResetAll}
+                        </button>
+                      )}
+                    </div>
+                    {customColorsOpen && (
+                      <div className="space-y-2.5">
+                        <p className="text-2xs text-fg-muted">
+                          {isDarkMode
+                            ? t.settings.customColorsEditingDark
+                            : t.settings.customColorsEditingLight}
+                          {' · '}
+                          {t.settings.customColorsDesc}
+                        </p>
+                        <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                          {CUSTOM_COLOR_KEYS.map((key) => (
+                            <CustomColorRow
+                              key={`${customColorMode}-${key}`}
+                              colorKey={key}
+                              label={customColorLabels[key]}
+                              value={currentSeeds[key]}
+                              fallback={seedFallbacks[key]}
+                              resetLabel={t.settings.customColorReset}
+                              onCommit={commitCustomColor}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </section>
 
                   {/* Project Icon Color Palette */}
@@ -605,7 +882,7 @@ export function SettingsModal() {
                                 className={cn(
                                   'h-7 rounded-md px-2.5 font-mono text-[11px] font-medium transition-colors',
                                   active
-                                    ? 'bg-accent text-white shadow-sm'
+                                    ? 'bg-accent-solid text-accent-fg shadow-sm'
                                     : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
                                 )}
                               >
@@ -865,7 +1142,7 @@ export function SettingsModal() {
                           className={cn(
                             'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                             settings.locale === lang
-                              ? 'bg-accent text-white'
+                              ? 'bg-accent-solid text-accent-fg'
                               : 'text-fg-secondary hover:text-fg-primary'
                           )}
                         >
@@ -926,7 +1203,7 @@ export function SettingsModal() {
                                 className={cn(
                                   'h-7 rounded-md font-mono text-[11px] font-medium transition-colors',
                                   active
-                                    ? 'bg-accent text-white shadow-sm'
+                                    ? 'bg-accent-solid text-accent-fg shadow-sm'
                                     : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
                                 )}
                               >
@@ -989,7 +1266,7 @@ export function SettingsModal() {
                                 className={cn(
                                   'h-7 rounded-md font-mono text-[11px] font-medium transition-colors',
                                   active
-                                    ? 'bg-accent text-white shadow-sm'
+                                    ? 'bg-accent-solid text-accent-fg shadow-sm'
                                     : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
                                 )}
                               >
@@ -1085,7 +1362,7 @@ export function SettingsModal() {
                           className={cn(
                             'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                             settings.diffViewMode === m
-                              ? 'bg-accent text-white'
+                              ? 'bg-accent-solid text-accent-fg'
                               : 'text-fg-secondary hover:text-fg-primary'
                           )}
                         >
@@ -1562,7 +1839,7 @@ export function SettingsModal() {
                   <section className="rounded-xl border border-border-default bg-bg-sidebar p-4 space-y-3.5">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10">
                           <ClearGitMark className="h-7 w-7" />
                         </span>
                         <div className="min-w-0">

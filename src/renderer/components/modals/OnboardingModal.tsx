@@ -23,7 +23,8 @@ import {
   Undo2,
   X
 } from 'lucide-react'
-import type { AccentColor, ThemeMode } from '@shared/settings-types'
+import type { AccentChoice, ThemeMode } from '@shared/settings-types'
+import { getThemePalette } from '@shared/themes'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
@@ -73,7 +74,9 @@ export function OnboardingModal() {
   }, [open])
 
   const resolvedTheme = resolveTheme(settings.theme)
-  const accentOptions: Array<{ id: AccentColor; label: string; swatch: string }> = [
+  const themePalette = getThemePalette(settings.colorTheme, resolvedTheme === 'dark')
+  const accentOptions: Array<{ id: AccentChoice; label: string; swatch: string; checkColor?: string }> = [
+    { id: 'theme', label: t.settings.accentTheme, swatch: themePalette.accent, checkColor: themePalette.accentFg },
     { id: 'indigo', label: t.settings.accentIndigo, swatch: ACCENT_PALETTES.indigo[resolvedTheme].swatch },
     { id: 'blue', label: t.settings.accentBlue, swatch: ACCENT_PALETTES.blue[resolvedTheme].swatch },
     { id: 'emerald', label: t.settings.accentEmerald, swatch: ACCENT_PALETTES.emerald[resolvedTheme].swatch },
@@ -178,7 +181,7 @@ export function OnboardingModal() {
               <div key={step} className="ui-overlay-anim space-y-4">
                 {/* Step Title Hero */}
                 <div className="flex items-start gap-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]">
                     {current.icon}
                   </span>
                   <div className="min-w-0">
@@ -208,7 +211,7 @@ export function OnboardingModal() {
                             className={cn(
                               'rounded-md px-3 py-1 text-xs font-medium transition-colors',
                               settings.locale === lang
-                                ? 'bg-accent text-white'
+                                ? 'bg-accent-solid text-accent-fg'
                                 : 'text-fg-secondary hover:text-fg-primary'
                             )}
                           >
@@ -296,7 +299,7 @@ export function OnboardingModal() {
                       <div className="text-xs font-medium text-fg-primary">
                         {t.onboarding.steps.welcomeAccentLabel}
                       </div>
-                      <div className="grid grid-cols-7 gap-1.5">
+                      <div className="grid grid-cols-8 gap-1.5">
                         {accentOptions.map((opt) => {
                           const active = settings.accentColor === opt.id
                           return (
@@ -315,7 +318,12 @@ export function OnboardingModal() {
                                 className="flex h-4 w-4 items-center justify-center rounded-full"
                                 style={{ backgroundColor: opt.swatch }}
                               >
-                                {active && <Check className="h-2.5 w-2.5 text-white stroke-[3]" />}
+                                {active && (
+                                  <Check
+                                    className="h-2.5 w-2.5 stroke-[3]"
+                                    style={{ color: opt.checkColor ?? '#ffffff' }}
+                                  />
+                                )}
                               </span>
                               <span className="truncate max-w-full">{opt.label}</span>
                             </button>

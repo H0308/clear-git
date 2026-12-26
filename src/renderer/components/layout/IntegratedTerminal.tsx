@@ -16,11 +16,8 @@ import {
 import type { TerminalProfile, TerminalProfileId, TerminalSessionInfo } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import {
-  ACCENT_PALETTES,
-  resolveSettingsMonoFontFamily,
-  resolveTheme
-} from '@renderer/utils/appearance'
+import { resolveSettingsMonoFontFamily, resolveTheme } from '@renderer/utils/appearance'
+import { fade, resolveThemeColors, type ResolvedThemeColors } from '@shared/themes'
 import { cn } from '@renderer/utils/cn'
 
 interface LiveTerminalInstance {
@@ -32,62 +29,35 @@ interface LiveTerminalInstance {
   lastRows: number
 }
 
-function buildXtermTheme(isDark: boolean, accentHex: string): ITheme {
-  if (isDark) {
-    return {
-      background: '#0c0d10',
-      foreground: '#e5e7eb',
-      cursor: accentHex,
-      cursorAccent: '#0c0d10',
-      selectionBackground: `${accentHex}55`,
-      overviewRulerBorder: 'transparent',
-      scrollbarSliderBackground: 'rgba(255, 255, 255, 0.14)',
-      scrollbarSliderHoverBackground: 'rgba(255, 255, 255, 0.24)',
-      scrollbarSliderActiveBackground: 'rgba(255, 255, 255, 0.34)',
-      black: '#484f58',
-      red: '#ff7b72',
-      green: '#3fb950',
-      yellow: '#d29922',
-      blue: '#58a6ff',
-      magenta: '#bc8cff',
-      cyan: '#39c5cf',
-      white: '#b1bac4',
-      brightBlack: '#6e7681',
-      brightRed: '#ffa198',
-      brightGreen: '#56d364',
-      brightYellow: '#e3b341',
-      brightBlue: '#79c0ff',
-      brightMagenta: '#d2a8ff',
-      brightCyan: '#56d4dd',
-      brightWhite: '#f0f6fc'
-    }
-  }
+function buildXtermTheme(colors: ResolvedThemeColors): ITheme {
+  const { palette: p, isDark, accent } = colors
+  const a = p.ansi
   return {
-    background: '#ffffff',
-    foreground: '#1f2937',
-    cursor: accentHex,
-    cursorAccent: '#ffffff',
-    selectionBackground: `${accentHex}38`,
+    background: p.app,
+    foreground: p.fg,
+    cursor: accent,
+    cursorAccent: p.app,
+    selectionBackground: fade(accent, isDark ? 0.33 : 0.22),
     overviewRulerBorder: 'transparent',
-    scrollbarSliderBackground: 'rgba(15, 23, 42, 0.14)',
-    scrollbarSliderHoverBackground: 'rgba(15, 23, 42, 0.24)',
-    scrollbarSliderActiveBackground: 'rgba(15, 23, 42, 0.34)',
-    black: '#24292f',
-    red: '#cf222e',
-    green: '#1a7f37',
-    yellow: '#9a6700',
-    blue: '#0969da',
-    magenta: '#8250df',
-    cyan: '#1b7c83',
-    white: '#6e7781',
-    brightBlack: '#57606a',
-    brightRed: '#a40e26',
-    brightGreen: '#116329',
-    brightYellow: '#633c01',
-    brightBlue: '#218bff',
-    brightMagenta: '#a475f9',
-    brightCyan: '#3192aa',
-    brightWhite: '#8c959f'
+    scrollbarSliderBackground: fade(p.fg, 0.14),
+    scrollbarSliderHoverBackground: fade(p.fg, 0.24),
+    scrollbarSliderActiveBackground: fade(p.fg, 0.34),
+    black: a[0],
+    red: a[1],
+    green: a[2],
+    yellow: a[3],
+    blue: a[4],
+    magenta: a[5],
+    cyan: a[6],
+    white: a[7],
+    brightBlack: a[8],
+    brightRed: a[9],
+    brightGreen: a[10],
+    brightYellow: a[11],
+    brightBlue: a[12],
+    brightMagenta: a[13],
+    brightCyan: a[14],
+    brightWhite: a[15]
   }
 }
 
@@ -110,13 +80,16 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
   activeIdRef.current = activeSessionId
 
   const resolvedTheme = resolveTheme(settings.theme)
-  const accentHex = (ACCENT_PALETTES[settings.accentColor] ?? ACCENT_PALETTES.indigo)[resolvedTheme].accent
   const fontFamily = resolveSettingsMonoFontFamily(settings)
   const fontSize = Math.max(11, settings.codeFontSize)
 
+  const { colorTheme, accentColor, customColors } = settings
   const xtermTheme = useMemo(
-    () => buildXtermTheme(resolvedTheme === 'dark', accentHex),
-    [resolvedTheme, accentHex]
+    () =>
+      buildXtermTheme(
+        resolveThemeColors({ colorTheme, accentColor, customColors }, resolvedTheme === 'dark')
+      ),
+    [colorTheme, accentColor, customColors, resolvedTheme]
   )
 
   const syncInstanceSize = useCallback((inst: LiveTerminalInstance, forceRefresh = false) => {

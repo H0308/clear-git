@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
 import type { AppSettings } from '@shared/settings-types'
+import { resolveWindowBaseColor } from '@shared/themes'
 import { GitService } from './git/service'
 import { RepoWatcher } from './git/watcher'
 import { SettingsStore } from './store/settings'
@@ -48,11 +49,7 @@ function resolveWindowIcon(): string | undefined {
 function computeSolidBaseBg(settings: AppSettings): string {
   const isDark =
     settings.theme === 'system' ? nativeTheme.shouldUseDarkColors : settings.theme === 'dark'
-  if (settings.glassEnabled) {
-    return isDark ? '#0c0f18' : '#e4e9f2'
-  }
-  const isIslands = settings.layoutMode === 'islands'
-  return isIslands ? (isDark ? '#07080b' : '#eaedf3') : isDark ? '#0c0d10' : '#ffffff'
+  return resolveWindowBaseColor(settings, isDark)
 }
 
 function clampZoomFactor(value: number | undefined): number {

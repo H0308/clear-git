@@ -215,7 +215,10 @@ export function registerIpcHandlers(
     }
     if (
       partial.glassEnabled !== undefined ||
+      partial.glassIntensity !== undefined ||
       partial.theme !== undefined ||
+      partial.colorTheme !== undefined ||
+      partial.customColors !== undefined ||
       partial.layoutMode !== undefined ||
       partial.zoomFactor !== undefined ||
       partial.closeToTray !== undefined ||

@@ -604,7 +604,7 @@ const CommitFormPanel = memo(function CommitFormPanel({
           type="button"
           disabled={!canCommit}
           onClick={() => void handleCommit()}
-          className="changes-commit-btn ui-press inline-flex h-8 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-l-md bg-accent px-2.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45"
+          className="changes-commit-btn ui-press inline-flex h-8 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-l-md bg-accent-solid px-2.5 text-xs font-medium text-accent-fg shadow-sm transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45"
         >
           {amend ? (
             <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -633,7 +633,7 @@ const CommitFormPanel = memo(function CommitFormPanel({
               disabled={submitting}
               aria-label="Commit actions"
               className={cn(
-                'ui-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-r-md border-l border-white/25 bg-accent text-white shadow-sm transition-[background-color,opacity] hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45',
+                'ui-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-r-md border-l border-white/25 bg-accent-solid text-accent-fg shadow-sm transition-[background-color,opacity] hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-45',
                 !canCommit && 'opacity-70 hover:opacity-95'
               )}
             >

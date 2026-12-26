@@ -61,10 +61,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
           size === 'md' && 'h-8 px-3 text-xs',
           variant === 'default' &&
             'bg-bg-elevated text-fg-primary border border-border-default hover:bg-bg-hover',
-          variant === 'primary' && 'bg-accent text-white hover:bg-accent-hover shadow-sm',
+          variant === 'primary' && 'bg-accent-solid text-accent-fg hover:bg-accent-hover shadow-sm',
           variant === 'ghost' && 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover',
           variant === 'subtle' && 'bg-bg-hover text-fg-primary hover:bg-bg-active',
-          variant === 'danger' && 'bg-status-deleted text-white hover:brightness-110 shadow-sm',
+          variant === 'danger' && 'bg-status-deletedSolid text-white hover:brightness-110 shadow-sm',
           className
         )}
         {...props}
@@ -110,7 +110,7 @@ export function AppCheckbox({
         className={cn(
           'ui-press flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-[4.5px] border transition-colors group-focus-visible:ring-1 group-focus-visible:ring-accent',
           checked
-            ? 'border-accent bg-accent text-white shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
+            ? 'border-accent-solid bg-accent-solid text-accent-fg shadow-[0_1px_2px_rgba(0,0,0,0.16)]'
             : 'border-border-strong bg-bg-app shadow-[inset_0_1px_1px_rgba(0,0,0,0.06)] group-hover:border-accent'
         )}
       >

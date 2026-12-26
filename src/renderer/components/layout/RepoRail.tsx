@@ -155,7 +155,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
             <AlertTriangle className="h-3.5 w-3.5 text-status-deleted" />
           )}
           {collapsed && !nested && repo.changesCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-white">
+            <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent-solid px-1 text-[9px] font-bold text-accent-fg">
               {repo.changesCount > 99 ? '99' : repo.changesCount}
             </span>
           )}
@@ -351,7 +351,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
                     <div className="relative flex h-7 w-7 items-center justify-center rounded-[6px] border border-border-default bg-bg-surface text-accent">
                       <Folder className="h-3.5 w-3.5" />
                       {totalChanges > 0 && (
-                        <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-white">
+                        <span className="absolute -right-1 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent-solid px-1 text-[9px] font-bold text-accent-fg">
                           {totalChanges > 99 ? '99' : totalChanges}
                         </span>
                       )}

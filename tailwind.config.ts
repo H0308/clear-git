@@ -31,7 +31,10 @@ const config: Config = {
         accent: {
           DEFAULT: 'var(--accent)',
           hover: 'var(--accent-hover)',
-          soft: 'var(--accent-soft)'
+          soft: 'var(--accent-soft)',
+          fg: 'var(--accent-fg)',
+          /** Fill for accent buttons/badges that carry `text-accent-fg` */
+          solid: 'var(--accent-solid)'
         },
         status: {
           added: 'var(--status-added)',
@@ -40,6 +43,7 @@ const config: Config = {
           modifiedBg: 'var(--status-modified-bg)',
           deleted: 'var(--status-deleted)',
           deletedBg: 'var(--status-deleted-bg)',
+          deletedSolid: 'var(--status-deleted-solid)',
           renamed: 'var(--status-renamed)',
           renamedBg: 'var(--status-renamed-bg)',
           untracked: 'var(--status-untracked)',

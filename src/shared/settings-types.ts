@@ -1,6 +1,9 @@
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type ResolvedTheme = 'dark' | 'light'
 export type AccentColor = 'indigo' | 'blue' | 'emerald' | 'teal' | 'amber' | 'rose' | 'slate'
+/** 'theme' = use the active color theme's own accent */
+export type AccentChoice = 'theme' | AccentColor
+export type ColorThemeId = 'cleargit' | 'github' | 'one' | 'catppuccin' | 'notion'
 export type RepoColorStyle = 'elegant' | 'vibrant' | 'pastel' | 'ocean' | 'monochrome'
 export type LayoutMode = 'compact' | 'islands'
 export type LocaleCode = 'zh-CN' | 'en-US'
@@ -61,9 +64,25 @@ export interface ForgeTokensConfig {
   gitlabHosts: string
 }
 
+/** User color overrides on top of the active color theme; unset keys follow the theme. */
+export interface CustomColorSeeds {
+  background?: string
+  sidebar?: string
+  foreground?: string
+  accent?: string
+  border?: string
+}
+
+export interface CustomColorsConfig {
+  light: CustomColorSeeds
+  dark: CustomColorSeeds
+}
+
 export interface AppSettings {
   theme: ThemeMode
-  accentColor: AccentColor
+  colorTheme: ColorThemeId
+  accentColor: AccentChoice
+  customColors: CustomColorsConfig
   repoColorStyle: RepoColorStyle
   layoutMode: LayoutMode
   islandRadius: number
@@ -106,7 +125,9 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
-  accentColor: 'indigo',
+  colorTheme: 'cleargit',
+  accentColor: 'theme',
+  customColors: { light: {}, dark: {} },
   repoColorStyle: 'elegant',
   layoutMode: 'compact',
   islandRadius: 10,

@@ -28,6 +28,8 @@
   --accent: #6c7bf0;
   --accent-hover: #7d8bf5;
   --accent-soft: rgba(108, 123, 240, 0.16);
+  --accent-fg: #ffffff;
+  --accent-solid: #5f6cd3;
 
   --status-added: #3fb950;
   --status-added-bg: rgba(46, 160, 67, 0.14);
@@ -37,6 +39,7 @@
   --status-deleted: #f85149;
   --status-deleted-bg: rgba(248, 81, 73, 0.14);
   --status-deleted-word: rgba(248, 81, 73, 0.34);
+  --status-deleted-solid: #d0443d;
   --status-renamed: #79c0ff;
   --status-renamed-bg: rgba(121, 192, 255, 0.14);
   --status-untracked: #56d364;
@@ -88,6 +91,8 @@
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-fg: #ffffff;
+  --accent-solid: #4f46e5;
 
   --status-added: #1a7f37;
   --status-added-bg: rgba(26, 127, 55, 0.11);
@@ -97,6 +102,7 @@
   --status-deleted: #cf222e;
   --status-deleted-bg: rgba(207, 34, 46, 0.1);
   --status-deleted-word: rgba(207, 34, 46, 0.24);
+  --status-deleted-solid: #cf222e;
   --status-renamed: #0969da;
   --status-renamed-bg: rgba(9, 105, 218, 0.11);
   --status-untracked: #1a7f37;

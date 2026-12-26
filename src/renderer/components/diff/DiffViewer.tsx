@@ -753,7 +753,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                                 className={cn(
                                   'flex h-3.5 w-3.5 items-center justify-center rounded border transition-colors',
                                   isSelected
-                                    ? 'border-accent bg-accent text-white'
+                                    ? 'border-accent-solid bg-accent-solid text-accent-fg'
                                     : 'border-border-default bg-bg-app'
                                 )}
                               >
@@ -818,7 +818,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                                   className={cn(
                                     'flex h-3.5 w-3.5 items-center justify-center rounded border',
                                     leftSelected
-                                      ? 'border-accent bg-accent text-white'
+                                      ? 'border-accent-solid bg-accent-solid text-accent-fg'
                                       : 'border-border-default bg-bg-app'
                                   )}
                                 >
@@ -862,7 +862,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                                   className={cn(
                                     'flex h-3.5 w-3.5 items-center justify-center rounded border',
                                     rightSelected
-                                      ? 'border-accent bg-accent text-white'
+                                      ? 'border-accent-solid bg-accent-solid text-accent-fg'
                                       : 'border-border-default bg-bg-app'
                                   )}
                                 >
