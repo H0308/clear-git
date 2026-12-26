@@ -418,6 +418,7 @@ html[data-glass='on'] .glass-shell {
 html[data-glass='on'] .ui-popover-anim,
 html[data-glass='on'] .ui-context-anim,
 html[data-glass='on'] .ui-dialog-anim,
+html[data-glass='on'] .ui-tooltip-anim,
 html[data-glass='on'] .ui-toast-anim,
 html[data-glass='on'] .ui-drawer-anim {
   backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
@@ -452,16 +453,6 @@ html[data-glass='on'] .glass-pane-clear {
 
 html[data-glass='on'] .glass-pane-tint {
   background-color: color-mix(in srgb, var(--bg-sidebar) 40%, transparent);
-}
-
-html[data-glass='on'] .ui-tooltip-anim {
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  background-color: rgba(24, 28, 38, 0.9);
-}
-
-html[data-glass='on'][data-theme='light'] .ui-tooltip-anim {
-  background-color: rgba(255, 255, 255, 0.92);
 }
 
 /* Custom crisp slider for glass intensity control */

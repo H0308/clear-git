@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '@renderer/utils/cn'
 
 interface ActiveTooltip {
   text: string
-  rect: DOMRect
+  x: number
+  y: number
 }
 
 const SHOW_DELAY_MS = 320
@@ -12,6 +14,21 @@ const WARM_WINDOW_MS = 450
 const MAX_TOOLTIP_CHARS = 900
 const VIEWPORT_PAD = 10
 const OFFSET_Y = 7
+
+function isTextTruncated(element: HTMLElement): boolean {
+  const style = window.getComputedStyle(element)
+  const clipsHorizontally = style.overflowX === 'hidden' || style.overflowX === 'clip'
+  return (
+    (style.textOverflow === 'ellipsis' &&
+      clipsHorizontally &&
+      element.scrollWidth > element.clientWidth + 1) ||
+    (Number.parseInt(style.webkitLineClamp, 10) > 0 && element.scrollHeight > element.clientHeight + 2)
+  )
+}
+
+function normalizeText(text: string): string {
+  return text.trim().replace(/\s+/g, ' ')
+}
 
 function clampText(raw: string): string {
   const trimmed = raw.trim()
@@ -32,6 +49,8 @@ export function GlobalTooltip() {
   })
   const tipRef = useRef<HTMLDivElement>(null)
   const hoveredElRef = useRef<HTMLElement | null>(null)
+  const hoveredTextRef = useRef('')
+  const pointer = useRef({ x: 0, y: 0 })
   const timerRef = useRef<number | null>(null)
   const lastClosedAtRef = useRef<number>(0)
 
@@ -47,71 +66,77 @@ export function GlobalTooltip() {
       if (!el) return
       const orig = el.dataset.origTitle
       if (orig !== undefined) {
-        if (!el.hasAttribute('title')) {
+        if (el.getAttribute('title') === '') {
           el.setAttribute('title', orig)
         }
         delete el.dataset.origTitle
       }
     }
 
-    const hideNow = () => {
+    const hideTooltip = () => {
       clearTimer()
-      restoreElement(hoveredElRef.current)
-      hoveredElRef.current = null
       setActive((prev) => {
         if (prev) lastClosedAtRef.current = Date.now()
         return null
       })
     }
 
+    const hideNow = () => {
+      hideTooltip()
+      restoreElement(hoveredElRef.current)
+      hoveredElRef.current = null
+      hoveredTextRef.current = ''
+    }
+
     const findTooltipTarget = (
       target: EventTarget | null
-    ): { host: HTMLElement; text: string; isNativeTitle: boolean } | null => {
+    ): { host: HTMLElement; title?: string; text: string } | null => {
       const start =
         target instanceof HTMLElement ? target : (target as Node | null)?.parentElement ?? null
       if (!start) return null
 
-      // 1. Prefer explicit `title` / captured `data-orig-title`
+      const allowTruncation = !start.closest('.xterm, .code-diff-text, pre, textarea, input')
+      let titleHost: HTMLElement | null = null
+      let title: string | undefined
       let node: HTMLElement | null = start
       while (node && node !== document.body) {
-        const title = node.getAttribute('title')
-        if (title && title.trim()) {
-          return { host: node, text: title, isNativeTitle: true }
-        }
-        if (node.dataset.origTitle) {
-          return { host: node, text: node.dataset.origTitle, isNativeTitle: true }
+        const value = node.getAttribute('title')
+        if (value !== null) {
+          title = (value || node.dataset.origTitle)?.trim()
+          if (title) {
+            // Responsive controls can keep hidden label text in the DOM.
+            if (normalizeText(title) !== normalizeText(node.innerText ?? '')) {
+              return { host: node, title, text: title }
+            }
+            titleHost = node
+          }
+          break
         }
         node = node.parentElement
       }
 
-      // 2. Fallback: auto-detect any visually truncated (`truncate` / `line-clamp`) text element
-      if (start.closest('.xterm, .code-diff-text, pre, textarea, input')) {
-        return null
+      // A title that repeats the label is useful only if the label is actually clipped.
+      if (titleHost && title) {
+        node = start
+        while (node) {
+          if (allowTruncation && isTextTruncated(node)) return { host: titleHost, title, text: title }
+          if (node === titleHost) break
+          node = node.parentElement
+        }
+        // Still capture the title so Chromium doesn't show the redundant native tooltip instead.
+        return { host: titleHost, title, text: '' }
       }
-      node = start
-      let depth = 0
-      while (node && node !== document.body && depth < 5) {
-        const tag = node.tagName
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && tag !== 'PRE') {
-          const style = window.getComputedStyle(node)
-          const isEllipsisOverflow =
-            style.textOverflow === 'ellipsis' &&
-            (style.overflowX === 'hidden' || style.overflowX === 'clip') &&
-            node.scrollWidth > node.clientWidth + 1
-          const isLineClamped =
-            Boolean(style.webkitLineClamp) &&
-            style.webkitLineClamp !== 'none' &&
-            node.scrollHeight > node.clientHeight + 2
 
-          if (isEllipsisOverflow || isLineClamped) {
-            const fullText = (node.textContent || '').trim()
-            if (fullText.length > 1) {
-              return { host: node, text: fullText, isNativeTitle: false }
-            }
+      if (!allowTruncation) return null
+      node = start
+      for (let depth = 0; node && node !== document.body && depth < 5; depth += 1) {
+        if (node.tagName !== 'SELECT' && isTextTruncated(node)) {
+          const fullText = (node.textContent || '').trim()
+          if (fullText.length > 1) {
+            return { host: node, text: fullText }
           }
         }
         node = node.parentElement
-        depth += 1
       }
 
       return null
@@ -119,41 +144,44 @@ export function GlobalTooltip() {
 
     const onPointerOver = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return
+      pointer.current = { x: e.clientX, y: e.clientY }
       const found = findTooltipTarget(e.target)
       if (!found) {
         if (hoveredElRef.current) hideNow()
         return
       }
-      const { host, text: rawText, isNativeTitle } = found
-      if (host === hoveredElRef.current) return
+      const { host, text: rawText, title } = found
+      if (host === hoveredElRef.current && rawText === hoveredTextRef.current) return
 
-      clearTimer()
-      restoreElement(hoveredElRef.current)
+      hideNow()
       hoveredElRef.current = host
+      hoveredTextRef.current = rawText
 
-      if (!rawText.trim()) {
-        hoveredElRef.current = null
-        setActive(null)
-        return
+      const originalTitle = host.getAttribute('title')
+      if (title && originalTitle) {
+        host.dataset.origTitle = originalTitle
+        host.setAttribute('title', '')
       }
 
-      // Suppress native browser tooltip while hovered; restored on leave
-      if (isNativeTitle && host.hasAttribute('title')) {
-        host.dataset.origTitle = rawText
-        host.removeAttribute('title')
-      }
+      if (!rawText) return
 
       const text = clampText(rawText)
       const isWarm = Date.now() - lastClosedAtRef.current < WARM_WINDOW_MS
       const delay = isWarm ? WARM_DELAY_MS : SHOW_DELAY_MS
 
       timerRef.current = window.setTimeout(() => {
+        timerRef.current = null
         if (hoveredElRef.current !== host || !host.isConnected) return
-        const rect = host.getBoundingClientRect()
-        if (rect.width === 0 && rect.height === 0) return
+        if (!host.getClientRects().length) return
         setCoords((c) => ({ ...c, ready: false }))
-        setActive({ text, rect })
+        setActive({ text, ...pointer.current })
       }, delay)
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (timerRef.current !== null && e.pointerType !== 'touch') {
+        pointer.current = { x: e.clientX, y: e.clientY }
+      }
     }
 
     const onPointerOut = (e: PointerEvent) => {
@@ -165,28 +193,28 @@ export function GlobalTooltip() {
     }
 
     const onDismiss = () => {
-      if (hoveredElRef.current || timerRef.current !== null) {
-        hideNow()
-      }
+      if (hoveredTextRef.current) hideTooltip()
     }
 
     document.addEventListener('pointerover', onPointerOver, true)
+    document.addEventListener('pointermove', onPointerMove, true)
     document.addEventListener('pointerout', onPointerOut, true)
     document.addEventListener('pointerdown', onDismiss, true)
     document.addEventListener('scroll', onDismiss, true)
     window.addEventListener('keydown', onDismiss, true)
-    window.addEventListener('blur', onDismiss)
+    window.addEventListener('blur', hideNow)
     window.addEventListener('resize', onDismiss)
 
     return () => {
       clearTimer()
       restoreElement(hoveredElRef.current)
       document.removeEventListener('pointerover', onPointerOver, true)
+      document.removeEventListener('pointermove', onPointerMove, true)
       document.removeEventListener('pointerout', onPointerOut, true)
       document.removeEventListener('pointerdown', onDismiss, true)
       document.removeEventListener('scroll', onDismiss, true)
       window.removeEventListener('keydown', onDismiss, true)
-      window.removeEventListener('blur', onDismiss)
+      window.removeEventListener('blur', hideNow)
       window.removeEventListener('resize', onDismiss)
     }
   }, [])
@@ -198,12 +226,12 @@ export function GlobalTooltip() {
     const tipH = tip.offsetHeight
     const vw = window.innerWidth
     const vh = window.innerHeight
-    const { rect } = active
+    const { x, y } = active
 
     // Prefer below target; flip above if bottom overflows
-    let top = rect.bottom + OFFSET_Y
+    let top = y + OFFSET_Y
     if (top + tipH > vh - VIEWPORT_PAD) {
-      const above = rect.top - tipH - OFFSET_Y
+      const above = y - tipH - OFFSET_Y
       if (above >= VIEWPORT_PAD) {
         top = above
       } else {
@@ -211,9 +239,7 @@ export function GlobalTooltip() {
       }
     }
 
-    // Center horizontally and clamp cleanly within viewport bounds
-    let left = rect.left + rect.width / 2 - tipW / 2
-    left = Math.max(VIEWPORT_PAD, Math.min(left, vw - tipW - VIEWPORT_PAD))
+    const left = Math.max(VIEWPORT_PAD, Math.min(x + OFFSET_Y, vw - tipW - VIEWPORT_PAD))
 
     setCoords({ left: Math.round(left), top: Math.round(top), ready: true })
   }, [active])
@@ -222,7 +248,7 @@ export function GlobalTooltip() {
 
   const isMultilineOrLong = active.text.includes('\n') || active.text.length > 34
 
-  return (
+  return createPortal(
     <div
       ref={tipRef}
       role="tooltip"
@@ -239,6 +265,7 @@ export function GlobalTooltip() {
       )}
     >
       {active.text}
-    </div>
+    </div>,
+    document.body
   )
 }
