@@ -496,7 +496,11 @@ export function TopToolbar() {
         )}
 
         {showCustomWindowControls && (
-          <div className="ml-2 flex h-[44px] items-stretch">
+          <div className="mx-1 h-4 w-px bg-border-subtle" />
+        )}
+
+        {showCustomWindowControls && (
+          <div className="flex h-[44px] items-stretch">
             <button
               type="button"
               aria-label="Minimize"
