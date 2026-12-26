@@ -1,91 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React from 'react'
 import { Loader2, RotateCw, Sparkles, Square, X } from 'lucide-react'
-import type { AiTaskRequest } from '@shared/ai-types'
 import { CopyAiReplyButton } from '@renderer/components/ai/CopyAiReplyButton'
+import type { AiTaskState } from '@renderer/hooks/useAiTask'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { Button } from '@renderer/components/ui/primitives'
-import {
-  friendlyAiErrorText,
-  startAiTask,
-  stripThinking,
-  type RunningAiTask
-} from '@renderer/utils/aiTask'
+import { stripThinking } from '@renderer/utils/aiTask'
 import { cn } from '@renderer/utils/cn'
-
-export interface AiTaskState {
-  text: string
-  running: boolean
-  error: string
-  cached: boolean
-  /** A task was started since the last reset */
-  started: boolean
-}
-
-const IDLE: AiTaskState = { text: '', running: false, error: '', cached: false, started: false }
-
-/**
- * Runs one streaming AI task at a time; starting again cancels the previous one. Text updates are
- * batched per animation frame so fast streams do not re-render on every token.
- */
-export function useAiTask() {
-  const { locale } = useI18n()
-  const [state, setState] = useState<AiTaskState>(IDLE)
-  const taskRef = useRef<RunningAiTask | null>(null)
-  const pendingText = useRef<string | null>(null)
-  const frame = useRef<number | null>(null)
-
-  const flush = useCallback(() => {
-    frame.current = null
-    const text = pendingText.current
-    pendingText.current = null
-    if (text !== null) setState((s) => ({ ...s, text }))
-  }, [])
-
-  const start = useCallback(
-    async (request: AiTaskRequest) => {
-      taskRef.current?.cancel()
-      const task = startAiTask(request, (text) => {
-        if (taskRef.current !== task) return
-        pendingText.current = text
-        if (frame.current === null) frame.current = requestAnimationFrame(flush)
-      })
-      taskRef.current = task
-      setState({ text: '', running: true, error: '', cached: false, started: true })
-      const res = await task.done
-      if (taskRef.current !== task) return
-      taskRef.current = null
-      if (frame.current !== null) cancelAnimationFrame(frame.current)
-      flush()
-      setState((s) => ({
-        ...s,
-        running: false,
-        error: res.ok ? '' : friendlyAiErrorText(res.error, locale),
-        cached: Boolean(res.cached)
-      }))
-    },
-    [flush, locale]
-  )
-
-  const cancel = useCallback(() => taskRef.current?.cancel(), [])
-
-  const reset = useCallback(() => {
-    const task = taskRef.current
-    taskRef.current = null
-    task?.cancel()
-    setState(IDLE)
-  }, [])
-
-  useEffect(
-    () => () => {
-      taskRef.current?.cancel()
-      if (frame.current !== null) cancelAnimationFrame(frame.current)
-    },
-    []
-  )
-
-  return { state, start, cancel, reset }
-}
 
 /** Streaming Markdown answer with stop / regenerate / close controls */
 export const AiResultCard = React.memo(function AiResultCard({

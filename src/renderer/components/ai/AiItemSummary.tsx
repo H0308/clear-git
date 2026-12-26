@@ -4,13 +4,9 @@ import { aiRepoKey } from '@shared/ai-types'
 import type { ForgeRepoTarget } from '@shared/forge-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { AiResultCard, useAiTask } from '@renderer/components/ai/AiResultCard'
+import { AiResultCard } from '@renderer/components/ai/AiResultCard'
+import { useAiTask } from '@renderer/hooks/useAiTask'
 
-/**
- * Summary of an issue / PR thread above its timeline. Mount with a `key` per item so switching
- * items starts fresh. A summary cached for the same `updatedAt` and comment count comes back
- * without a model call.
- */
 export const AiItemSummary = React.memo(function AiItemSummary({
   target,
   kind,
@@ -30,7 +26,10 @@ export const AiItemSummary = React.memo(function AiItemSummary({
   const repoDisabled = useAppStore((s) =>
     repoPath ? (s.settings.ai?.disabledRepos.includes(aiRepoKey(repoPath)) ?? false) : true
   )
-  const { state, start, cancel, reset } = useAiTask()
+  const summaryKey = repoPath
+    ? JSON.stringify([kind, repoPath, target.provider, target.host, target.fullPath, number])
+    : null
+  const { state, start, cancel, reset } = useAiTask(summaryKey)
 
   if (!aiEnabled || repoDisabled || !repoPath) return null
 

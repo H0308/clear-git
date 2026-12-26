@@ -33,7 +33,8 @@ import type { FriendlyGitError } from '@shared/error-codes'
 import { parseCiLogLines } from '@shared/ci-log'
 import { aiRepoKey } from '@shared/ai-types'
 import { useAppStore } from '@renderer/stores/appStore'
-import { AiResultCard, useAiTask } from '@renderer/components/ai/AiResultCard'
+import { AiResultCard } from '@renderer/components/ai/AiResultCard'
+import { useAiTask } from '@renderer/hooks/useAiTask'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { CompactSearchBox } from '@renderer/components/ui/CompactSearchBox'
@@ -239,7 +240,20 @@ export function CiView() {
   const aiRepoDisabled = useAppStore((s) =>
     repoPath ? (s.settings.ai?.disabledRepos.includes(aiRepoKey(repoPath)) ?? false) : true
   )
-  const { state: analysis, start: startAnalysis, cancel: cancelAnalysis, reset: resetAnalysis } = useAiTask()
+  const selectedJob = detail?.jobs.find((j) => j.id === selectedJobId) ?? null
+  const analysisKey =
+    repoPath && forgeTarget && detail && detail.id === selectedRunId && selectedJob
+      ? JSON.stringify([
+          'ci', repoPath, forgeTarget.provider, forgeTarget.host, forgeTarget.fullPath,
+          detail.id, selectedJob.id
+        ])
+      : null
+  const {
+    state: analysis,
+    start: startAnalysis,
+    cancel: cancelAnalysis,
+    reset: resetAnalysis
+  } = useAiTask(analysisKey)
   const [logJump, setLogJump] = useState<{ line: number; seq: number } | null>(null)
   const evidenceLines = useMemo(() => {
     const seen = new Set<number>()
@@ -415,8 +429,6 @@ export function CiView() {
   useEffect(() => {
     setLog(null)
     setLogError(null)
-    // An analysis belongs to one job
-    resetAnalysis()
     setLogJump(null)
     if (selectedJobId && !logPending) void loadLog(selectedJobId)
     else logSeqRef.current += 1
@@ -474,10 +486,8 @@ export function CiView() {
 
   if (!forgeTarget) return null
 
-  const selectedJob = detail?.jobs.find((j) => j.id === selectedJobId) ?? null
-
   const runAnalysis = () => {
-    if (!forgeTarget || !repoPath || !detail || !selectedJobId) return
+    if (!forgeTarget || !repoPath || !detail || !selectedJob || !analysisKey) return
     setLogJump(null)
     void startAnalysis({
       feature: 'ciAnalysis',
@@ -485,7 +495,7 @@ export function CiView() {
       locale,
       target: forgeTarget,
       runId: detail.id,
-      jobId: selectedJobId
+      jobId: selectedJob.id
     })
   }
   // A running pipeline's `updatedAt` is not its end: measure up to now instead
@@ -911,7 +921,7 @@ export function CiView() {
                           </span>
                         )}
                       </div>
-                      {analysis.started && selectedJob && (
+                      {aiEnabled && !aiRepoDisabled && analysis.started && selectedJob && (
                         <div className="shrink-0 border-b border-border-subtle p-2">
                           <AiResultCard
                             title={t.ai.ciAnalysisTitle}

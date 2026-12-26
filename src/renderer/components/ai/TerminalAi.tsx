@@ -3,7 +3,8 @@ import { AlertTriangle, Copy, CornerDownLeft, Loader2, Sparkles, X } from 'lucid
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { Button } from '@renderer/components/ui/primitives'
-import { AiResultCard, useAiTask } from '@renderer/components/ai/AiResultCard'
+import { AiResultCard } from '@renderer/components/ai/AiResultCard'
+import { useAiTask } from '@renderer/hooks/useAiTask'
 import { isRiskyCommand, parseShellCommand } from '@renderer/utils/aiTask'
 import { cn } from '@renderer/utils/cn'
 
