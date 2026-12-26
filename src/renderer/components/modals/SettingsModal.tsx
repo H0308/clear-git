@@ -393,6 +393,7 @@ export function SettingsModal() {
       showRepoIcons: DEFAULT_SETTINGS.showRepoIcons,
       repoColorStyle: DEFAULT_SETTINGS.repoColorStyle,
       layoutMode: DEFAULT_SETTINGS.layoutMode,
+      repoNavPosition: DEFAULT_SETTINGS.repoNavPosition,
       islandRadius: DEFAULT_SETTINGS.islandRadius,
       glassEnabled: DEFAULT_SETTINGS.glassEnabled,
       glassIntensity: DEFAULT_SETTINGS.glassIntensity,
@@ -875,6 +876,57 @@ export function SettingsModal() {
                           </button>
                         )
                       })}
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <div className="text-xs font-medium text-fg-secondary">
+                        {t.settings.repoNavLabel}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {(
+                          [
+                            { id: 'sidebar', label: t.settings.repoNavSidebar },
+                            { id: 'tabs', label: t.settings.repoNavTabs }
+                          ] as const
+                        ).map((opt) => {
+                          const active = (settings.repoNavPosition ?? 'sidebar') === opt.id
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => void updateSettings({ repoNavPosition: opt.id })}
+                              className={cn(
+                                'ui-press flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-xs font-medium',
+                                active
+                                  ? 'border-accent bg-accent-soft text-accent'
+                                  : 'border-border-default bg-bg-surface text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
+                              )}
+                            >
+                              {/* Mini schematic: left rail vs. top tab strip */}
+                              {opt.id === 'sidebar' ? (
+                                <div className="flex h-7 w-10 shrink-0 overflow-hidden rounded-[3px] border border-current/35 bg-bg-app">
+                                  <div className="flex w-3 flex-col gap-[2px] border-r border-current/25 bg-current/10 p-[2px]">
+                                    <div className="h-[3px] rounded-[1px] bg-current/45" />
+                                    <div className="h-[3px] rounded-[1px] bg-current/25" />
+                                    <div className="h-[3px] rounded-[1px] bg-current/25" />
+                                  </div>
+                                  <div className="flex-1" />
+                                </div>
+                              ) : (
+                                <div className="flex h-7 w-10 shrink-0 flex-col overflow-hidden rounded-[3px] border border-current/35 bg-bg-app">
+                                  <div className="flex h-2 items-end gap-[2px] border-b border-current/25 bg-current/10 px-[2px]">
+                                    <div className="h-[5px] w-2 rounded-t-[1px] bg-current/45" />
+                                    <div className="h-[5px] w-2 rounded-t-[1px] bg-current/25" />
+                                    <div className="h-[5px] w-2 rounded-t-[1px] bg-current/25" />
+                                  </div>
+                                  <div className="flex-1" />
+                                </div>
+                              )}
+                              <span className="truncate">{opt.label}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
 
                     {settings.layoutMode === 'islands' && (

@@ -244,6 +244,23 @@ const APPEARANCE_SETTING_KEYS: ReadonlyArray<keyof AppSettings> = [
   'tabSize'
 ]
 
+/** Structural equality for JSON-shaped values (settings round-trip through IPC); key order ignored. */
+function isDeepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const arrB = b as unknown[]
+    return a.length === arrB.length && a.every((v, i) => isDeepEqualJson(v, arrB[i]))
+  }
+  const objA = a as Record<string, unknown>
+  const objB = b as Record<string, unknown>
+  // `undefined` members are dropped by IPC serialization, so treat them as absent
+  const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined)
+  const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined)
+  return keysA.length === keysB.length && keysA.every((k) => isDeepEqualJson(objA[k], objB[k]))
+}
+
 function hasAppearanceChange(partial: Partial<AppSettings>): boolean {
   return APPEARANCE_SETTING_KEYS.some((key) => key in partial)
 }
@@ -383,12 +400,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (shouldApplyAppearance) {
       applyAppearanceToDocument(next)
     }
-    set((state) => ({
-      settings:
-        seqAtCall !== repoSwitchSeq && !('activeRepoPath' in partial)
-          ? { ...next, activeRepoPath: state.settings.activeRepoPath }
-          : next
-    }))
+    const current = get().settings
+    const confirmed =
+      seqAtCall !== repoSwitchSeq && !('activeRepoPath' in partial)
+        ? { ...next, activeRepoPath: current.activeRepoPath }
+        : next
+    // The optimistic update above usually already matches what the main process persisted. Skip the
+    // no-op replace: a fresh `settings` object re-renders every `s.settings` subscriber (App, rails,
+    // toolbar, modals) right in the first frames of whatever transition the change just started.
+    if (!isDeepEqualJson(confirmed, current)) {
+      set({ settings: confirmed })
+    }
   },
 
   setTheme: async (theme) => {
@@ -499,7 +521,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const stillExists =
       activeRepoPath &&
       allRemaining.some((p) => p.toLowerCase() === activeRepoPath.toLowerCase())
-    const nextActive = stillExists ? activeRepoPath : (allRemaining[0] ?? null)
+    // Removing the active repo moves to its neighbor (the one that slides into its slot), like closing a browser tab
+    const removedIndex = Math.max(
+      0,
+      openRepos.findIndex((p) => p.toLowerCase() === repoPath.toLowerCase())
+    )
+    const nextActive = stillExists
+      ? activeRepoPath
+      : (allRemaining[Math.min(removedIndex, allRemaining.length - 1)] ?? null)
     await get().updateSettings({ openRepos: nextRepos, activeRepoPath: nextActive })
     await get().refreshRepoSummaries()
     if (nextActive && nextActive !== activeRepoPath) {

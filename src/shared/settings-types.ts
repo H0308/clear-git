@@ -6,6 +6,8 @@ export type AccentChoice = 'theme' | AccentColor
 export type ColorThemeId = 'cleargit' | 'github' | 'one' | 'catppuccin' | 'notion'
 export type RepoColorStyle = 'elegant' | 'vibrant' | 'pastel' | 'ocean' | 'monochrome'
 export type LayoutMode = 'compact' | 'islands'
+/** Where the open-repository list lives: left rail or browser-style tab strip under the title bar */
+export type RepoNavPosition = 'sidebar' | 'tabs'
 export type LocaleCode = 'zh-CN' | 'en-US'
 export type DiffViewMode = 'split' | 'unified'
 export type CommitActionMode = 'commit' | 'commit-push'
@@ -87,6 +89,7 @@ export interface AppSettings {
   showRepoIcons: boolean
   repoColorStyle: RepoColorStyle
   layoutMode: LayoutMode
+  repoNavPosition: RepoNavPosition
   islandRadius: number
   glassEnabled: boolean
   glassIntensity: number
@@ -133,6 +136,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showRepoIcons: true,
   repoColorStyle: 'elegant',
   layoutMode: 'compact',
+  repoNavPosition: 'sidebar',
   islandRadius: 10,
   glassEnabled: false,
   glassIntensity: 55,

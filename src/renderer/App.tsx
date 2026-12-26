@@ -4,6 +4,7 @@ import { Compass, Download, FolderPlus, Plus } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { RepoRail } from '@renderer/components/layout/RepoRail'
+import { RepoTabs } from '@renderer/components/layout/RepoTabs'
 import { RepoSidebar } from '@renderer/components/layout/RepoSidebar'
 import { TopToolbar } from '@renderer/components/layout/TopToolbar'
 import { StatusBarAndLogDrawer } from '@renderer/components/layout/StatusBarAndLogDrawer'
@@ -310,13 +311,23 @@ export function App() {
     updateSettings
   ])
 
-  if (!initialized) {
-    return <div className="h-full w-full bg-bg-app" />
-  }
-
+  // All hooks stay above the `!initialized` early return below (Rules of Hooks).
   const isIslands = settings.layoutMode === 'islands'
   const railCollapsed = Boolean(settings.railCollapsed)
   const sidebarCollapsed = Boolean(settings.sidebarCollapsed)
+  const useRepoTabs = settings.repoNavPosition === 'tabs'
+
+  // Track user-initiated switches between left rail and top tabs (skip initial settings hydration).
+  const [prevUseRepoTabs, setPrevUseRepoTabs] = useState<boolean | null>(null)
+  const [animateNavEnter, setAnimateNavEnter] = useState(false)
+  if (initialized && prevUseRepoTabs !== useRepoTabs) {
+    setPrevUseRepoTabs(useRepoTabs)
+    setAnimateNavEnter(prevUseRepoTabs !== null)
+  }
+
+  if (!initialized) {
+    return <div className="h-full w-full bg-bg-app" />
+  }
 
   return (
     <TooltipPrimitive.Provider delayDuration={300}>
@@ -329,37 +340,49 @@ export function App() {
         {/* Top single-line modern toolbar */}
         <TopToolbar />
 
+        {/* Optional browser-style repository tabs (replaces the left rail) */}
+        {useRepoTabs && <RepoTabs animateEnter={animateNavEnter} />}
+
         {/* Middle main workspace area */}
         <div className={cn('flex flex-1 min-h-0', isIslands && 'px-2 pb-2')}>
-          {/* Zone 1: Resizable & collapsible multi-repo rail */}
-          <RepoRail ref={railElRef} expandedWidth={railWidth} dragging={draggingRail} />
-
-          {/* Resize handle / Islands gap between RepoRail and right workspace */}
-          <div
-            role={railCollapsed ? undefined : 'separator'}
-            aria-orientation={railCollapsed ? undefined : 'vertical'}
-            onPointerDown={railCollapsed ? undefined : startRailResize}
-            className={cn(
-              'group relative z-20 shrink-0 select-none',
-              isIslands
-                ? railCollapsed
-                  ? 'w-2 bg-transparent'
-                  : 'w-2 cursor-col-resize bg-transparent'
-                : railCollapsed
-                  ? 'w-0'
-                  : 'w-0 cursor-col-resize before:absolute before:inset-y-0 before:-left-[4px] before:-right-[3px] before:content-[""]'
-            )}
-          >
-            {!railCollapsed && (
-              <span
-                className={cn(
-                  'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
-                  isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
-                  draggingRail ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
-                )}
+          {!useRepoTabs && (
+            <>
+              {/* Zone 1: Resizable & collapsible multi-repo rail */}
+              <RepoRail
+                ref={railElRef}
+                expandedWidth={railWidth}
+                dragging={draggingRail}
+                animateEnter={animateNavEnter}
               />
-            )}
-          </div>
+
+              {/* Resize handle / Islands gap between RepoRail and right workspace */}
+              <div
+                role={railCollapsed ? undefined : 'separator'}
+                aria-orientation={railCollapsed ? undefined : 'vertical'}
+                onPointerDown={railCollapsed ? undefined : startRailResize}
+                className={cn(
+                  'group relative z-20 shrink-0 select-none',
+                  isIslands
+                    ? railCollapsed
+                      ? 'w-2 bg-transparent'
+                      : 'w-2 cursor-col-resize bg-transparent'
+                    : railCollapsed
+                      ? 'w-0'
+                      : 'w-0 cursor-col-resize before:absolute before:inset-y-0 before:-left-[4px] before:-right-[3px] before:content-[""]'
+                )}
+              >
+                {!railCollapsed && (
+                  <span
+                    className={cn(
+                      'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
+                      isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
+                      draggingRail ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                    )}
+                  />
+                )}
+              </div>
+            </>
+          )}
 
           {/* Zone 2 & 3: Resizable sidebar + active content view */}
           {!activeRepoPath ? (

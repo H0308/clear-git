@@ -1183,7 +1183,7 @@ export function FilesView() {
                       className={cn(
                         'group relative flex h-7 max-w-[220px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-all duration-150 select-none',
                         isAct
-                          ? 'border-border-default bg-bg-app text-fg-primary font-medium shadow-sm'
+                          ? 'tab-pill-active border-transparent font-medium'
                           : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
                       )}
                     >

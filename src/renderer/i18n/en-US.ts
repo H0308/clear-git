@@ -20,7 +20,8 @@ export const enUS: TranslationSchema = {
     expandRail: 'Expand Repo Rail',
     collapseSidebarHint: 'Click to collapse navigation sidebar (Ctrl+B)',
     expandSidebarHint: 'Click to expand navigation sidebar (Ctrl+B)',
-    repoMissing: 'Repository path not found'
+    repoMissing: 'Repository path not found',
+    allRepos: 'All Repositories'
   },
   nav: {
     changes: 'Changes',
@@ -553,6 +554,9 @@ export const enUS: TranslationSchema = {
     layoutLabel: 'Workspace Layout',
     layoutCompact: 'Compact (Hairline Split)',
     layoutIslands: 'Islands (Floating Cards)',
+    repoNavLabel: 'Repository List Position',
+    repoNavSidebar: 'Left Rail',
+    repoNavTabs: 'Top Tabs',
     islandRadiusLabel: 'Island Corner Radius',
     radiusSmall: 'Subtle (6px)',
     radiusMedium: 'Default (10px)',

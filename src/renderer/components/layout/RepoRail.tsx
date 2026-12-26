@@ -1,47 +1,45 @@
-import { forwardRef, useMemo } from 'react'
+import { forwardRef, useImperativeHandle, useRef } from 'react'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   AlertTriangle,
-  Check,
   ChevronRight,
-  Download,
   Folder,
   FolderOpen,
-  FolderPlus,
   GitBranch,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
-  RefreshCw,
-  Terminal,
-  Trash2
+  Plus
 } from 'lucide-react'
 import type { RepoSummary } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppTooltip } from '@renderer/components/ui/primitives'
 import { cn, getRepoGradient, getRepoInitials } from '@renderer/utils/cn'
+import {
+  AddRepoDropdownItems,
+  FolderContextMenuItems,
+  FolderReposDropdownItems,
+  RepoContextMenuItems,
+  getRelativeLabel,
+  useRepoNavData
+} from './repoNavShared'
 
-function getRelativeLabel(rootPath: string, childPath: string): string {
-  const normRoot = rootPath.replace(/\\/g, '/').replace(/\/+$/, '')
-  const normChild = childPath.replace(/\\/g, '/')
-  if (normChild.toLowerCase().startsWith(`${normRoot.toLowerCase()}/`)) {
-    return normChild.slice(normRoot.length + 1)
-  }
-  return normChild
-}
+const RAIL_COLLAPSED_WIDTH = 54
 
 interface RepoRailProps {
   expandedWidth?: number
   dragging?: boolean
+  animateEnter?: boolean
 }
 
 export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail(
-  { expandedWidth = 228, dragging = false },
+  { expandedWidth = 228, dragging = false, animateEnter = false },
   ref
 ) {
   const { t, fmt } = useI18n()
+  const asideRef = useRef<HTMLElement>(null)
+  useImperativeHandle(ref, () => asideRef.current as HTMLElement, [])
   const settings = useAppStore((s) => s.settings)
   const collapsed = settings.railCollapsed
   const sidebarCollapsed = settings.sidebarCollapsed
@@ -49,45 +47,11 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
   const activeRepoPath = settings.activeRepoPath
   const repoColorStyle = settings.repoColorStyle ?? 'elegant'
   const showRepoIcons = settings.showRepoIcons ?? true
-  const openRepos = settings.openRepos
-  const repoFolders = settings.repoFolders ?? []
-  const repoSummaries = useAppStore((s) => s.repoSummaries)
   const selectRepository = useAppStore((s) => s.selectRepository)
-  const addRepository = useAppStore((s) => s.addRepository)
-  const removeRepository = useAppStore((s) => s.removeRepository)
   const toggleRepoFolder = useAppStore((s) => s.toggleRepoFolder)
-  const rescanRepoFolder = useAppStore((s) => s.rescanRepoFolder)
-  const removeRepoFolder = useAppStore((s) => s.removeRepoFolder)
   const toggleRailCollapsed = useAppStore((s) => s.toggleRailCollapsed)
   const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed)
-  const setCloneModalOpen = useAppStore((s) => s.setCloneModalOpen)
-  const setInitModalOpen = useAppStore((s) => s.setInitModalOpen)
-
-  const summaryByPath = useMemo(() => {
-    const map = new Map<string, RepoSummary>()
-    for (const r of repoSummaries) {
-      map.set(r.path.toLowerCase(), r)
-    }
-    return map
-  }, [repoSummaries])
-
-  const standaloneRepos = useMemo(() => {
-    return openRepos.map((p) => {
-      const found = summaryByPath.get(p.toLowerCase())
-      if (found) return found
-      const name = p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || p
-      return {
-        path: p,
-        name,
-        branch: null,
-        detached: false,
-        changesCount: 0,
-        ahead: 0,
-        behind: 0,
-        exists: true
-      } satisfies RepoSummary
-    })
-  }, [openRepos, summaryByPath])
+  const { standaloneRepos, folders, totalCount } = useRepoNavData()
 
   const handleSelectRepoItem = (repoPath: string) => {
     const isActive =
@@ -101,7 +65,11 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
 
   const renderRepoRow = (
     repo: RepoSummary,
-    options?: { nested?: boolean; relativeSubpath?: string; removable?: boolean }
+    options?: {
+      nested?: boolean
+      relativeSubpath?: string
+      removable?: boolean
+    }
   ) => {
     const isActive =
       Boolean(activeRepoPath) && activeRepoPath!.toLowerCase() === repo.path.toLowerCase()
@@ -241,32 +209,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className="ui-context-anim z-50 min-w-[176px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
-            <ContextMenu.Item
-              onSelect={() => void window.gitDesktop.showInExplorer(repo.path)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-fg-muted" />
-              {t.toolbar.showInExplorer}
-            </ContextMenu.Item>
-            <ContextMenu.Item
-              onSelect={() => void window.gitDesktop.openInTerminal(repo.path)}
-              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-            >
-              <Terminal className="h-3.5 w-3.5 text-fg-muted" />
-              {t.toolbar.openTerminal}
-            </ContextMenu.Item>
-            {options?.removable !== false && (
-              <>
-                <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
-                <ContextMenu.Item
-                  onSelect={() => void removeRepository(repo.path)}
-                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-status-deleted outline-none hover:bg-status-deletedBg"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  {t.app.removeRepo}
-                </ContextMenu.Item>
-              </>
-            )}
+            <RepoContextMenuItems repoPath={repo.path} removable={options?.removable !== false} />
           </ContextMenu.Content>
         </ContextMenu.Portal>
       </ContextMenu.Root>
@@ -275,11 +218,12 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
 
   return (
     <aside
-      ref={ref}
-      style={{ width: collapsed ? 54 : expandedWidth }}
+      ref={asideRef}
+      style={{ width: collapsed ? RAIL_COLLAPSED_WIDTH : expandedWidth }}
       className={cn(
         'flex h-full shrink-0 flex-col overflow-hidden',
         !dragging && 'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
+        animateEnter && 'ui-nav-rail-enter',
         isIslands
           ? 'island-card bg-bg-sidebar'
           : 'border-r border-border-subtle bg-bg-rail'
@@ -301,9 +245,9 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
           <span className="text-2xs font-semibold uppercase tracking-wider leading-snug text-fg-muted truncate">
             {t.app.reposHeading}
           </span>
-          {standaloneRepos.length + repoFolders.reduce((acc, f) => acc + f.repos.length, 0) > 0 && (
+          {totalCount > 0 && (
             <span className="rounded-full bg-bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-fg-subtle">
-              {standaloneRepos.length + repoFolders.reduce((acc, f) => acc + f.repos.length, 0)}
+              {totalCount}
             </span>
           )}
         </div>
@@ -326,26 +270,8 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
       <div className="flex-1 overflow-y-auto py-2 px-1.5 space-y-1">
         {standaloneRepos.map((repo) => renderRepoRow(repo, { removable: true }))}
 
-        {repoFolders.map((folder) => {
-          const childSummaries: RepoSummary[] = folder.repos.map((p) => {
-            const found = summaryByPath.get(p.toLowerCase())
-            if (found) return found
-            const name = p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || p
-            return {
-              path: p,
-              name,
-              branch: null,
-              detached: false,
-              changesCount: 0,
-              ahead: 0,
-              behind: 0,
-              exists: true
-            }
-          })
-          const totalChanges = childSummaries.reduce((acc, r) => acc + r.changesCount, 0)
-          const containsActive =
-            Boolean(activeRepoPath) &&
-            childSummaries.some((r) => r.path.toLowerCase() === activeRepoPath!.toLowerCase())
+        {folders.map((view) => {
+          const { folder, repos: childSummaries, totalChanges, containsActive } = view
 
           // Collapsed narrow rail: compact folder button with floating right popover of child repos
           if (collapsed) {
@@ -382,70 +308,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
                     sideOffset={8}
                     className="ui-popover-anim z-50 min-w-[230px] max-h-[360px] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
                   >
-                    <DropdownMenu.Label className="flex items-center justify-between gap-2 px-2 py-1 text-2xs font-semibold text-fg-muted">
-                      <span className="flex items-center gap-1.5 truncate">
-                        <FolderOpen className="h-3.5 w-3.5 text-accent shrink-0" />
-                        <span className="truncate">{folder.name}</span>
-                      </span>
-                      <span className="font-mono font-normal text-fg-subtle">
-                        {childSummaries.length}
-                      </span>
-                    </DropdownMenu.Label>
-                    {childSummaries.map((repo) => {
-                      const isAct =
-                        Boolean(activeRepoPath) &&
-                        activeRepoPath!.toLowerCase() === repo.path.toLowerCase()
-                      const rel = getRelativeLabel(folder.path, repo.path)
-                      return (
-                        <DropdownMenu.Item
-                          key={repo.path}
-                          onSelect={() => handleSelectRepoItem(repo.path)}
-                          className={cn(
-                            'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 outline-none transition-colors',
-                            isAct
-                              ? 'bg-bg-selected text-fg-primary font-medium'
-                              : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
-                          )}
-                        >
-                          {showRepoIcons && (
-                            <span
-                              style={{ backgroundImage: getRepoGradient(repo.path, repoColorStyle) }}
-                              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white"
-                            >
-                              {getRepoInitials(repo.name)}
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs">{repo.name}</div>
-                            <div className="truncate text-[10px] text-fg-muted">
-                              {rel.includes('/') ? `${rel} · ` : ''}
-                              {repo.branch || t.toolbar.detachedHead}
-                            </div>
-                          </div>
-                          {repo.changesCount > 0 && (
-                            <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-mono text-accent leading-none">
-                              {repo.changesCount}
-                            </span>
-                          )}
-                          {isAct && <Check className="h-3.5 w-3.5 text-accent shrink-0" />}
-                        </DropdownMenu.Item>
-                      )
-                    })}
-                    <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
-                    <DropdownMenu.Item
-                      onSelect={() => void rescanRepoFolder(folder.path)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-secondary outline-none hover:bg-bg-hover hover:text-fg-primary"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 text-fg-muted" />
-                      {t.app.rescanFolder}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      onSelect={() => void removeRepoFolder(folder.path)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-status-deleted outline-none hover:bg-status-deletedBg"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {t.app.removeFolder}
-                    </DropdownMenu.Item>
+                    <FolderReposDropdownItems view={view} onSelectRepo={handleSelectRepoItem} />
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
@@ -524,28 +387,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
                 </ContextMenu.Trigger>
                 <ContextMenu.Portal>
                   <ContextMenu.Content className="ui-context-anim z-50 min-w-[184px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
-                    <ContextMenu.Item
-                      onSelect={() => void rescanRepoFolder(folder.path)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 text-accent" />
-                      {t.app.rescanFolder}
-                    </ContextMenu.Item>
-                    <ContextMenu.Item
-                      onSelect={() => void window.gitDesktop.showInExplorer(folder.path)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5 text-fg-muted" />
-                      {t.toolbar.showInExplorer}
-                    </ContextMenu.Item>
-                    <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
-                    <ContextMenu.Item
-                      onSelect={() => void removeRepoFolder(folder.path)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-status-deleted outline-none hover:bg-status-deletedBg"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {t.app.removeFolder}
-                    </ContextMenu.Item>
+                    <FolderContextMenuItems folderPath={folder.path} />
                   </ContextMenu.Content>
                 </ContextMenu.Portal>
               </ContextMenu.Root>
@@ -598,27 +440,7 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
               sideOffset={8}
               className="ui-popover-anim z-50 min-w-[196px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
             >
-              <DropdownMenu.Item
-                onSelect={() => void addRepository()}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-              >
-                <FolderOpen className="h-3.5 w-3.5 text-accent" />
-                {t.app.addRepo}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                onSelect={() => setCloneModalOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-              >
-                <Download className="h-3.5 w-3.5 text-status-renamed" />
-                {t.app.cloneRepo}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                onSelect={() => setInitModalOpen(true)}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-              >
-                <FolderPlus className="h-3.5 w-3.5 text-status-added" />
-                {t.app.initRepo}
-              </DropdownMenu.Item>
+              <AddRepoDropdownItems />
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

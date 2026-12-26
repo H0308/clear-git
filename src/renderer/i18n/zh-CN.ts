@@ -17,7 +17,8 @@ export const zhCN = {
     expandRail: '展开仓库栏',
     collapseSidebarHint: '点击收起仓库导航栏 (Ctrl+B)',
     expandSidebarHint: '点击展开仓库导航栏 (Ctrl+B)',
-    repoMissing: '仓库目录不存在'
+    repoMissing: '仓库目录不存在',
+    allRepos: '全部仓库'
   },
   nav: {
     changes: '工作区变更',
@@ -549,6 +550,9 @@ export const zhCN = {
     layoutLabel: '工作台布局风格',
     layoutCompact: '紧凑型（经典分割线）',
     layoutIslands: '浮岛式（Islands 卡片）',
+    repoNavLabel: '仓库列表位置',
+    repoNavSidebar: '左侧仓库栏',
+    repoNavTabs: '顶部标签栏',
     islandRadiusLabel: '浮岛圆角程度',
     radiusSmall: '微圆 (6px)',
     radiusMedium: '标准 (10px)',
