@@ -1,10 +1,19 @@
 import type { FriendlyGitError } from './error-codes'
+import type { ForgeRepoTarget } from './forge-types'
 import type { LocaleCode } from './settings-types'
 
 export type AiProviderKind = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'openai-compatible'
 
 /** AI features that can pick their own provider instead of the global default */
-export type AiFeature = 'commitMessage'
+export type AiFeature = 'commitMessage' | 'ciAnalysis' | 'itemSummary' | 'terminal' | 'assistant'
+
+export const AI_FEATURES: readonly AiFeature[] = [
+  'commitMessage',
+  'ciAnalysis',
+  'itemSummary',
+  'terminal',
+  'assistant'
+]
 
 export interface AiProviderConfig {
   /** Stable id; also the key of the encrypted API key in the secret store */
@@ -83,9 +92,155 @@ export interface AiCommitMessageRequest {
   summaryLimit: number
 }
 
-export type AiTaskRequest = AiCommitMessageRequest
+export interface AiCiAnalysisRequest {
+  feature: 'ciAnalysis'
+  repoPath: string
+  locale: LocaleCode
+  target: ForgeRepoTarget
+  runId: string
+  jobId: string
+}
+
+export interface AiItemSummaryRequest {
+  feature: 'itemSummary'
+  repoPath: string
+  locale: LocaleCode
+  target: ForgeRepoTarget
+  kind: 'pr' | 'issue'
+  number: number
+  /** From the detail the renderer shows; together they decide whether the cached summary is current */
+  updatedAt: string
+  commentsCount: number
+  /** Ignore the cache and generate again */
+  refresh?: boolean
+}
+
+export interface AiTerminalExplainRequest {
+  feature: 'terminalExplain'
+  repoPath: string
+  locale: LocaleCode
+  /** Shell profile label, e.g. "PowerShell 7" or "Git Bash" */
+  shell: string
+  /** Selected text, or the last lines of the terminal buffer */
+  output: string
+}
+
+export interface AiTerminalCommandRequest {
+  feature: 'terminalCommand'
+  repoPath: string
+  locale: LocaleCode
+  shell: string
+  /** What the user wants to do, in natural language */
+  prompt: string
+}
+
+export interface AiAssistantRequest {
+  feature: 'assistant'
+  repoPath: string
+  locale: LocaleCode
+  /** Conversation so far; the last entry is the user's new message */
+  messages: AiAssistantMessage[]
+}
+
+export type AiTaskRequest =
+  | AiCommitMessageRequest
+  | AiCiAnalysisRequest
+  | AiItemSummaryRequest
+  | AiTerminalExplainRequest
+  | AiTerminalCommandRequest
+  | AiAssistantRequest
+
+export const AI_TASK_FEATURES: ReadonlyArray<AiTaskRequest['feature']> = [
+  'commitMessage',
+  'ciAnalysis',
+  'itemSummary',
+  'terminalExplain',
+  'terminalCommand',
+  'assistant'
+]
+
+/** Which per-feature model setting a task uses */
+export function aiFeatureOfTask(feature: AiTaskRequest['feature']): AiFeature {
+  if (feature === 'terminalExplain' || feature === 'terminalCommand') return 'terminal'
+  return feature
+}
+
+/**
+ * Git write operations the assistant may propose. Each maps to an existing IPC call and only runs
+ * after the user confirms it in the UI.
+ */
+export type AiPlanStep = { reason: string } & (
+  | { kind: 'checkout'; target: string; isRemoteBranch?: boolean }
+  | { kind: 'createBranch'; name: string; startPoint?: string; checkout?: boolean }
+  | { kind: 'renameBranch'; oldName: string; newName: string }
+  | { kind: 'deleteBranch'; name: string; force?: boolean }
+  | { kind: 'merge'; ref: string }
+  | { kind: 'rebase'; ref: string }
+  | { kind: 'cherryPick'; hash: string }
+  | { kind: 'revert'; hash: string }
+  | { kind: 'reset'; hash: string; mode: 'soft' | 'mixed' | 'hard' }
+  | { kind: 'stageAll' }
+  | { kind: 'unstageAll' }
+  | { kind: 'commit'; subject: string; body?: string }
+  | { kind: 'stashPush'; message?: string; includeUntracked?: boolean }
+  | { kind: 'stashApply'; ref: string }
+  | { kind: 'stashPop'; ref: string }
+  | { kind: 'stashDrop'; ref: string }
+  | { kind: 'fetch'; remote?: string }
+  | { kind: 'pull' }
+  | { kind: 'push'; forceWithLease?: boolean; setUpstream?: boolean }
+  | { kind: 'createTag'; name: string; target: string; message?: string }
+  | {
+      kind: 'workflow'
+      action: 'merge-abort' | 'rebase-abort' | 'rebase-continue' | 'cherry-pick-abort' | 'revert-abort'
+    }
+)
+
+export type AiPlanStepKind = AiPlanStep['kind']
+
+/** Steps that can lose work or rewrite shared history; the UI asks a second time for these */
+export function isDangerousPlanStep(step: AiPlanStep): boolean {
+  switch (step.kind) {
+    case 'reset':
+      return step.mode === 'hard'
+    case 'deleteBranch':
+      return Boolean(step.force)
+    case 'push':
+      return Boolean(step.forceWithLease)
+    case 'stashDrop':
+      return true
+    default:
+      return false
+  }
+}
+
+export type AiPlanStatus = 'pending' | 'running' | 'done' | 'failed' | 'dismissed'
+
+export interface AiPlan {
+  summary: string
+  steps: AiPlanStep[]
+  status: AiPlanStatus
+  /** Index of the step that failed, when `status` is `failed` */
+  failedStep?: number
+  error?: string
+}
+
+export interface AiAssistantMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  /** Read tools the assistant ran for this answer, e.g. "git status" */
+  tools?: string[]
+  plan?: AiPlan
+  createdAt: number
+}
 
 export type AiTaskEvent =
   | { taskId: string; kind: 'delta'; text: string }
-  | { taskId: string; kind: 'done' }
+  /** The assistant ran a read-only tool; `label` is a short description such as "git status" */
+  | { taskId: string; kind: 'tool'; label: string }
+  /** The assistant proposed write operations; nothing has run yet */
+  | { taskId: string; kind: 'plan'; plan: AiPlan }
+  /** `cached`: the text came from the local summary cache */
+  | { taskId: string; kind: 'done'; cached?: boolean }
   | { taskId: string; kind: 'error'; error: FriendlyGitError }

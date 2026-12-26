@@ -37,7 +37,7 @@ import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
-import type { AiTaskRequest } from '@shared/ai-types'
+import type { AiAssistantMessage } from '@shared/ai-types'
 import type { AiService } from '../ai/service'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
@@ -796,16 +796,22 @@ export function registerIpcHandlers(
   ipcMain.handle('ai:listModels', (_e, providerId: string) =>
     wrapIpc(() => aiService.listModels(providerId))
   )
-  ipcMain.handle('ai:start', (_e, taskId: string, request: AiTaskRequest) =>
+  ipcMain.handle('ai:start', (_e, taskId: string, request: unknown) =>
     wrapIpc(async () => {
-      if (
-        typeof taskId !== 'string' ||
-        request?.feature !== 'commitMessage' ||
-        typeof request.repoPath !== 'string'
-      ) {
-        throw new Error('AI_ERROR:REQUEST_FAILED:invalid request')
-      }
+      if (typeof taskId !== 'string') throw new Error('AI_ERROR:REQUEST_FAILED:invalid task id')
+      // The service validates the request shape per feature
       await aiService.start(taskId, request)
+    })
+  )
+  ipcMain.handle('ai:loadChat', (_e, repoPath: string) =>
+    typeof repoPath === 'string' ? aiService.chats.get(repoPath) : []
+  )
+  ipcMain.handle('ai:saveChat', (_e, repoPath: string, messages: AiAssistantMessage[]) =>
+    wrapIpc(async () => {
+      if (typeof repoPath !== 'string' || !Array.isArray(messages)) {
+        throw new Error('AI_ERROR:REQUEST_FAILED:invalid arguments')
+      }
+      aiService.chats.set(repoPath, messages)
     })
   )
   ipcMain.handle('ai:cancel', (_e, taskId: string) => {

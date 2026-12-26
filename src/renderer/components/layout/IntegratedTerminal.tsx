@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Terminal as XTerm, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -9,11 +10,20 @@ import {
   ExternalLink,
   Plus,
   RotateCw,
+  Sparkles,
   Terminal,
   Trash2,
+  Wand2,
   X
 } from 'lucide-react'
 import type { TerminalProfile, TerminalProfileId, TerminalSessionInfo } from '@shared/git-types'
+import { aiRepoKey } from '@shared/ai-types'
+import {
+  TerminalCommandPanel,
+  TerminalExplainPanel,
+  readRecentTerminalText,
+  terminalAiOverlayCls
+} from '@renderer/components/ai/TerminalAi'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { resolveSettingsMonoFontFamily, resolveTheme } from '@renderer/utils/appearance'
@@ -78,6 +88,28 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
   visibleRef.current = visible
   const activeIdRef = useRef(activeSessionId)
   activeIdRef.current = activeSessionId
+
+  const aiEnabled = Boolean(settings.ai?.enabled)
+  const aiAvailable =
+    aiEnabled && Boolean(repoPath) && !settings.ai.disabledRepos.includes(aiRepoKey(repoPath ?? ''))
+  const [aiPanel, setAiPanel] = useState<
+    | null
+    | { mode: 'explain'; output: string; fromSelection: boolean; seq: number }
+    | { mode: 'command'; seq: number }
+  >(null)
+  const [menuHasSelection, setMenuHasSelection] = useState(false)
+
+  // A panel belongs to the session (and repository) it was opened for
+  useEffect(() => {
+    setAiPanel(null)
+  }, [activeSessionId, repoPath])
+
+  // Key handlers are attached once per xterm instance; they read the latest actions through this ref
+  const aiActionsRef = useRef<{ enabled: boolean; explain: () => void; command: () => void }>({
+    enabled: false,
+    explain: () => {},
+    command: () => {}
+  })
 
   const resolvedTheme = resolveTheme(settings.theme)
   const fontFamily = resolveSettingsMonoFontFamily(settings)
@@ -242,6 +274,13 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
           const k = e.key.toLowerCase()
 
           if (k === 'k' || k === '`' || e.code === 'Backquote' || k === 'j' || k === ',' || k === 'b') {
+            return false
+          }
+          // AI: Ctrl+Shift+E explains output, Ctrl+Shift+G opens command generation
+          if (e.shiftKey && (k === 'e' || k === 'g') && aiActionsRef.current.enabled) {
+            e.preventDefault()
+            if (k === 'e') aiActionsRef.current.explain()
+            else aiActionsRef.current.command()
             return false
           }
           if (k === 'c' && (term.hasSelection() || e.shiftKey)) {
@@ -420,6 +459,43 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
   }, [syncInstanceSize])
 
   const activeSession = repoSessions.find((s) => s.sessionId === activeSessionId) ?? null
+  const shellLabel = activeSession?.label || profiles[0]?.label || 'shell'
+
+  const explainOutput = () => {
+    if (!aiAvailable || !activeSessionId) return
+    const inst = instancesRef.current.get(activeSessionId)
+    if (!inst) return
+    const selection = inst.term.getSelection().trim()
+    const output = selection || readRecentTerminalText(inst.term)
+    if (!output) return
+    setAiPanel((prev) => ({
+      mode: 'explain',
+      output,
+      fromSelection: Boolean(selection),
+      seq: (prev?.seq ?? 0) + 1
+    }))
+  }
+  const openCommandPanel = () => {
+    if (!aiAvailable) return
+    setAiPanel((prev) => ({ mode: 'command', seq: (prev?.seq ?? 0) + 1 }))
+  }
+  // Without AI the shortcuts pass through to the shell
+  aiActionsRef.current = { enabled: aiAvailable, explain: explainOutput, command: openCommandPanel }
+
+  const closeAiPanel = () => {
+    setAiPanel(null)
+    if (activeSessionId) instancesRef.current.get(activeSessionId)?.term.focus()
+  }
+
+  const insertCommand = (command: string) => {
+    if (!activeSessionId) return
+    // Typed into the prompt only: line breaks and control characters would run or alter it
+    const safe = command.replace(/[\x00-\x1f\x7f]/g, ' ').trim()
+    if (!safe) return
+    void window.gitDesktop.terminalWrite(activeSessionId, safe)
+    setAiPanel(null)
+    instancesRef.current.get(activeSessionId)?.term.focus()
+  }
 
   if (!repoPath) {
     return (
@@ -538,6 +614,28 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
 
         {/* Right utility actions */}
         <div className="flex items-center gap-1 shrink-0">
+          {aiAvailable && (
+            <>
+              <button
+                type="button"
+                onClick={explainOutput}
+                title={`${t.ai.terminalExplainHint} (Ctrl+Shift+E)`}
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-2xs text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+              >
+                <Sparkles className="h-3 w-3 text-accent" />
+                {t.ai.terminalExplain}
+              </button>
+              <button
+                type="button"
+                onClick={openCommandPanel}
+                title={`${t.ai.terminalCommandHint} (Ctrl+Shift+G)`}
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-2xs text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+              >
+                <Wand2 className="h-3 w-3 text-accent" />
+                {t.ai.terminalCommand}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => void restartActiveSession()}
@@ -573,10 +671,63 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
             instancesRef.current.get(activeSessionId)?.term.focus()
           }
         }}
-        className="flex-1 min-h-0 w-full px-2.5 py-1.5"
+        className="relative flex-1 min-h-0 w-full px-2.5 py-1.5"
         style={{ backgroundColor: xtermTheme.background }}
       >
-        <div ref={hostRef} className="relative h-full w-full overflow-hidden" />
+        {/* The host element must stay the same node: xterm containers are appended into it */}
+        <ContextMenu.Root
+          onOpenChange={(open) => {
+            if (!open || !activeSessionId) return
+            // Read before the menu takes focus; xterm keeps the selection while the menu is open
+            const sel = instancesRef.current.get(activeSessionId)?.term.getSelection().trim()
+            setMenuHasSelection(Boolean(sel))
+          }}
+        >
+          <ContextMenu.Trigger asChild disabled={!aiAvailable}>
+            <div ref={hostRef} className="relative h-full w-full overflow-hidden" />
+          </ContextMenu.Trigger>
+            <ContextMenu.Portal>
+              <ContextMenu.Content className="ui-context-anim z-50 min-w-[200px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
+                <ContextMenu.Item
+                  onSelect={explainOutput}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  {menuHasSelection ? t.ai.terminalExplainSelection : t.ai.terminalExplainRecent}
+                </ContextMenu.Item>
+                <ContextMenu.Item
+                  onSelect={openCommandPanel}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-accent" />
+                  {t.ai.terminalCommandHint}
+                </ContextMenu.Item>
+              </ContextMenu.Content>
+            </ContextMenu.Portal>
+        </ContextMenu.Root>
+        {aiPanel && aiAvailable && repoPath && (
+          // Clicks inside the panel must not move focus back to xterm
+          <div className={terminalAiOverlayCls} onClick={(e) => e.stopPropagation()}>
+            {aiPanel.mode === 'explain' ? (
+              <TerminalExplainPanel
+                key={aiPanel.seq}
+                repoPath={repoPath}
+                shell={shellLabel}
+                output={aiPanel.output}
+                fromSelection={aiPanel.fromSelection}
+                onClose={closeAiPanel}
+              />
+            ) : (
+              <TerminalCommandPanel
+                key={aiPanel.seq}
+                repoPath={repoPath}
+                shell={shellLabel}
+                onInsert={insertCommand}
+                onClose={closeAiPanel}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

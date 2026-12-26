@@ -16,6 +16,7 @@ import { FileHistoryView } from '@renderer/components/history/FileHistoryView'
 import { FilesView } from '@renderer/components/files/FilesView'
 import { ForgeView } from '@renderer/components/forge/ForgeView'
 import { CiView } from '@renderer/components/forge/CiView'
+import { AssistantPanel } from '@renderer/components/ai/AssistantPanel'
 import { AppModals } from '@renderer/components/modals/AppModals'
 import { Button, ToastContainer } from '@renderer/components/ui/primitives'
 import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
@@ -30,6 +31,8 @@ export function App() {
   const settings = useAppStore((s) => s.settings)
   const activeRepoPath = settings.activeRepoPath
   const activeView = useAppStore((s) => s.activeView)
+  const assistantOpen = useAppStore((s) => s.assistantOpen)
+  const aiEnabled = useAppStore((s) => s.settings.ai?.enabled ?? false)
   const upsertCommandLog = useAppStore((s) => s.upsertCommandLog)
   const setTaskStatus = useAppStore((s) => s.setTaskStatus)
   const setUpdateState = useAppStore((s) => s.setUpdateState)
@@ -257,6 +260,14 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
       const key = e.key.toLowerCase()
+      if (e.shiftKey && key === 'a') {
+        const state = useAppStore.getState()
+        if (state.settings.ai?.enabled && state.settings.activeRepoPath) {
+          e.preventDefault()
+          state.setAssistantOpen(!state.assistantOpen)
+        }
+        return
+      }
       if (key === 'k') {
         e.preventDefault()
         setCommandPaletteOpen(!useAppStore.getState().commandPaletteOpen)
@@ -502,6 +513,9 @@ export function App() {
                   )}
                 </div>
               </div>
+
+              {/* Zone 3b: AI assistant side panel */}
+              {assistantOpen && aiEnabled && <AssistantPanel />}
             </div>
           )}
         </div>

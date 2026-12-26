@@ -6,6 +6,8 @@ import {
   DEFAULT_AI_SETTINGS,
   aiProviderNeedsKey,
   aiRepoKey,
+  AI_FEATURES,
+  type AiFeature,
   type AiModelInfo,
   type AiProviderConfig,
   type AiProviderKind,
@@ -592,6 +594,14 @@ export function AiSettingsPanel() {
   const repoDisabled = repoKey ? ai.disabledRepos.includes(repoKey) : false
   const canSaveKey = secretStatus?.encryptionAvailable ?? false
 
+  const featureLabels: Record<AiFeature, string> = {
+    commitMessage: t.ai.featureCommitMessage,
+    ciAnalysis: t.ai.featureCiAnalysis,
+    itemSummary: t.ai.featureItemSummary,
+    terminal: t.ai.featureTerminal,
+    assistant: t.ai.featureAssistant
+  }
+
   const providerOptions = [
     { value: '', label: t.ai.featureUseDefault },
     ...ai.providers.map((p) => ({ value: p.id, label: p.name }))
@@ -650,21 +660,28 @@ export function AiSettingsPanel() {
       {ai.providers.length > 1 && (
         <section className="space-y-2.5 border-t border-border-subtle pt-4">
           <span className="text-xs font-semibold text-fg-primary">{t.ai.featureTitle}</span>
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-xs text-fg-primary">{t.ai.featureCommitMessage}</span>
-            <div className="w-[200px] shrink-0">
-              <AppSelect
-                value={ai.featureProviders.commitMessage ?? ''}
-                options={providerOptions}
-                onChange={(id) => {
-                  const featureProviders = { ...ai.featureProviders }
-                  if (id) featureProviders.commitMessage = id
-                  else delete featureProviders.commitMessage
-                  saveAi({ featureProviders })
-                }}
-              />
+          {AI_FEATURES.map((feature) => (
+            <div key={feature} className="flex items-center justify-between gap-4">
+              <span className="min-w-0 truncate text-xs text-fg-primary">{featureLabels[feature]}</span>
+              <div className="w-[200px] shrink-0">
+                <AppSelect
+                  value={
+                    ai.providers.some((p) => p.id === ai.featureProviders[feature])
+                      ? (ai.featureProviders[feature] ?? '')
+                      : ''
+                  }
+                  options={providerOptions}
+                  onChange={(id) => {
+                    const featureProviders = { ...ai.featureProviders }
+                    if (id) featureProviders[feature] = id
+                    else delete featureProviders[feature]
+                    saveAi({ featureProviders })
+                  }}
+                />
+              </div>
             </div>
-          </div>
+          ))}
+          <p className="text-2xs leading-relaxed text-fg-muted">{t.ai.featureAssistantHint}</p>
         </section>
       )}
 

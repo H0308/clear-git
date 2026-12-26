@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Search,
   SkipForward,
+  Sparkles,
   Workflow,
   X,
   XCircle
@@ -31,7 +32,10 @@ import type {
   ForgeCiStatusFilter
 } from '@shared/forge-types'
 import type { FriendlyGitError } from '@shared/error-codes'
+import { parseCiLogLines } from '@shared/ci-log'
+import { aiRepoKey } from '@shared/ai-types'
 import { useAppStore } from '@renderer/stores/appStore'
+import { AiResultCard, useAiTask } from '@renderer/components/ai/AiResultCard'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
@@ -134,35 +138,17 @@ const BranchFilterBox = React.memo(function BranchFilterBox({
   )
 })
 
-interface LogLine {
-  text: string
-  tone: 'normal' | 'group' | 'error' | 'warning' | 'command'
-}
-
-/** Turns GitHub workflow commands (`##[group]`, `##[error]`, ...) into styled lines */
-function parseLogLines(text: string): LogLine[] {
-  const out: LogLine[] = []
-  for (const raw of text.split('\n')) {
-    const m = raw.match(/^##\[(\w+)\](.*)$/)
-    if (!m) {
-      out.push({ text: raw, tone: 'normal' })
-      continue
-    }
-    const [, cmd, rest] = m
-    if (cmd === 'endgroup') continue
-    if (cmd === 'group') out.push({ text: rest, tone: 'group' })
-    else if (cmd === 'error') out.push({ text: rest, tone: 'error' })
-    else if (cmd === 'warning') out.push({ text: rest, tone: 'warning' })
-    else if (cmd === 'command') out.push({ text: rest, tone: 'command' })
-    else out.push({ text: rest, tone: 'normal' })
-  }
-  return out
-}
-
-const CiLogViewer = React.memo(function CiLogViewer({ log }: { log: ForgeCiJobLog }) {
+const CiLogViewer = React.memo(function CiLogViewer({
+  log,
+  jumpTo
+}: {
+  log: ForgeCiJobLog
+  /** 1-based line to scroll to and highlight; `seq` re-triggers the same line */
+  jumpTo: { line: number; seq: number } | null
+}) {
   const { t } = useI18n()
   const scrollRef = useRef<HTMLDivElement>(null)
-  const lines = useMemo(() => parseLogLines(log.text), [log.text])
+  const lines = useMemo(() => parseCiLogLines(log.text), [log.text])
   const gutterCh = String(lines.length).length + 1
 
   const virtualizer = useVirtualizer({
@@ -176,6 +162,12 @@ const CiLogViewer = React.memo(function CiLogViewer({ log }: { log: ForgeCiJobLo
   useEffect(() => {
     if (lines.length > 0) virtualizer.scrollToIndex(lines.length - 1, { align: 'end' })
   }, [lines, virtualizer])
+
+  const highlightIndex =
+    jumpTo && jumpTo.line >= 1 && jumpTo.line <= lines.length ? jumpTo.line - 1 : -1
+  useEffect(() => {
+    if (highlightIndex >= 0) virtualizer.scrollToIndex(highlightIndex, { align: 'center' })
+  }, [highlightIndex, jumpTo?.seq, virtualizer])
 
   if (lines.length === 0) {
     return (
@@ -205,7 +197,8 @@ const CiLogViewer = React.memo(function CiLogViewer({ log }: { log: ForgeCiJobLo
                   line.tone === 'error' && 'bg-status-deletedBg text-status-deleted',
                   line.tone === 'warning' && 'bg-status-modifiedBg text-status-modified',
                   line.tone === 'command' && 'text-accent',
-                  line.tone === 'normal' && 'text-fg-secondary'
+                  line.tone === 'normal' && 'text-fg-secondary',
+                  row.index === highlightIndex && 'bg-bg-selected'
                 )}
                 style={{ top: row.start, height: CI_LOG_LINE_HEIGHT, lineHeight: `${CI_LOG_LINE_HEIGHT}px` }}
               >
@@ -258,6 +251,19 @@ export function CiView() {
   const selectedRunIdRef = useRef<string | null>(null)
   selectedRunIdRef.current = selectedRunId
   const logSeqRef = useRef(0)
+
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const aiEnabled = useAppStore((s) => s.settings.ai?.enabled ?? false)
+  const aiRepoDisabled = useAppStore((s) =>
+    repoPath ? (s.settings.ai?.disabledRepos.includes(aiRepoKey(repoPath)) ?? false) : true
+  )
+  const { state: analysis, start: startAnalysis, cancel: cancelAnalysis, reset: resetAnalysis } = useAiTask()
+  const [logJump, setLogJump] = useState<{ line: number; seq: number } | null>(null)
+  const evidenceLines = useMemo(() => {
+    const seen = new Set<number>()
+    for (const m of analysis.text.matchAll(/\bL(\d{1,7})\b/g)) seen.add(Number(m[1]))
+    return [...seen].slice(0, 12)
+  }, [analysis.text])
 
   const apiSupported = Boolean(forgeTarget?.ciApiSupported)
 
@@ -420,6 +426,9 @@ export function CiView() {
   useEffect(() => {
     setLog(null)
     setLogError(null)
+    // An analysis belongs to one job
+    resetAnalysis()
+    setLogJump(null)
     if (selectedJobId) void loadLog(selectedJobId)
     else logSeqRef.current += 1
   }, [selectedJobId, loadLog])
@@ -477,6 +486,19 @@ export function CiView() {
   if (!forgeTarget) return null
 
   const selectedJob = detail?.jobs.find((j) => j.id === selectedJobId) ?? null
+
+  const runAnalysis = () => {
+    if (!forgeTarget || !repoPath || !detail || !selectedJobId) return
+    setLogJump(null)
+    void startAnalysis({
+      feature: 'ciAnalysis',
+      repoPath,
+      locale,
+      target: forgeTarget,
+      runId: detail.id,
+      jobId: selectedJobId
+    })
+  }
   // A running pipeline's `updatedAt` is not its end: measure up to now instead
   const runDuration = detail
     ? formatDuration(detail.startedAt, detailActive ? undefined : detail.updatedAt)
@@ -850,6 +872,18 @@ export function CiView() {
                         </span>
                         {selectedJob && (
                           <span className="flex shrink-0 items-center gap-1">
+                            {aiEnabled && selectedJob.status === 'failure' && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                disabled={!log || aiRepoDisabled || analysis.running}
+                                title={aiRepoDisabled ? t.ai.generateRepoDisabled : t.ai.ciAnalyze}
+                                onClick={runAnalysis}
+                              >
+                                <Sparkles className="h-3 w-3 text-accent" />
+                                {t.ai.ciAnalyze}
+                              </Button>
+                            )}
                             <Button
                               size="xs"
                               variant="ghost"
@@ -881,6 +915,36 @@ export function CiView() {
                           </span>
                         )}
                       </div>
+                      {analysis.started && selectedJob && (
+                        <div className="shrink-0 border-b border-border-subtle p-2">
+                          <AiResultCard
+                            title={t.ai.ciAnalysisTitle}
+                            state={analysis}
+                            loadingText={t.ai.ciAnalyzing}
+                            onStop={cancelAnalysis}
+                            onRegenerate={runAnalysis}
+                            onClose={resetAnalysis}
+                            className="max-h-[300px]"
+                            footer={
+                              evidenceLines.length > 0 && log ? (
+                                <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border-subtle px-3 py-1.5">
+                                  <span className="text-2xs text-fg-muted">{t.ai.ciJumpToLine}</span>
+                                  {evidenceLines.map((line) => (
+                                    <button
+                                      key={line}
+                                      type="button"
+                                      onClick={() => setLogJump((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))}
+                                      className="rounded border border-border-subtle bg-bg-app px-1.5 py-0.5 font-code text-2xs text-accent hover:bg-bg-hover"
+                                    >
+                                      L{line}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : undefined
+                            }
+                          />
+                        </div>
+                      )}
                       <div className="flex-1 min-h-0">
                         {!selectedJob ? null : logLoading && !log ? (
                           <div className="flex h-full items-center justify-center gap-2 text-xs text-fg-muted">
@@ -896,7 +960,7 @@ export function CiView() {
                             </Button>
                           </div>
                         ) : log ? (
-                          <CiLogViewer log={log} />
+                          <CiLogViewer log={log} jumpTo={logJump} />
                         ) : null}
                       </div>
                     </Panel>

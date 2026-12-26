@@ -48,6 +48,7 @@ import { Button } from '@renderer/components/ui/primitives'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
+import { AiItemSummary } from '@renderer/components/ai/AiItemSummary'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
 
 /** Items per PR / Issue list request */
@@ -1909,6 +1910,14 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                   </div>
                 ) : (
                   <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+                    <AiItemSummary
+                      key={`${kind}-${activeDetail.number}`}
+                      target={forgeTarget}
+                      kind={kind}
+                      number={activeDetail.number}
+                      updatedAt={activeDetail.updatedAt}
+                      commentsCount={activeDetail.comments.length}
+                    />
                     {/* Visual timeline container connecting Original Post -> Comments */}
                     <div className="relative pl-5 space-y-4 before:absolute before:left-[7px] before:top-3 before:bottom-3 before:w-[1.5px] before:bg-border-default before:content-['']">
                       {/* Original Post Card (isolated inline editing + distinct author styling) */}

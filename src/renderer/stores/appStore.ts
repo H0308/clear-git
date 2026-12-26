@@ -189,6 +189,9 @@ interface AppState {
   // Logs & UI controls
   upsertCommandLog: (entry: CommandLogEntry) => void
   clearCommandLogs: () => Promise<void>
+  /** AI assistant side panel on the right of the workspace */
+  assistantOpen: boolean
+  setAssistantOpen: (open: boolean) => void
   setLogDrawerOpen: (open: boolean) => void
   setBottomDrawerTab: (tab: 'logs' | 'terminal') => void
   toggleBottomDrawer: (tab: 'logs' | 'terminal') => void
@@ -1293,6 +1296,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setLogDrawerOpen: (logDrawerOpen) => set({ logDrawerOpen }),
+  assistantOpen: false,
+  setAssistantOpen: (assistantOpen) => set({ assistantOpen }),
 
   setBottomDrawerTab: (bottomDrawerTab) => set({ bottomDrawerTab }),
 

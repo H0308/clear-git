@@ -29,7 +29,13 @@ import type {
 import type { CommitGraphWire } from './commit-graph-codec'
 import type { FriendlyGitError } from './error-codes'
 import type { AppSettings, GlobalGitIdentity } from './settings-types'
-import type { AiModelInfo, AiSecretStatus, AiTaskEvent, AiTaskRequest } from './ai-types'
+import type {
+  AiAssistantMessage,
+  AiModelInfo,
+  AiSecretStatus,
+  AiTaskEvent,
+  AiTaskRequest
+} from './ai-types'
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
 import type {
   ForgeAuthTestResult,
@@ -349,6 +355,9 @@ export interface GitDesktopAPI {
   /** Output arrives through `onAiEvent` under the caller-chosen `taskId` */
   aiStart: (taskId: string, request: AiTaskRequest) => Promise<IpcResult>
   aiCancel: (taskId: string) => Promise<void>
+  aiLoadChat: (repoPath: string) => Promise<AiAssistantMessage[]>
+  /** Empty `messages` clears the conversation */
+  aiSaveChat: (repoPath: string, messages: AiAssistantMessage[]) => Promise<IpcResult>
 
   // Push events from main process
   onAiEvent: (listener: (event: AiTaskEvent) => void) => () => void

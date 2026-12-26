@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowDownToLine,
   ArrowUpFromLine,
+  Bot,
   Check,
   ChevronDown,
   Command,
@@ -57,6 +58,8 @@ export function TopToolbar() {
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
   const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
   const openConfirm = useAppStore((s) => s.openConfirm)
+  const assistantOpen = useAppStore((s) => s.assistantOpen)
+  const setAssistantOpen = useAppStore((s) => s.setAssistantOpen)
 
   const currentRepo = repoSummaries.find((r) => r.path === repoPath)
   const busy = (taskStatus?.activeWriteTasks ?? 0) > 0
@@ -406,6 +409,20 @@ export function TopToolbar() {
                   className="flex h-7 w-7 items-center justify-center rounded-md text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
                 >
                   <Terminal className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+            )}
+            {settings.ai?.enabled && (
+              <AppTooltip content={`${t.ai.assistantTitle} (Ctrl+Shift+A)`}>
+                <button
+                  type="button"
+                  onClick={() => setAssistantOpen(!assistantOpen)}
+                  className={cn(
+                    'flex h-7 w-7 items-center justify-center rounded-md hover:bg-bg-hover hover:text-fg-primary',
+                    assistantOpen ? 'bg-bg-selected text-accent' : 'text-fg-secondary'
+                  )}
+                >
+                  <Bot className="h-3.5 w-3.5" />
                 </button>
               </AppTooltip>
             )}

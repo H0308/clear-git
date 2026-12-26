@@ -1,20 +1,39 @@
-import type { AiTaskRequest } from '@shared/ai-types'
-import type { IpcResult } from '@shared/ipc'
+import type { AiPlan, AiTaskRequest } from '@shared/ai-types'
+import type { FriendlyGitError } from '@shared/error-codes'
+
+export interface AiTaskResult {
+  ok: boolean
+  error?: FriendlyGitError
+  /** The text came from the local summary cache */
+  cached?: boolean
+}
 
 export interface RunningAiTask {
   /** Resolves once the stream ends; a user cancel resolves with `ok: true` */
-  done: Promise<IpcResult>
+  done: Promise<AiTaskResult>
   cancel: () => void
 }
 
-/** Starts a streaming AI task; `onText` receives the full text produced so far */
-export function startAiTask(request: AiTaskRequest, onText: (fullText: string) => void): RunningAiTask {
+export interface AiTaskHandlers {
+  /** Receives the full text produced so far */
+  onText: (fullText: string) => void
+  onTool?: (label: string) => void
+  onPlan?: (plan: AiPlan) => void
+}
+
+/** Starts a streaming AI task */
+export function startAiTask(
+  request: AiTaskRequest,
+  handlers: AiTaskHandlers | ((fullText: string) => void)
+): RunningAiTask {
+  const { onText, onTool, onPlan } =
+    typeof handlers === 'function' ? { onText: handlers, onTool: undefined, onPlan: undefined } : handlers
   const taskId = crypto.randomUUID()
   let text = ''
   let canceled = false
-  let finish: (result: IpcResult) => void = () => {}
+  let finish: (result: AiTaskResult) => void = () => {}
 
-  const done = new Promise<IpcResult>((resolve) => {
+  const done = new Promise<AiTaskResult>((resolve) => {
     // Subscribed before the start call so no early event is missed
     const unsubscribe = window.gitDesktop.onAiEvent((event) => {
       if (event.taskId !== taskId || canceled) return
@@ -23,7 +42,19 @@ export function startAiTask(request: AiTaskRequest, onText: (fullText: string) =
         onText(text)
         return
       }
-      finish(event.kind === 'done' ? { ok: true } : { ok: false, error: event.error })
+      if (event.kind === 'tool') {
+        onTool?.(event.label)
+        return
+      }
+      if (event.kind === 'plan') {
+        onPlan?.(event.plan)
+        return
+      }
+      finish(
+        event.kind === 'done'
+          ? { ok: true, cached: event.cached }
+          : { ok: false, error: event.error }
+      )
     })
     let settled = false
     finish = (result) => {
@@ -33,7 +64,7 @@ export function startAiTask(request: AiTaskRequest, onText: (fullText: string) =
       resolve(result)
     }
     void window.gitDesktop.aiStart(taskId, request).then((res) => {
-      if (!res.ok) finish(res)
+      if (!res.ok) finish({ ok: false, error: res.error })
       // Canceled while the main process was still collecting context: stop the stream it just began
       else if (canceled) void window.gitDesktop.aiCancel(taskId)
     })
@@ -49,10 +80,14 @@ export function startAiTask(request: AiTaskRequest, onText: (fullText: string) =
   }
 }
 
+/** Drops reasoning blocks some models emit before the answer */
+export function stripThinking(raw: string): string {
+  return raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart()
+}
+
 /** Splits model output into subject / body, dropping reasoning tags and code fences */
 export function parseCommitMessage(raw: string): { subject: string; body: string } {
-  const cleaned = raw
-    .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
+  const cleaned = stripThinking(raw)
     .split('\n')
     .filter((line) => !/^\s*```/.test(line))
     .join('\n')
@@ -60,4 +95,27 @@ export function parseCommitMessage(raw: string): { subject: string; body: string
   const newline = cleaned.indexOf('\n')
   if (newline < 0) return { subject: cleaned, body: '' }
   return { subject: cleaned.slice(0, newline).trim(), body: cleaned.slice(newline + 1).trim() }
+}
+
+/** A generated shell command: wrapping removed, surrounding blank lines dropped */
+export function parseShellCommand(raw: string): string {
+  return stripThinking(raw)
+    .split('\n')
+    .filter((line) => !/^\s*```/.test(line))
+    .join('\n')
+    .trim()
+}
+
+/** Commands worth a second look before they reach the prompt */
+const RISKY_COMMAND =
+  /\b(rm\s+-[a-z]*[rf]|rmdir\s+\/s|del\s+\/[sq]|Remove-Item\b[^\n]*-Recurse|format\b|mkfs|dd\s+if=|shutdown|reboot|chmod\s+-R|chown\s+-R|git\s+(reset\s+--hard|clean\s+-[a-z]*f|push\b[^\n]*(--force|-f\b)|branch\s+-D|checkout\s+--\s|stash\s+(drop|clear)|filter-branch|gc\s+--prune))|--force\b|>\s*\/dev\/sd|:\(\)\s*\{/i
+
+export function isRiskyCommand(command: string): boolean {
+  return RISKY_COMMAND.test(command)
+}
+
+/** Message shown in a toast for a failed AI task */
+export function friendlyAiErrorText(error: FriendlyGitError | undefined, locale: string): string {
+  if (!error) return ''
+  return locale === 'zh-CN' ? `${error.titleZh}：${error.hintZh}` : `${error.titleEn}: ${error.hintEn}`
 }
