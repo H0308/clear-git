@@ -21,6 +21,7 @@ export interface UpdateReleaseInfo {
   tagName: string
   releaseName: string
   releaseDate: string
+  detailsStatus: 'loading' | 'ready' | 'unavailable'
   releaseNotes: string
   htmlUrl: string
   assets: ReleaseNoteAsset[]

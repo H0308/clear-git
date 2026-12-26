@@ -1,5 +1,5 @@
 import { app, net, shell } from 'electron'
-import { autoUpdater, type UpdateCheckResult, type UpdateInfo } from 'electron-updater'
+import { autoUpdater, type UpdateCheckResult } from 'electron-updater'
 import {
   UPDATE_CHECK_TIMEOUT,
   UPDATE_DOWNLOAD_TIMEOUT,
@@ -85,21 +85,6 @@ function compareSemver(a: string, b: string): number {
   if (!va.pre) return 1
   if (!vb.pre) return -1
   return va.pre.localeCompare(vb.pre)
-}
-
-function extractReleaseNotes(rawNotes: UpdateInfo['releaseNotes']): string {
-  if (!rawNotes) return ''
-  if (typeof rawNotes === 'string') return rawNotes.trim()
-  if (Array.isArray(rawNotes)) {
-    return rawNotes
-      .map((entry) => {
-        const heading = entry.version ? `### ${entry.version}\n` : ''
-        return `${heading}${entry.note ?? ''}`.trim()
-      })
-      .filter(Boolean)
-      .join('\n\n')
-  }
-  return ''
 }
 
 function detectCanAutoUpdate(): boolean {
@@ -225,9 +210,13 @@ export class UpdaterService {
     })
   }
 
-  private async fetchLatestGithubRelease(signal: AbortSignal): Promise<UpdateReleaseInfo | null> {
+  private async fetchGithubRelease(
+    signal: AbortSignal,
+    tag?: string
+  ): Promise<UpdateReleaseInfo | null> {
+    const path = tag ? `tags/${encodeURIComponent(tag)}` : 'latest'
     const res = await net.fetch(
-      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
+      `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/${path}`,
       {
         signal,
         headers: {
@@ -266,6 +255,7 @@ export class UpdaterService {
       tagName: tagName || `v${version}`,
       releaseName: (data.name || tagName || `ClearGit v${version}`).trim(),
       releaseDate: data.published_at || '',
+      detailsStatus: 'ready',
       releaseNotes: (data.body || '').trim(),
       htmlUrl: data.html_url || `${GITHUB_RELEASES_URL}/tag/${tagName}`,
       assets
@@ -277,9 +267,9 @@ export class UpdaterService {
     if (!options?.silent) this.showCheckError = true
     if (this.checkingPromise) return this.checkingPromise
     const timeoutError = new Error(UPDATE_CHECK_TIMEOUT)
-    const fetchRelease = () =>
+    const fetchRelease = (tag?: string) =>
       withProgressTimeout(UPDATE_CHECK_TIMEOUT_MS, timeoutError, (signal) =>
-        this.fetchLatestGithubRelease(signal)
+        this.fetchGithubRelease(signal, tag)
       )
 
     this.checkingPromise = (async () => {
@@ -315,18 +305,23 @@ export class UpdaterService {
             tagName: `v${version}`,
             releaseName: info.releaseName || `ClearGit v${version}`,
             releaseDate: info.releaseDate || '',
-            releaseNotes: extractReleaseNotes(info.releaseNotes),
+            detailsStatus: 'loading',
+            releaseNotes: '',
             htmlUrl: `${GITHUB_RELEASES_URL}/tag/v${version}`,
             assets: []
           }
           this.patchState({ status: 'available', release, lastCheckedAt: new Date().toISOString() })
-          void fetchRelease()
+          void fetchRelease(release.tagName)
+            .catch(() => null)
             .then((details) => {
-              if (this.state.release === release && details?.version === version) {
-                this.patchState({ release: details })
-              }
+              if (this.state.release !== release) return
+              this.patchState({
+                release:
+                  details?.version === version
+                    ? details
+                    : { ...release, detailsStatus: 'unavailable' }
+              })
             })
-            .catch(() => undefined)
           return this.state
         }
 

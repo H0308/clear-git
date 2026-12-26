@@ -787,6 +787,8 @@ export const enUS: TranslationSchema = {
     releaseNotesTitle: 'Release Notes & New Version Info',
     releasePublishedAt: 'Published {date}',
     releaseViewOnGithub: 'View on GitHub',
+    releaseNotesLoading: 'Loading release notes…',
+    releaseNotesUnavailable: 'Release notes are temporarily unavailable.',
     releaseNotesEmpty: 'No release notes were provided for this version.',
     releaseAssetsTitle: 'Installers & Release Assets'
   },

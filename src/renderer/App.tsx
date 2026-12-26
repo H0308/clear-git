@@ -279,8 +279,9 @@ export function App() {
 
     let unsubUpdate: (() => void) | undefined
     if (typeof window.gitDesktop.updaterGetState === 'function') {
+      const previous = useAppStore.getState().updateState
       void window.gitDesktop.updaterGetState().then((snapshot) => {
-        setUpdateState(snapshot)
+        if (useAppStore.getState().updateState === previous) setUpdateState(snapshot)
       })
     }
     if (typeof window.gitDesktop.onUpdateState === 'function') {

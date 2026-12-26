@@ -780,6 +780,8 @@ export const zhCN = {
     releaseNotesTitle: '新版信息与更新日志',
     releasePublishedAt: '发布于 {date}',
     releaseViewOnGithub: '在 GitHub 查看',
+    releaseNotesLoading: '正在加载更新日志…',
+    releaseNotesUnavailable: '暂时无法加载更新日志。',
     releaseNotesEmpty: '该版本暂未填写详细更新说明。',
     releaseAssetsTitle: '安装包与发行文件'
   },

@@ -224,7 +224,6 @@ export function SettingsModal() {
   const settings = useAppStore((s) => s.settings)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const updateState = useAppStore((s) => s.updateState)
-  const setUpdateState = useAppStore((s) => s.setUpdateState)
   const reloadActiveDiff = useAppStore((s) => s.reloadActiveDiff)
   const loadCommitGraph = useAppStore((s) => s.loadCommitGraph)
   const detectForgeTarget = useAppStore((s) => s.detectForgeTarget)
@@ -260,15 +259,10 @@ export function SettingsModal() {
         if (!cancelled) setAppInfo(info)
       })
     }
-    if (typeof window.gitDesktop.updaterGetState === 'function') {
-      void window.gitDesktop.updaterGetState().then((snapshot) => {
-        if (!cancelled) setUpdateState(snapshot)
-      })
-    }
     return () => {
       cancelled = true
     }
-  }, [open, tab, appInfo, setUpdateState])
+  }, [open, tab, appInfo])
 
   useEffect(() => {
     if (!open) return
@@ -508,8 +502,7 @@ export function SettingsModal() {
     }
     setUpdaterActionBusy(true)
     try {
-      const next = await window.gitDesktop.updaterCheck()
-      setUpdateState(next)
+      await window.gitDesktop.updaterCheck()
     } finally {
       setUpdaterActionBusy(false)
     }
@@ -2246,7 +2239,13 @@ export function SettingsModal() {
                           <MarkdownBody content={updateState.release.releaseNotes} />
                         </div>
                       ) : (
-                        <p className="text-2xs text-fg-muted">{t.settings.releaseNotesEmpty}</p>
+                        <p role="status" className="text-2xs text-fg-muted">
+                          {updateState.release.detailsStatus === 'loading'
+                            ? t.settings.releaseNotesLoading
+                            : updateState.release.detailsStatus === 'unavailable'
+                              ? t.settings.releaseNotesUnavailable
+                              : t.settings.releaseNotesEmpty}
+                        </p>
                       )}
 
                       {updateState.release.assets.length > 0 && (
