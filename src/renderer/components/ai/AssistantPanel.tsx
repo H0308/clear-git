@@ -24,6 +24,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { EMPTY_ASSISTANT_CHAT, useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AssistantModelControls } from '@renderer/components/ai/AssistantModelControls'
+import { CopyAiReplyButton } from '@renderer/components/ai/CopyAiReplyButton'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AppCheckbox, Button } from '@renderer/components/ui/primitives'
 import { stripThinking } from '@renderer/utils/aiTask'
@@ -273,6 +274,17 @@ const MessageView = React.memo(function MessageView({
     )
   }
   const text = stripThinking(message.content)
+  const plan = message.plan
+  let copyText = text
+  if (plan) {
+    const steps = plan.steps.map((step, index) => {
+      const command = `${index + 1}. ${describeStep(step)}`
+      return step.reason ? `${command}\n   ${step.reason}` : command
+    })
+    copyText = [text, `### ${t.ai.planTitle}`, plan.summary, steps.join('\n')]
+      .filter(Boolean)
+      .join('\n\n')
+  }
   return (
     <div className="min-w-0">
       {message.tools && message.tools.length > 0 && (
@@ -291,13 +303,18 @@ const MessageView = React.memo(function MessageView({
           <MarkdownBody content={text} />
         </div>
       )}
-      {message.plan && (
+      {plan && (
         <PlanCard
-          plan={message.plan}
+          plan={plan}
           disabled={planDisabled}
           onRun={() => onRunPlan(message.id)}
           onDismiss={() => onDismissPlan(message.id)}
         />
+      )}
+      {copyText && (
+        <div className="mt-1 text-fg-muted">
+          <CopyAiReplyButton text={copyText} />
+        </div>
       )}
     </div>
   )

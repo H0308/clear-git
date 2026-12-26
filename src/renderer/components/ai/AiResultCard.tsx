@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, RotateCw, Sparkles, Square, X } from 'lucide-react'
 import type { AiTaskRequest } from '@shared/ai-types'
+import { CopyAiReplyButton } from '@renderer/components/ai/CopyAiReplyButton'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { Button } from '@renderer/components/ui/primitives'
@@ -94,6 +95,7 @@ export const AiResultCard = React.memo(function AiResultCard({
   onStop,
   onRegenerate,
   onClose,
+  copyable,
   footer,
   className,
   bodyClassName
@@ -104,6 +106,7 @@ export const AiResultCard = React.memo(function AiResultCard({
   onStop: () => void
   onRegenerate: () => void
   onClose?: () => void
+  copyable?: boolean
   footer?: React.ReactNode
   className?: string
   bodyClassName?: string
@@ -128,6 +131,7 @@ export const AiResultCard = React.memo(function AiResultCard({
           )}
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
+          {copyable && text && <CopyAiReplyButton text={text} />}
           {state.running ? (
             <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>
               <Square className="h-3 w-3" />

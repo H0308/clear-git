@@ -870,6 +870,8 @@ export const zhCN = {
     regenerate: '重新生成',
     close: '关闭',
     copy: '复制',
+    copyReply: '复制 AI 回答',
+    copyReplyFailed: '无法复制 AI 回答',
     send: '发送',
     cachedBadge: '已缓存',
     ciAnalyze: 'AI 分析',

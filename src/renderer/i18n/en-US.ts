@@ -879,6 +879,8 @@ export const enUS: TranslationSchema = {
     regenerate: 'Regenerate',
     close: 'Close',
     copy: 'Copy',
+    copyReply: 'Copy AI reply',
+    copyReplyFailed: 'Could not copy AI reply',
     send: 'Send',
     cachedBadge: 'Cached',
     ciAnalyze: 'Analyze with AI',

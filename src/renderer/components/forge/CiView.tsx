@@ -915,6 +915,7 @@ export function CiView() {
                         <div className="shrink-0 border-b border-border-subtle p-2">
                           <AiResultCard
                             title={t.ai.ciAnalysisTitle}
+                            copyable
                             state={analysis}
                             loadingText={t.ai.ciAnalyzing}
                             onStop={cancelAnalysis}
