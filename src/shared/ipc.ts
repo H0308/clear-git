@@ -32,6 +32,11 @@ import type { AppSettings, GlobalGitIdentity } from './settings-types'
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
 import type {
   ForgeAuthTestResult,
+  ForgeCiJobLog,
+  ForgeCiListQuery,
+  ForgeCiRun,
+  ForgeCiRunAction,
+  ForgeCiRunDetail,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -317,6 +322,22 @@ export interface GitDesktopAPI {
     number: number,
     fetchRef: string
   ) => Promise<IpcResult<string>>
+  forgeListCiRuns: (
+    target: ForgeRepoTarget,
+    query: ForgeCiListQuery
+  ) => Promise<IpcResult<ForgeListPage<ForgeCiRun>>>
+  forgeGetCiRunDetail: (
+    target: ForgeRepoTarget,
+    runId: string
+  ) => Promise<IpcResult<ForgeCiRunDetail>>
+  forgeGetCiJobLog: (target: ForgeRepoTarget, jobId: string) => Promise<IpcResult<ForgeCiJobLog>>
+  /** `ref`: the run's branch (GitLab starts a new pipeline on it for `rerun`) */
+  forgeRunCiAction: (
+    target: ForgeRepoTarget,
+    runId: string,
+    ref: string,
+    action: ForgeCiRunAction
+  ) => Promise<IpcResult>
 
   // Push events from main process
   onCommandLog: (listener: (entry: CommandLogEntry) => void) => () => void

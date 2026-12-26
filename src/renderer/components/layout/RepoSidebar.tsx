@@ -35,7 +35,8 @@ import {
   Settings2,
   Tag,
   Terminal,
-  Trash2
+  Trash2,
+  Workflow
 } from 'lucide-react'
 import type {
   BranchInfo,
@@ -1189,6 +1190,20 @@ export function RepoSidebar() {
             >
               <CircleDot className="h-3.5 w-3.5 shrink-0 text-status-added" />
               <span className="truncate">{t.nav.issues}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveView('ci')}
+              className={cn(
+                'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                activeView === 'ci'
+                  ? 'bg-bg-selected text-fg-primary'
+                  : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
+              )}
+            >
+              <Workflow className="h-3.5 w-3.5 shrink-0 text-status-modified" />
+              <span className="truncate">{t.nav.ci}</span>
             </button>
           </>
         )}

@@ -188,7 +188,10 @@ export class GiteeForgeProvider implements ForgeProvider {
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://gitee.com/${parsed.fullPath}`
+      webUrl: `https://gitee.com/${parsed.fullPath}`,
+      // Gitee Go has no public pipeline API: the CI view only links to the web page
+      ciWebUrl: `https://gitee.com/${parsed.fullPath}/gitee_go/pipelines`,
+      ciApiSupported: false
     }
   }
 

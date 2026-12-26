@@ -15,6 +15,7 @@ import { ReflogView } from '@renderer/components/history/ReflogView'
 import { FileHistoryView } from '@renderer/components/history/FileHistoryView'
 import { FilesView } from '@renderer/components/files/FilesView'
 import { ForgeView } from '@renderer/components/forge/ForgeView'
+import { CiView } from '@renderer/components/forge/CiView'
 import { AppModals } from '@renderer/components/modals/AppModals'
 import { Button, ToastContainer } from '@renderer/components/ui/primitives'
 import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
@@ -494,6 +495,8 @@ export function App() {
                     <ForgeView kind="pr" />
                   ) : activeView === 'issues' ? (
                     <ForgeView kind="issue" />
+                  ) : activeView === 'ci' ? (
+                    <CiView />
                   ) : (
                     <FileHistoryView />
                   )}

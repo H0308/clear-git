@@ -1,5 +1,10 @@
 import type {
   ForgeAuthTestResult,
+  ForgeCiJobLog,
+  ForgeCiListQuery,
+  ForgeCiRun,
+  ForgeCiRunAction,
+  ForgeCiRunDetail,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -100,6 +105,37 @@ export interface ForgeProvider {
     kind: 'pr' | 'issue',
     number: number,
     commentId: string,
+    ctx: ForgeRequestContext
+  ): Promise<void>
+
+  /**
+   * CI/CD (GitHub Actions / GitLab pipelines). Optional: a forge without a usable CI API (Gitee)
+   * leaves these out and sets `ciApiSupported: false` on its targets, so only the web page is shown.
+   */
+  listCiRuns?(
+    target: ForgeRepoTarget,
+    query: ForgeCiListQuery,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeListPage<ForgeCiRun>>
+
+  getCiRunDetail?(
+    target: ForgeRepoTarget,
+    runId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiRunDetail>
+
+  getCiJobLog?(
+    target: ForgeRepoTarget,
+    jobId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiJobLog>
+
+  /** `ref`: the run's branch, needed by GitLab to start a new pipeline for `rerun` */
+  runCiAction?(
+    target: ForgeRepoTarget,
+    runId: string,
+    ref: string,
+    action: ForgeCiRunAction,
     ctx: ForgeRequestContext
   ): Promise<void>
 }

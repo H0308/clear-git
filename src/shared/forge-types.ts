@@ -12,6 +12,10 @@ export interface ForgeRepoTarget {
   fullPath: string
   remoteName: string
   webUrl: string
+  /** Web page listing the repository's CI/CD runs (GitHub Actions, GitLab pipelines, Gitee Go) */
+  ciWebUrl: string
+  /** Whether CI runs can be listed through the forge API (Gitee only offers the web page) */
+  ciApiSupported: boolean
 }
 
 export interface ForgeLabel {
@@ -126,3 +130,80 @@ export interface ForgeUpdatedItem {
   body: string
   updatedAt: string
 }
+
+/** CI status normalized across forges; `neutral` covers manual / action-required / stale runs */
+export type ForgeCiStatus =
+  | 'queued'
+  | 'in_progress'
+  | 'success'
+  | 'failure'
+  | 'cancelled'
+  | 'skipped'
+  | 'neutral'
+
+export type ForgeCiStatusFilter = 'all' | 'in_progress' | 'success' | 'failure'
+
+export interface ForgeCiListQuery {
+  status: ForgeCiStatusFilter
+  /** Exact branch name; empty lists every branch */
+  branch?: string
+  page?: number
+  perPage?: number
+}
+
+/** A GitHub Actions workflow run or a GitLab pipeline */
+export interface ForgeCiRun {
+  id: string
+  /** Per-workflow run number (GitHub) or project pipeline iid (GitLab) */
+  number: number
+  title: string
+  /** Workflow name (GitHub); empty for GitLab */
+  workflowName: string
+  status: ForgeCiStatus
+  /** Trigger, e.g. `push`, `pull_request`, `schedule`, `merge_request_event` */
+  event: string
+  branch: string
+  sha: string
+  actor?: ForgeUser
+  createdAt: string
+  updatedAt: string
+  startedAt?: string
+  webUrl: string
+}
+
+export interface ForgeCiStep {
+  number: number
+  name: string
+  status: ForgeCiStatus
+  startedAt?: string
+  completedAt?: string
+}
+
+export interface ForgeCiJob {
+  id: string
+  name: string
+  /** GitLab stage; empty for GitHub */
+  stage: string
+  status: ForgeCiStatus
+  startedAt?: string
+  completedAt?: string
+  webUrl?: string
+  /** Step breakdown (GitHub only; GitLab jobs have no steps in the API) */
+  steps: ForgeCiStep[]
+}
+
+export interface ForgeCiRunDetail extends ForgeCiRun {
+  jobs: ForgeCiJob[]
+}
+
+export interface ForgeCiJobLog {
+  text: string
+  /** The log was longer than the download cap and only its tail is kept */
+  truncated: boolean
+}
+
+/**
+ * `rerun`: run the whole workflow again (GitLab: a new pipeline on the same ref).
+ * `rerun-failed`: re-run only failed / cancelled jobs (GitLab: pipeline retry).
+ */
+export type ForgeCiRunAction = 'rerun' | 'rerun-failed' | 'cancel'

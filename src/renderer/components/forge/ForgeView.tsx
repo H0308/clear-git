@@ -82,7 +82,7 @@ function buildCreatePrWebUrl(target: ForgeRepoTarget): string {
   return `${base}/compare`
 }
 
-const ForgeUserAvatar = React.memo(function ForgeUserAvatar({
+export const ForgeUserAvatar = React.memo(function ForgeUserAvatar({
   user,
   size = 'sm'
 }: {

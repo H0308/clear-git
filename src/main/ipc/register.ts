@@ -19,6 +19,8 @@ import type {
   TerminalPreference
 } from '@shared/settings-types'
 import type {
+  ForgeCiListQuery,
+  ForgeCiRunAction,
   ForgeCreateIssueInput,
   ForgeListQuery,
   ForgeProviderId,
@@ -748,5 +750,29 @@ export function registerIpcHandlers(
       wrapIpc(() =>
         gitService.checkoutForgePr(repoPath, target.remoteName, fetchRef, `pr-${number}`)
       )
+  )
+
+  // CI/CD (GitHub Actions / GitLab pipelines)
+  ipcMain.handle('forge:listCiRuns', (_e, target: ForgeRepoTarget, query: ForgeCiListQuery) =>
+    wrapIpc(() => forgeService.listCiRuns(target, query, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle('forge:getCiRunDetail', (_e, target: ForgeRepoTarget, runId: string) =>
+    wrapIpc(() => forgeService.getCiRunDetail(target, runId, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle('forge:getCiJobLog', (_e, target: ForgeRepoTarget, jobId: string) =>
+    wrapIpc(() => forgeService.getCiJobLog(target, jobId, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle(
+    'forge:runCiAction',
+    (_e, target: ForgeRepoTarget, runId: string, ref: string, action: ForgeCiRunAction) =>
+      wrapIpc(async () => {
+        if (action !== 'rerun' && action !== 'rerun-failed' && action !== 'cancel') {
+          throw new Error(`Unknown CI action: ${String(action)}`)
+        }
+        await forgeService.runCiAction(target, runId, ref, action, settingsStore.get().forgeTokens)
+      })
   )
 }

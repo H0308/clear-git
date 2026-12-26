@@ -1,6 +1,13 @@
 import type {
   ForgeAuthTestResult,
   ForgeChangedFile,
+  ForgeCiJob,
+  ForgeCiJobLog,
+  ForgeCiListQuery,
+  ForgeCiRun,
+  ForgeCiRunAction,
+  ForgeCiRunDetail,
+  ForgeCiStatus,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -13,7 +20,7 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import { forgeFetchJson, parseGitRemoteUrl } from '../http'
+import { cleanCiLog, forgeFetchJson, forgeFetchText, parseGitRemoteUrl } from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
 
 interface GlUser {
@@ -68,6 +75,93 @@ interface GlDiffChange {
   deleted_file?: boolean
   renamed_file?: boolean
   diff?: string
+}
+
+interface GlPipelineRaw {
+  id: number
+  iid: number
+  name?: string | null
+  sha: string
+  ref: string
+  status: string
+  source?: string
+  created_at: string
+  updated_at: string
+  started_at?: string | null
+  web_url: string
+  /** Only on the single-pipeline endpoint */
+  user?: GlUser | null
+}
+
+interface GlJobRaw {
+  id: number
+  name: string
+  stage?: string
+  status: string
+  started_at?: string | null
+  finished_at?: string | null
+  web_url?: string
+}
+
+function mapGlCiStatus(status: string): ForgeCiStatus {
+  switch (status) {
+    case 'running':
+      return 'in_progress'
+    case 'success':
+      return 'success'
+    case 'failed':
+      return 'failure'
+    case 'canceled':
+    case 'canceling':
+      return 'cancelled'
+    case 'skipped':
+      return 'skipped'
+    case 'manual':
+      return 'neutral'
+    default:
+      // created / waiting_for_resource / preparing / pending / scheduled
+      return 'queued'
+  }
+}
+
+function mapPipeline(raw: GlPipelineRaw, commitTitle = ''): ForgeCiRun {
+  return {
+    id: String(raw.id),
+    number: raw.iid,
+    title: raw.name || commitTitle || `Pipeline #${raw.iid}`,
+    workflowName: '',
+    status: mapGlCiStatus(raw.status),
+    event: raw.source || '',
+    branch: raw.ref,
+    sha: raw.sha,
+    actor: raw.user
+      ? { login: raw.user.username, name: raw.user.name, avatarUrl: raw.user.avatar_url }
+      : undefined,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    startedAt: raw.started_at || undefined,
+    webUrl: raw.web_url
+  }
+}
+
+function mapGlJob(raw: GlJobRaw): ForgeCiJob {
+  return {
+    id: String(raw.id),
+    name: raw.name,
+    stage: raw.stage || '',
+    status: mapGlCiStatus(raw.status),
+    startedAt: raw.started_at || undefined,
+    completedAt: raw.finished_at || undefined,
+    webUrl: raw.web_url,
+    steps: []
+  }
+}
+
+const GL_CI_STATUS_PARAM: Record<ForgeCiListQuery['status'], string> = {
+  all: '',
+  in_progress: 'running',
+  success: 'success',
+  failure: 'failed'
 }
 
 function parseCustomGitLabHosts(raw: string): Set<string> {
@@ -181,7 +275,9 @@ export class GitLabForgeProvider implements ForgeProvider {
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://${parsed.host}/${parsed.fullPath}`
+      webUrl: `https://${parsed.host}/${parsed.fullPath}`,
+      ciWebUrl: `https://${parsed.host}/${parsed.fullPath}/-/pipelines`,
+      ciApiSupported: true
     }
   }
 
@@ -474,6 +570,106 @@ export class GitLabForgeProvider implements ForgeProvider {
         headers: buildHeaders(token),
         hasToken: true
       }
+    )
+  }
+
+  async listCiRuns(
+    target: ForgeRepoTarget,
+    query: ForgeCiListQuery,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeListPage<ForgeCiRun>> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const projectId = encodeURIComponent(target.fullPath)
+    const perPage = query.perPage ?? 30
+    const page = query.page ?? 1
+    const params = new URLSearchParams({
+      order_by: 'id',
+      sort: 'desc',
+      per_page: String(perPage),
+      page: String(page)
+    })
+    const status = GL_CI_STATUS_PARAM[query.status]
+    if (status) params.set('status', status)
+    if (query.branch?.trim()) params.set('ref', query.branch.trim())
+    const items = await forgeFetchJson<GlPipelineRaw[]>(
+      `${apiBase(target.host)}/projects/${projectId}/pipelines?${params.toString()}`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    )
+    return {
+      items: items.map((raw) => mapPipeline(raw)),
+      nextPage: items.length === perPage ? page + 1 : null
+    }
+  }
+
+  async getCiRunDetail(
+    target: ForgeRepoTarget,
+    runId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiRunDetail> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    const projectBase = `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}`
+    const base = `${projectBase}/pipelines/${encodeURIComponent(runId)}`
+    const [pipelineRaw, jobsRaw] = await Promise.all([
+      forgeFetchJson<GlPipelineRaw>(base, options),
+      forgeFetchJson<GlJobRaw[]>(`${base}/jobs?per_page=100`, options)
+    ])
+    // Pipelines carry no commit message; it makes a far better title than "Pipeline #iid"
+    let commitTitle = ''
+    if (!pipelineRaw.name) {
+      try {
+        const commit = await forgeFetchJson<{ title?: string }>(
+          `${projectBase}/repository/commits/${encodeURIComponent(pipelineRaw.sha)}`,
+          options
+        )
+        commitTitle = commit.title || ''
+      } catch {
+        // Commit not readable (e.g. a deleted fork ref): keep the fallback title
+      }
+    }
+    // The API lists jobs newest first; show them in pipeline order (stage, then creation)
+    const jobs = [...jobsRaw].sort((a, b) => a.id - b.id).map(mapGlJob)
+    return { ...mapPipeline(pipelineRaw, commitTitle), jobs }
+  }
+
+  async getCiJobLog(
+    target: ForgeRepoTarget,
+    jobId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiJobLog> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    const raw = await forgeFetchText(
+      `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}/jobs/${encodeURIComponent(jobId)}/trace`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    )
+    return cleanCiLog(raw)
+  }
+
+  async runCiAction(
+    target: ForgeRepoTarget,
+    runId: string,
+    ref: string,
+    action: ForgeCiRunAction,
+    ctx: ForgeRequestContext
+  ): Promise<void> {
+    const token = (ctx.tokens.gitlabToken || '').trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const projectBase = `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}`
+    const options = {
+      providerLabel: this.label,
+      method: 'POST' as const,
+      headers: buildHeaders(token),
+      hasToken: true
+    }
+    if (action === 'rerun') {
+      // GitLab cannot re-run a whole pipeline in place: start a new one on the same ref
+      await forgeFetchJson<void>(`${projectBase}/pipeline`, { ...options, body: { ref } })
+      return
+    }
+    const suffix = action === 'cancel' ? 'cancel' : 'retry'
+    await forgeFetchJson<void>(
+      `${projectBase}/pipelines/${encodeURIComponent(runId)}/${suffix}`,
+      options
     )
   }
 }

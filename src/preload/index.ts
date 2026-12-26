@@ -180,6 +180,12 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('forge:deleteComment', target, kind, number, commentId),
   forgeCheckoutPr: (repoPath, target, number, fetchRef) =>
     ipcRenderer.invoke('forge:checkoutPr', repoPath, target, number, fetchRef),
+  forgeListCiRuns: (target, query) => ipcRenderer.invoke('forge:listCiRuns', target, query),
+  forgeGetCiRunDetail: (target, runId) =>
+    ipcRenderer.invoke('forge:getCiRunDetail', target, runId),
+  forgeGetCiJobLog: (target, jobId) => ipcRenderer.invoke('forge:getCiJobLog', target, jobId),
+  forgeRunCiAction: (target, runId, ref, action) =>
+    ipcRenderer.invoke('forge:runCiAction', target, runId, ref, action),
 
   onCommandLog: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, entry: CommandLogEntry) => listener(entry)

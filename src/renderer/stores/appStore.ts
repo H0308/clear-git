@@ -29,6 +29,7 @@ export type MainViewMode =
   | 'file-history'
   | 'prs'
   | 'issues'
+  | 'ci'
 
 export type SettingsTab = 'appearance' | 'diff' | 'git' | 'forge' | 'general' | 'about'
 
@@ -865,7 +866,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (refs && !isDeepEqualJson(refs, get().refs)) patch.refs = refs
           if (!isDeepEqualJson(forgeTarget, get().forgeTarget)) patch.forgeTarget = forgeTarget
           const curView = get().activeView
-          if (!forgeTarget && (curView === 'prs' || curView === 'issues')) patch.activeView = 'changes'
+          if (!forgeTarget && (curView === 'prs' || curView === 'issues' || curView === 'ci')) {
+            patch.activeView = 'changes'
+          }
           if (Object.keys(patch).length > 0) set(patch)
         })()
       )
@@ -918,7 +921,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const curView = get().activeView
     set({
       forgeTarget: target,
-      ...(!target && (curView === 'prs' || curView === 'issues') ? { activeView: 'changes' } : {})
+      ...(!target && (curView === 'prs' || curView === 'issues' || curView === 'ci')
+        ? { activeView: 'changes' }
+        : {})
     })
   },
 

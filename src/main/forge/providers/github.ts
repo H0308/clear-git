@@ -2,6 +2,13 @@ import { execFileSync } from 'node:child_process'
 import type {
   ForgeAuthTestResult,
   ForgeChangedFile,
+  ForgeCiJob,
+  ForgeCiJobLog,
+  ForgeCiListQuery,
+  ForgeCiRun,
+  ForgeCiRunAction,
+  ForgeCiRunDetail,
+  ForgeCiStatus,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -15,7 +22,7 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import { forgeFetchJson, parseGitRemoteUrl } from '../http'
+import { cleanCiLog, forgeFetchJson, forgeFetchText, parseGitRemoteUrl } from '../http'
 import type { ForgeProvider, ForgeRequestContext } from '../types'
 
 interface GhUser {
@@ -101,6 +108,108 @@ interface GhFileRaw {
   additions: number
   deletions: number
   patch?: string
+}
+
+interface GhRunRaw {
+  id: number
+  name?: string | null
+  display_title?: string | null
+  run_number: number
+  event: string
+  status: string | null
+  conclusion: string | null
+  head_branch?: string | null
+  head_sha: string
+  actor?: GhUser | null
+  triggering_actor?: GhUser | null
+  created_at: string
+  updated_at: string
+  run_started_at?: string | null
+  html_url: string
+}
+
+interface GhStepRaw {
+  number: number
+  name: string
+  status: string
+  conclusion: string | null
+  started_at?: string | null
+  completed_at?: string | null
+}
+
+interface GhJobRaw {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  html_url?: string | null
+  steps?: GhStepRaw[]
+}
+
+function mapGhCiStatus(status: string | null, conclusion: string | null): ForgeCiStatus {
+  if (status === 'in_progress') return 'in_progress'
+  if (status !== 'completed') return 'queued'
+  switch (conclusion) {
+    case 'success':
+      return 'success'
+    case 'failure':
+    case 'timed_out':
+    case 'startup_failure':
+      return 'failure'
+    case 'cancelled':
+      return 'cancelled'
+    case 'skipped':
+      return 'skipped'
+    default:
+      return 'neutral'
+  }
+}
+
+function mapRun(raw: GhRunRaw): ForgeCiRun {
+  const actor = raw.triggering_actor || raw.actor
+  return {
+    id: String(raw.id),
+    number: raw.run_number,
+    title: raw.display_title || raw.name || `#${raw.run_number}`,
+    workflowName: raw.name || '',
+    status: mapGhCiStatus(raw.status, raw.conclusion),
+    event: raw.event,
+    branch: raw.head_branch || '',
+    sha: raw.head_sha,
+    actor: actor ? { login: actor.login, avatarUrl: actor.avatar_url } : undefined,
+    createdAt: raw.created_at,
+    updatedAt: raw.updated_at,
+    startedAt: raw.run_started_at || undefined,
+    webUrl: raw.html_url
+  }
+}
+
+function mapJob(raw: GhJobRaw): ForgeCiJob {
+  return {
+    id: String(raw.id),
+    name: raw.name,
+    stage: '',
+    status: mapGhCiStatus(raw.status, raw.conclusion),
+    startedAt: raw.started_at || undefined,
+    completedAt: raw.completed_at || undefined,
+    webUrl: raw.html_url || undefined,
+    steps: (raw.steps ?? []).map((s) => ({
+      number: s.number,
+      name: s.name,
+      status: mapGhCiStatus(s.status, s.conclusion),
+      startedAt: s.started_at || undefined,
+      completedAt: s.completed_at || undefined
+    }))
+  }
+}
+
+const GH_CI_STATUS_PARAM: Record<ForgeCiListQuery['status'], string> = {
+  all: '',
+  in_progress: 'in_progress',
+  success: 'success',
+  failure: 'failure'
 }
 
 let cachedGhCliToken: { value: string; checkedAt: number } | null = null
@@ -234,7 +343,9 @@ export class GitHubForgeProvider implements ForgeProvider {
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://github.com/${parsed.fullPath}`
+      webUrl: `https://github.com/${parsed.fullPath}`,
+      ciWebUrl: `https://github.com/${parsed.fullPath}/actions`,
+      ciApiSupported: true
     }
   }
 
@@ -551,6 +662,72 @@ export class GitHubForgeProvider implements ForgeProvider {
         headers: buildHeaders(token),
         hasToken: true
       }
+    )
+  }
+
+  async listCiRuns(
+    target: ForgeRepoTarget,
+    query: ForgeCiListQuery,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeListPage<ForgeCiRun>> {
+    const token = resolveGitHubToken(ctx)
+    const perPage = query.perPage ?? 30
+    const page = query.page ?? 1
+    const params = new URLSearchParams({ per_page: String(perPage), page: String(page) })
+    const status = GH_CI_STATUS_PARAM[query.status]
+    if (status) params.set('status', status)
+    if (query.branch?.trim()) params.set('branch', query.branch.trim())
+    const res = await forgeFetchJson<{ total_count: number; workflow_runs: GhRunRaw[] }>(
+      `https://api.github.com/repos/${target.fullPath}/actions/runs?${params.toString()}`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    )
+    const items = (res.workflow_runs ?? []).map(mapRun)
+    return { items, nextPage: page * perPage < (res.total_count ?? 0) ? page + 1 : null }
+  }
+
+  async getCiRunDetail(
+    target: ForgeRepoTarget,
+    runId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiRunDetail> {
+    const token = resolveGitHubToken(ctx)
+    const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
+    const base = `https://api.github.com/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}`
+    const [runRaw, jobsRaw] = await Promise.all([
+      forgeFetchJson<GhRunRaw>(base, options),
+      forgeFetchJson<{ jobs: GhJobRaw[] }>(`${base}/jobs?filter=latest&per_page=100`, options)
+    ])
+    return { ...mapRun(runRaw), jobs: (jobsRaw.jobs ?? []).map(mapJob) }
+  }
+
+  async getCiJobLog(
+    target: ForgeRepoTarget,
+    jobId: string,
+    ctx: ForgeRequestContext
+  ): Promise<ForgeCiJobLog> {
+    const token = resolveGitHubToken(ctx)
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const raw = await forgeFetchText(
+      `https://api.github.com/repos/${target.fullPath}/actions/jobs/${encodeURIComponent(jobId)}/logs`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: true }
+    )
+    return cleanCiLog(raw)
+  }
+
+  async runCiAction(
+    target: ForgeRepoTarget,
+    runId: string,
+    _ref: string,
+    action: ForgeCiRunAction,
+    ctx: ForgeRequestContext
+  ): Promise<void> {
+    const token = resolveGitHubToken(ctx)
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const suffix =
+      action === 'cancel' ? 'cancel' : action === 'rerun-failed' ? 'rerun-failed-jobs' : 'rerun'
+    await forgeFetchJson<void>(
+      `https://api.github.com/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}/${suffix}`,
+      { providerLabel: this.label, method: 'POST', headers: buildHeaders(token), hasToken: true }
     )
   }
 }

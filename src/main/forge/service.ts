@@ -1,5 +1,10 @@
 import type {
   ForgeAuthTestResult,
+  ForgeCiJobLog,
+  ForgeCiListQuery,
+  ForgeCiRun,
+  ForgeCiRunAction,
+  ForgeCiRunDetail,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -164,5 +169,54 @@ export class ForgeService {
     return this.getProvider(target.provider).deleteComment(target, kind, number, commentId, {
       tokens
     })
+  }
+
+  private getCiProvider(target: ForgeRepoTarget): Required<
+    Pick<ForgeProvider, 'listCiRuns' | 'getCiRunDetail' | 'getCiJobLog' | 'runCiAction'>
+  > {
+    const p = this.getProvider(target.provider)
+    if (!p.listCiRuns || !p.getCiRunDetail || !p.getCiJobLog || !p.runCiAction) {
+      throw new Error(`FORGE_API_ERROR:${p.label}:CI/CD API not supported`)
+    }
+    return {
+      listCiRuns: p.listCiRuns.bind(p),
+      getCiRunDetail: p.getCiRunDetail.bind(p),
+      getCiJobLog: p.getCiJobLog.bind(p),
+      runCiAction: p.runCiAction.bind(p)
+    }
+  }
+
+  listCiRuns(
+    target: ForgeRepoTarget,
+    query: ForgeCiListQuery,
+    tokens: ForgeTokensConfig
+  ): Promise<ForgeListPage<ForgeCiRun>> {
+    return this.getCiProvider(target).listCiRuns(target, query, { tokens })
+  }
+
+  getCiRunDetail(
+    target: ForgeRepoTarget,
+    runId: string,
+    tokens: ForgeTokensConfig
+  ): Promise<ForgeCiRunDetail> {
+    return this.getCiProvider(target).getCiRunDetail(target, runId, { tokens })
+  }
+
+  getCiJobLog(
+    target: ForgeRepoTarget,
+    jobId: string,
+    tokens: ForgeTokensConfig
+  ): Promise<ForgeCiJobLog> {
+    return this.getCiProvider(target).getCiJobLog(target, jobId, { tokens })
+  }
+
+  runCiAction(
+    target: ForgeRepoTarget,
+    runId: string,
+    ref: string,
+    action: ForgeCiRunAction,
+    tokens: ForgeTokensConfig
+  ): Promise<void> {
+    return this.getCiProvider(target).runCiAction(target, runId, ref, action, { tokens })
   }
 }
