@@ -1144,7 +1144,7 @@ export function SettingsModal() {
                             { key: 'fetch', label: t.toolbar.fetch },
                             { key: 'pull', label: t.toolbar.pull },
                             { key: 'push', label: t.toolbar.push },
-                            { key: 'moreActions', label: t.toolbar.moreActions }
+                            { key: 'moreActions', label: t.toolbar.forcePush }
                           ]
                         },
                         {

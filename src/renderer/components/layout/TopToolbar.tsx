@@ -16,13 +16,10 @@ import {
   Minus,
   Monitor,
   Moon,
-  MoreHorizontal,
   RefreshCw,
   Settings,
-  Settings2,
   Square,
   Sun,
-  Tag,
   Terminal,
   Download,
   Undo2,
@@ -56,7 +53,6 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
   const setMergeModalOpen = useAppStore((s) => s.setMergeModalOpen)
   const setStashModalOpen = useAppStore((s) => s.setStashModalOpen)
   const setDiscardModalOpen = useAppStore((s) => s.setDiscardModalOpen)
-  const setRemotesModalOpen = useAppStore((s) => s.setRemotesModalOpen)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
   const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
@@ -153,8 +149,9 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
     : discardableCount === 0
       ? t.toolbar.discardEmptyHint
       : fmt(t.toolbar.discardWithCount, { count: discardableCount })
-  const showSyncGroup =
-    toolbar.fetch || toolbar.pull || toolbar.push || toolbar.moreActions !== false
+  const showForcePush = toolbar.moreActions !== false
+  const showPushGroup = toolbar.push || showForcePush
+  const showSyncGroup = toolbar.fetch || toolbar.pull || showPushGroup
   const showRepoUtilityGroup = Boolean(
     repoPath && (toolbar.refresh || toolbar.terminal || toolbar.explorer)
   )
@@ -323,7 +320,12 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
 
           {/* Remote sync group */}
           {showSyncGroup && (
-            <div className="flex items-center gap-0.5 rounded-lg bg-bg-sidebar/70 px-1 py-0.5 border border-border-subtle">
+            <div
+              className={cn(
+                'flex items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-sidebar/70',
+                showForcePush ? 'h-[34px] pl-1' : 'px-1 py-0.5'
+              )}
+            >
               {toolbar.fetch && (
                 <button
                   type="button"
@@ -353,74 +355,66 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                   )}
                 </button>
               )}
-              {toolbar.push && (
-                <button
-                  type="button"
-                  disabled={busy || !hasRemote}
-                  title={actionTitle(t.toolbar.push)}
-                  onClick={() => void doPush(false)}
-                  className={actionBtnCls}
-                >
-                  <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1360px]:inline">{t.toolbar.push}</span>
-                  {(status?.ahead ?? 0) > 0 && (
-                    <span className="rounded bg-accent-soft px-1 text-[10px] font-mono font-semibold text-accent">
-                      ↑{status?.ahead}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {toolbar.moreActions !== false && (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger asChild>
+              {showPushGroup && (
+                <div className={cn('flex shrink-0 items-center', showForcePush && 'self-stretch')}>
+                  {toolbar.push && (
                     <button
                       type="button"
-                      disabled={busy}
-                      aria-label={t.toolbar.moreActions}
-                      title={busy ? actionTitle(t.toolbar.moreActions) : undefined}
-                      className="app-no-drag flex h-7 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+                      disabled={busy || !hasRemote}
+                      title={actionTitle(t.toolbar.push)}
+                      onClick={() => void doPush(false)}
+                      className={cn(actionBtnCls, showForcePush && 'rounded-r-none')}
                     >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
+                      <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden min-[1360px]:inline">{t.toolbar.push}</span>
+                      {(status?.ahead ?? 0) > 0 && (
+                        <span className="rounded bg-accent-soft px-1 text-[10px] font-mono font-semibold text-accent">
+                          ↑{status?.ahead}
+                        </span>
+                      )}
                     </button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      align="end"
-                      sideOffset={6}
-                      className="ui-popover-anim z-50 min-w-[205px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-                    >
-                      <DropdownMenu.Item
-                        disabled={!hasRemote}
-                        onSelect={async () => {
-                          if (!repoPath) return
-                          const res = await window.gitDesktop.pushAllTags(repoPath)
-                          handleGitResult(res, t.toast.allTagsPushed)
-                        }}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover disabled:opacity-40"
-                      >
-                        <Tag className="h-3.5 w-3.5 text-status-modified" />
-                        {t.toolbar.pushAllTags}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        onSelect={() => setRemotesModalOpen(true)}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-                      >
-                        <Settings2 className="h-3.5 w-3.5 text-fg-muted" />
-                        {t.toolbar.manageRemotes}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
-                      <DropdownMenu.Item
-                        disabled={!hasRemote}
-                        onSelect={() => void doPush(true)}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-status-deleted outline-none hover:bg-status-deletedBg disabled:opacity-40"
-                      >
-                        <ArrowUpFromLine className="h-3.5 w-3.5" />
-                        {t.toolbar.forcePush}
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                  )}
+                  {toolbar.push && showForcePush && (
+                    <span aria-hidden="true" className="h-3.5 w-px shrink-0 bg-border-subtle" />
+                  )}
+                  {showForcePush && (
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger asChild>
+                        <button
+                          type="button"
+                          disabled={busy || !hasRemote}
+                          aria-label={t.toolbar.forcePush}
+                          title={actionTitle(t.toolbar.forcePush)}
+                          className={cn(
+                            actionBtnCls,
+                            'h-auto self-stretch justify-center rounded-r-[7px] text-fg-muted',
+                            toolbar.push && 'w-6 rounded-l-none px-0',
+                            'data-[state=open]:bg-bg-hover data-[state=open]:text-fg-primary'
+                          )}
+                        >
+                          {!toolbar.push && <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />}
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                        </button>
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content
+                          align="end"
+                          sideOffset={6}
+                          className="ui-popover-anim z-50 rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+                        >
+                          <DropdownMenu.Item
+                            disabled={busy || !hasRemote}
+                            onSelect={() => void doPush(true)}
+                            className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-status-deleted outline-none data-[highlighted]:bg-status-deletedBg data-[disabled]:opacity-40"
+                          >
+                            <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
+                            {t.toolbar.forcePush}
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                  )}
+                </div>
               )}
             </div>
           )}
