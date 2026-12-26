@@ -7,6 +7,7 @@ import {
   Loader2,
   ScrollText,
   Terminal,
+  MinusCircle,
   Trash2,
   XCircle
 } from 'lucide-react'
@@ -260,6 +261,11 @@ export function StatusBarAndLogDrawer() {
                             <Loader2 className="h-3 w-3 shrink-0 animate-spin text-accent" />
                           ) : log.status === 'success' ? (
                             <CheckCircle2 className="h-3 w-3 shrink-0 text-status-added" />
+                          ) : log.status === 'canceled' ? (
+                            <MinusCircle
+                              className="h-3 w-3 shrink-0 text-fg-subtle"
+                              aria-label={t.statusbar.logCanceled}
+                            />
                           ) : (
                             <XCircle className="h-3 w-3 shrink-0 text-status-deleted" />
                           )}

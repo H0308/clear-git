@@ -158,7 +158,8 @@ const api: GitDesktopAPI = {
   fsWriteFile: (repoPath, relPath, content, options) =>
     ipcRenderer.invoke('fs:writeFile', repoPath, relPath, content, options),
 
-  forgeDetectRepo: (repoPath) => ipcRenderer.invoke('forge:detectRepo', repoPath),
+  forgeDetectRepo: (repoPath, remoteDetails) =>
+    ipcRenderer.invoke('forge:detectRepo', repoPath, remoteDetails),
   forgeTestAuth: (provider, token, host) =>
     ipcRenderer.invoke('forge:testAuth', provider, token, host),
   forgeListPullRequests: (target, query) =>

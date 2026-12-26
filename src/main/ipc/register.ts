@@ -8,6 +8,7 @@ import type {
   CommitQueryOptions,
   ConflictResolutionStrategy,
   PatchActionRequest,
+  RemoteInfo,
   ResetMode,
   TerminalProfileId,
   WorkflowControlAction
@@ -336,12 +337,17 @@ export function registerIpcHandlers(
   })
 
   // Git read handlers
+  // These four are only issued by the renderer for its active repository: run them as foreground
+  // reads, so starting one kills any still-running foreground reads of a repo the user left.
+  const foreground = <T,>(repoPath: string, task: () => Promise<T>) =>
+    wrapIpc(() => gitService.executor.runForegroundRead(repoPath, task))
+
   ipcMain.handle('git:getStatus', (_e, repoPath: string) =>
-    wrapIpc(() => gitService.getStatus(repoPath))
+    foreground(repoPath, () => gitService.getStatus(repoPath))
   )
 
   ipcMain.handle('git:getRefs', (_e, repoPath: string) =>
-    wrapIpc(() => gitService.getRefs(repoPath))
+    foreground(repoPath, () => gitService.getRefs(repoPath))
   )
 
   ipcMain.handle(
@@ -356,11 +362,11 @@ export function registerIpcHandlers(
         ignoreWhitespace?: boolean
         contextLines?: number
       }
-    ) => wrapIpc(() => gitService.getFileDiff(repoPath, filePath, options))
+    ) => foreground(repoPath, () => gitService.getFileDiff(repoPath, filePath, options))
   )
 
   ipcMain.handle('git:getCommitGraph', (_e, repoPath: string, options: CommitQueryOptions) =>
-    wrapIpc(() => gitService.getCommitGraph(repoPath, options))
+    foreground(repoPath, () => gitService.getCommitGraph(repoPath, options))
   )
 
   ipcMain.handle('git:getCommitDetail', (_e, repoPath: string, hash: string) =>
@@ -632,10 +638,14 @@ export function registerIpcHandlers(
   )
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) handlers
-  ipcMain.handle('forge:detectRepo', (_e, repoPath: string) =>
+  ipcMain.handle('forge:detectRepo', (_e, repoPath: string, remoteDetails?: RemoteInfo[]) =>
     wrapIpc(async () => {
-      const refs = await gitService.getRefs(repoPath)
-      return forgeService.detectFromRemotes(refs.remoteDetails, settingsStore.get().forgeTokens)
+      // The renderer passes the remotes it just fetched with getRefs; only fall back to running the
+      // whole ref listing (branches, tags, stashes, worktrees) again when it has none.
+      const remotes = Array.isArray(remoteDetails)
+        ? remoteDetails
+        : (await gitService.getRefs(repoPath)).remoteDetails
+      return forgeService.detectFromRemotes(remotes, settingsStore.get().forgeTokens)
     })
   )
 

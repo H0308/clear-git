@@ -5,8 +5,16 @@ import type { RefreshScope, RepoChangeEvent } from '@shared/git-types'
 
 type RepoChangeListener = (event: RepoChangeEvent) => void
 
+/** Quiet period before (re)building watchers for a newly selected repository */
+const REBUILD_DELAY_MS = 400
+
 export class RepoWatcher {
+  /** Repository whose watchers are currently built (events are only emitted for it) */
   private activeRepoPath: string | null = null
+  /** Latest repository requested via `watch()` (may not be built yet) */
+  private targetRepoPath: string | null = null
+  private generation = 0
+  private rebuildTimer: NodeJS.Timeout | null = null
   private worktreeWatcher: FSWatcher | null = null
   private gitMetaWatcher: FSWatcher | null = null
   private pendingScopes = new Set<RefreshScope>()
@@ -38,11 +46,35 @@ export class RepoWatcher {
     }, 280)
   }
 
+  /**
+   * Points the watcher at `repoPath`. The old watchers close right away, but the new ones are only
+   * built once the target has been stable for `REBUILD_DELAY_MS`: building a chokidar watcher scans
+   * the whole working tree on the main process (slow on large repos on Windows), and rapid repo
+   * switching would otherwise rebuild — and stall IPC — for every repo clicked through. Last call
+   * wins; a generation counter also stops overlapping calls from each building (and leaking) one.
+   */
   async watch(repoPath: string | null): Promise<void> {
-    if (this.activeRepoPath === repoPath) return
+    if (this.targetRepoPath === repoPath) return
+    this.targetRepoPath = repoPath
+    const generation = ++this.generation
+    if (this.rebuildTimer) {
+      clearTimeout(this.rebuildTimer)
+      this.rebuildTimer = null
+    }
+
     await this.close()
+    if (generation !== this.generation || !repoPath) return
+
+    this.rebuildTimer = setTimeout(() => {
+      this.rebuildTimer = null
+      if (generation !== this.generation) return
+      this.build(repoPath)
+    }, REBUILD_DELAY_MS)
+  }
+
+  private build(repoPath: string): void {
     this.activeRepoPath = repoPath
-    if (!repoPath || !existsSync(repoPath)) return
+    if (!existsSync(repoPath)) return
 
     const gitDir = join(repoPath, '.git')
 
@@ -119,6 +151,7 @@ export class RepoWatcher {
       clearTimeout(this.timer)
       this.timer = null
     }
+    this.activeRepoPath = null
     this.pendingScopes.clear()
     const closers: Array<Promise<void>> = []
     if (this.worktreeWatcher) {

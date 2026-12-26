@@ -228,7 +228,8 @@ export interface CommandLogEntry {
   stdout: string
   stderr: string
   isWrite: boolean
-  status: 'running' | 'success' | 'error'
+  /** `canceled`: a read of a repository the user switched away from, killed before it finished */
+  status: 'running' | 'success' | 'error' | 'canceled'
 }
 
 export interface RepoSummary {

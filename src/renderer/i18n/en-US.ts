@@ -313,6 +313,7 @@ export const enUS: TranslationSchema = {
     ready: 'Ready',
     runningTask: 'Running: {label}',
     commandLog: 'Command Log',
+    logCanceled: 'Canceled (switched to another repository)',
     integratedTerminal: 'Terminal',
     switchShellType: 'Switch Terminal Shell',
     newTerminalTab: 'New Terminal Tab',

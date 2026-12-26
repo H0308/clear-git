@@ -11,6 +11,7 @@ import type {
   LastCommitMessage,
   PatchActionRequest,
   ReflogEntry,
+  RemoteInfo,
   RepoAddResolution,
   RepoChangeEvent,
   RepoFileContent,
@@ -254,7 +255,11 @@ export interface GitDesktopAPI {
   ) => Promise<IpcResult<{ size: number; lineCount: number; mtimeMs: number }>>
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) PR & Issue operations
-  forgeDetectRepo: (repoPath: string) => Promise<IpcResult<ForgeRepoTarget | null>>
+  /** `remoteDetails`: remotes already fetched via getRefs (skips a second full ref listing) */
+  forgeDetectRepo: (
+    repoPath: string,
+    remoteDetails?: RemoteInfo[]
+  ) => Promise<IpcResult<ForgeRepoTarget | null>>
   forgeTestAuth: (
     provider: ForgeProviderId,
     token?: string,

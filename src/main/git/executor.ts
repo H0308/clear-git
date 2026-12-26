@@ -1,6 +1,20 @@
-import { spawn } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { CommandLogEntry } from '@shared/git-types'
+
+/** Marks reads started on behalf of the renderer's *active* repository (see `runForegroundRead`). */
+interface ForegroundScope {
+  repoKey: string
+}
+
+interface ForegroundChild {
+  repoKey: string
+  child: ChildProcess
+  canceled: boolean
+}
+
+const normRepoKey = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
 
 export interface GitExecOptions {
   cwd: string
@@ -53,9 +67,38 @@ function formatArgForDisplay(arg: string): string {
   return arg
 }
 
+/** Rejection of a foreground read killed because the user moved on to another repository. */
+export class GitReadCanceledError extends Error {
+  constructor(readonly command: string) {
+    super('Git read canceled: superseded by another repository')
+    this.name = 'GitReadCanceledError'
+  }
+}
+
 export class GitExecutor {
   private logs: CommandLogEntry[] = []
   private listeners = new Set<LogListener>()
+  private readonly foregroundScope = new AsyncLocalStorage<ForegroundScope>()
+  private readonly foregroundChildren = new Set<ForegroundChild>()
+
+  /**
+   * Runs `task` as a foreground read of `repoPath` (the repository the renderer is showing). Any
+   * still-running foreground reads of *other* repositories are killed first: their results would be
+   * discarded anyway, and during rapid repo switching they otherwise pile up and starve the git
+   * processes of the repository the user actually landed on. Only reads are tracked; they run with
+   * `--no-optional-locks`, so killing them never leaves `index.lock` behind. Background reads (rail
+   * summaries, forge, avatars) never enter this scope and are never canceled.
+   */
+  runForegroundRead<T>(repoPath: string, task: () => Promise<T>): Promise<T> {
+    const repoKey = normRepoKey(repoPath)
+    for (const fc of this.foregroundChildren) {
+      if (fc.repoKey !== repoKey && !fc.canceled) {
+        fc.canceled = true
+        fc.child.kill()
+      }
+    }
+    return this.foregroundScope.run({ repoKey }, task)
+  }
 
   subscribeLogs(listener: LogListener): () => void {
     this.listeners.add(listener)
@@ -134,6 +177,13 @@ export class GitExecutor {
         }
       })
 
+      // Foreground reads of the active repo can be killed by a switch to another repository
+      const scope = isWrite ? undefined : this.foregroundScope.getStore()
+      const tracked: ForegroundChild | null = scope
+        ? { repoKey: scope.repoKey, child, canceled: false }
+        : null
+      if (tracked) this.foregroundChildren.add(tracked)
+
       const stdoutChunks: Buffer[] = []
       const stderrChunks: Buffer[] = []
       let stdoutSize = 0
@@ -153,7 +203,39 @@ export class GitExecutor {
         }
       })
 
+      // A killed read must settle as "canceled" (quietly logged), never as a git failure
+      let canceledSettled = false
+      const settleCanceled = (): boolean => {
+        if (!tracked) return false
+        this.foregroundChildren.delete(tracked)
+        if (!tracked.canceled) return false
+        // `error` and `close` can both fire for a killed child: settle once
+        if (canceledSettled) return true
+        canceledSettled = true
+        if (!skipLog) {
+          this.emitLog({
+            id,
+            repoPath: cwd,
+            command: displayCommand,
+            args: finalArgs,
+            cwd,
+            startedAt,
+            durationMs: Date.now() - startedAt,
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            isWrite,
+            status: 'canceled'
+          })
+        }
+        reject(new GitReadCanceledError(displayCommand))
+        return true
+      }
+      // The pipe may break when a read is killed; never let that surface as an unhandled error
+      child.stdin.on('error', () => {})
+
       child.on('error', (err) => {
+        if (settleCanceled()) return
         const durationMs = Date.now() - startedAt
         if (!skipLog) {
           this.emitLog({
@@ -175,6 +257,7 @@ export class GitExecutor {
       })
 
       child.on('close', (code) => {
+        if (settleCanceled()) return
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
         const stdout = Buffer.concat(stdoutChunks).toString('utf-8')

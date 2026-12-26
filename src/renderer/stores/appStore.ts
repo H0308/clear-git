@@ -775,24 +775,39 @@ export const useAppStore = create<AppState>((set, get) => ({
           if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
           if (res.ok && res.data) {
             const status = res.data
-            set({ status })
+            // Switching back to a cached repo usually fetches exactly what is already shown: skip the
+            // no-op replace so the changes list / toolbar / status bar don't re-render for nothing.
+            if (!isDeepEqualJson(status, get().status)) {
+              set({ status })
+            }
 
-            // Keep rail summary fresh for active repo
-            set((state) => ({
-              repoSummaries: state.repoSummaries.map((item) =>
-                isSameRepo(item.path, repoPath)
-                  ? {
-                      ...item,
-                      branch: status.branch,
-                      detached: status.detached,
-                      changesCount: status.totalChanges,
-                      ahead: status.ahead,
-                      behind: status.behind,
-                      exists: true
-                    }
-                  : item
-              )
-            }))
+            // Keep rail summary fresh for active repo (only when something actually changed)
+            const summary = get().repoSummaries.find((item) => isSameRepo(item.path, repoPath))
+            if (
+              summary &&
+              (summary.branch !== status.branch ||
+                summary.detached !== status.detached ||
+                summary.changesCount !== status.totalChanges ||
+                summary.ahead !== status.ahead ||
+                summary.behind !== status.behind ||
+                !summary.exists)
+            ) {
+              set((state) => ({
+                repoSummaries: state.repoSummaries.map((item) =>
+                  isSameRepo(item.path, repoPath)
+                    ? {
+                        ...item,
+                        branch: status.branch,
+                        detached: status.detached,
+                        changesCount: status.totalChanges,
+                        ahead: status.ahead,
+                        behind: status.behind,
+                        exists: true
+                      }
+                    : item
+                )
+              }))
+            }
 
             // Maintain or auto-pick first changed file when viewing Changes
             const prev = get().selectedChange
@@ -837,10 +852,20 @@ export const useAppStore = create<AppState>((set, get) => ({
         (async () => {
           const res = await window.gitDesktop.getRefs(repoPath)
           if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
-          if (res.ok && res.data) {
-            set({ refs: res.data })
-          }
-          await get().detectForgeTarget()
+          const refs = res.ok && res.data ? res.data : null
+          // Forge detection reuses the remotes just fetched (no second full ref listing in main)
+          const forgeRes = await window.gitDesktop.forgeDetectRepo(repoPath, refs?.remoteDetails)
+          if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
+          const forgeTarget = forgeRes.ok ? (forgeRes.data ?? null) : null
+
+          // One store update for refs + forge (the nav sidebar subscribes to both), and none at all
+          // when a cached repo's refs are unchanged: re-rendering hundreds of tags is the expensive part.
+          const patch: Partial<AppState> = {}
+          if (refs && !isDeepEqualJson(refs, get().refs)) patch.refs = refs
+          if (!isDeepEqualJson(forgeTarget, get().forgeTarget)) patch.forgeTarget = forgeTarget
+          const curView = get().activeView
+          if (!forgeTarget && (curView === 'prs' || curView === 'issues')) patch.activeView = 'changes'
+          if (Object.keys(patch).length > 0) set(patch)
         })()
       )
     }
