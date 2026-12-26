@@ -199,36 +199,38 @@ export function TopToolbar() {
                 <DropdownMenu.Content
                   align="start"
                   sideOffset={6}
-                  className="ui-popover-anim z-50 min-w-[220px] max-h-[320px] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+                  className="ui-popover-anim z-50 flex min-w-[220px] max-h-[320px] flex-col rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
                 >
-                  <DropdownMenu.Label className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+                  <DropdownMenu.Label className="shrink-0 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
                     {t.nav.localBranches}
                   </DropdownMenu.Label>
-                  {(refs?.localBranches ?? []).map((b) => (
-                    <DropdownMenu.Item
-                      key={b.fullName}
-                      onSelect={() => !b.current && void doCheckout(b.name)}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
-                    >
-                      <Check
-                        className={cn(
-                          'h-3.5 w-3.5 shrink-0',
-                          b.current ? 'text-accent opacity-100' : 'opacity-0'
+                  <DropdownMenu.Group className="min-h-0 overflow-y-auto overscroll-contain">
+                    {(refs?.localBranches ?? []).map((b) => (
+                      <DropdownMenu.Item
+                        key={b.fullName}
+                        onSelect={() => !b.current && void doCheckout(b.name)}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none hover:bg-bg-hover"
+                      >
+                        <Check
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0',
+                            b.current ? 'text-accent opacity-100' : 'opacity-0'
+                          )}
+                        />
+                        <span className="truncate flex-1">{b.name}</span>
+                        {(b.ahead > 0 || b.behind > 0) && (
+                          <span className="font-mono text-[10px] text-fg-muted">
+                            {b.ahead > 0 ? `↑${b.ahead}` : ''}
+                            {b.behind > 0 ? ` ↓${b.behind}` : ''}
+                          </span>
                         )}
-                      />
-                      <span className="truncate flex-1">{b.name}</span>
-                      {(b.ahead > 0 || b.behind > 0) && (
-                        <span className="font-mono text-[10px] text-fg-muted">
-                          {b.ahead > 0 ? `↑${b.ahead}` : ''}
-                          {b.behind > 0 ? ` ↓${b.behind}` : ''}
-                        </span>
-                      )}
-                    </DropdownMenu.Item>
-                  ))}
-                  <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.Group>
+                  <DropdownMenu.Separator className="my-1 h-px shrink-0 bg-border-subtle" />
                   <DropdownMenu.Item
                     onSelect={() => openCreateBranch()}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-accent outline-none hover:bg-bg-hover"
+                    className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-accent outline-none hover:bg-bg-hover"
                   >
                     <GitBranch className="h-3.5 w-3.5" />
                     {t.toolbar.newBranch}...
