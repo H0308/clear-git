@@ -40,7 +40,8 @@ export const TerminalExplainPanel = React.memo(function TerminalExplainPanel({
       onStop={cancel}
       onRegenerate={run}
       onClose={onClose}
-      className="shadow-popover"
+      // Floating over the terminal: same surface and frosted blur as other popovers
+      className="ui-popover-anim bg-bg-elevated shadow-popover"
       bodyClassName="max-h-[min(360px,55vh)]"
     />
   )
@@ -79,7 +80,7 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
   }
 
   return (
-    <section className="rounded-lg border border-border-default bg-bg-sidebar text-xs shadow-popover">
+    <section className="ui-popover-anim min-h-0 overflow-y-auto rounded-lg border border-border-default bg-bg-elevated text-xs shadow-popover">
       <div className="flex items-center gap-2 px-2.5 py-2">
         <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
         <input
@@ -191,5 +192,6 @@ export function readRecentTerminalText(
 }
 
 export const terminalAiOverlayCls = cn(
-  'absolute bottom-2 right-2 z-30 flex w-[min(560px,calc(100%-1rem))] flex-col'
+  // Capped to the terminal area so a long answer scrolls inside instead of growing past the panel
+  'absolute bottom-2 right-2 z-30 flex max-h-[calc(100%-1rem)] w-[min(560px,calc(100%-1rem))] flex-col'
 )
