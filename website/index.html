@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-theme-mode="system">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClearGit · 清晰、克制、高效的桌面 Git 客户端</title>
+  <meta name="description" content="ClearGit 是一款免费开源的跨平台桌面 Git 客户端，提供并排差异对比与按行暂存、提交图谱、集成终端、文件编辑器，以及 GitHub、Gitee、GitLab 的 PR、Issue 与 CI 查看。" />
+  <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ClearGit" />
+  <meta property="og:title" content="ClearGit · 看清每一处改动，再放心提交" />
+  <meta property="og:description" content="免费开源的跨平台桌面 Git 客户端：按行暂存、提交图谱、终端与编辑器、多平台 PR / Issue 与 CI 日志，尽在一个窗口。" />
+  <meta property="og:url" content="https://h0308.github.io/clear-git/" />
+  <meta property="og:image" content="https://h0308.github.io/clear-git/assets/screens/hero.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="canonical" href="https://h0308.github.io/clear-git/" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('cleargit-site-theme') || 'system';
+        if (mode !== 'light' && mode !== 'dark' && mode !== 'system') mode = 'system';
+        var theme = mode === 'system'
+          ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : mode;
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+
+  <div class="bg-scene" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="bg-glow bg-glow--blue"></div>
+    <div class="bg-glow bg-glow--warm"></div>
+  </div>
+
+  <header class="nav">
+    <div class="nav__inner">
+      <a class="brand" href="#top" aria-label="ClearGit 首页">
+        <span class="brand__badge">
+          <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+            <path d="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z"/>
+            <path d="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z"/>
+            <path d="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z"/>
+          </svg>
+        </span>
+        <span>ClearGit</span>
+      </a>
+
+      <nav class="nav__links" id="nav-links" aria-label="主导航">
+        <a href="#changes">功能</a>
+        <a href="#history">图谱</a>
+        <a href="#appearance">外观</a>
+        <a href="docs.html">文档</a>
+        <a href="#shortcuts">快捷键</a>
+        <a href="#download">下载</a>
+      </nav>
+
+      <div class="nav__actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="主题：跟随系统" title="主题：跟随系统（点击切换）">
+          <svg class="icon-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="nav__github" href="https://github.com/H0308/clear-git" target="_blank" rel="noopener" aria-label="GitHub 仓库">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" class="icon-btn menu-btn" id="menu-toggle" aria-label="打开导航菜单" aria-expanded="false" aria-controls="nav-links">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero__text reveal">
+        <a class="release-pill" href="https://github.com/H0308/clear-git/releases/latest" target="_blank" rel="noopener">
+          <span class="release-pill__dot"></span>
+          <span data-version="pill">最新版本已发布</span>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+        </a>
+        <h1>看清每一处改动，<br /><span class="grad-text">再放心提交。</span></h1>
+        <p class="lead">ClearGit 是一款免费开源的跨平台桌面 Git 客户端。差异对比、提交图谱、终端、文件编辑器与多平台 PR / Issue，都在同一个精致的窗口里完成。</p>
+        <div class="actions">
+          <a class="button button--primary" id="hero-download" href="https://github.com/H0308/clear-git/releases/latest" target="_blank" rel="noopener">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10m0 0 4-4m-4 4-4-4M3.5 16.5h13"/></svg>
+            <span id="hero-download-label">下载 ClearGit</span>
+          </a>
+          <a class="button button--ghost" href="https://github.com/H0308/clear-git" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+            查看源码
+          </a>
+        </div>
+        <p class="meta"><span>MIT 开源许可</span><i>·</i><span>Windows / macOS / Linux</span><i>·</i><span>原生 Git CLI 引擎</span></p>
+      </div>
+
+      <div class="wrap wrap--wide hero__stage reveal">
+        <div class="hero-nav-switch" role="group" aria-label="仓库导航方式预览">
+          <button type="button" class="hero-nav-btn" aria-pressed="false" data-hero-mode="rail">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <rect x="2" y="2.5" width="14" height="13" rx="2"/><path d="M6.5 2.5v13"/><rect x="2.6" y="4" width="2.6" height="2.6" rx="0.6" fill="currentColor" stroke="none"/>
+            </svg>
+            侧边仓库栏
+          </button>
+          <button type="button" class="hero-nav-btn" aria-pressed="true" data-hero-mode="tabs">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <rect x="2" y="3" width="14" height="12" rx="2"/><path d="M2 6.5h14M6.5 3v3.5M11 3v3.5"/>
+            </svg>
+            顶部标签栏
+          </button>
+        </div>
+        <p class="hero-nav-caption" id="hero-nav-caption">多仓库以标签页平铺在顶部，一次点击即可在多个项目间切换。</p>
+        <div class="window window--hero">
+          <div class="hero-shot-stage" id="hero-stage">
+            <img src="assets/screens/hero.png" alt="ClearGit 侧边仓库栏导航模式界面" data-hero-panel="rail" width="1777" height="1127" />
+            <img src="assets/screens/hero-tags.png" alt="ClearGit 顶部标签栏导航模式界面" data-hero-panel="tabs" class="is-active" width="1888" height="1127" fetchpriority="high" />
+          </div>
+        </div>
+        <div class="hero__halo" aria-hidden="true"></div>
+      </div>
+
+      <div class="wrap hero__stats reveal">
+        <div><strong>行级暂存</strong><span>文件 / 代码块 / 单行</span></div>
+        <div><strong>万级提交</strong><span>虚拟滚动流畅渲染</span></div>
+        <div><strong>三大平台</strong><span>GitHub · Gitee · GitLab</span></div>
+        <div><strong>安全可控</strong><span>回收站保护 · Reflog</span></div>
+      </div>
+    </section>
+
+    <section class="feature" id="changes">
+      <div class="wrap feature__grid">
+        <div class="feature__text reveal">
+          <p class="eyebrow">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 3v14M14 3v14M3 7h6M3 13h6m2-6h6m-6 6h6"/></svg>
+            精准变更与差异对比
+          </p>
+          <h2>只提交你想提交的那几行</h2>
+          <p>并排或统一视图随时切换，词级高亮让改动一眼可见。按文件、按代码块，甚至按单行精准暂存、取消暂存或丢弃。</p>
+          <ul class="check-list">
+            <li>忽略空白符、折叠上下文、自动换行与图片差异预览</li>
+            <li>内置冲突解决（Ours / Theirs），行内直接抉择</li>
+            <li>撤回前校验 HEAD，丢弃的未跟踪文件移入系统回收站</li>
+          </ul>
+          <div class="tags"><span>按行暂存</span><span>词级高亮</span><span>冲突解决</span></div>
+        </div>
+        <div class="window reveal">
+          <figure class="shot" data-src="assets/screens/diff-staging.png" data-label="按行暂存">
+            <figcaption class="sr-only">并排差异视图中的行级暂存与代码块操作。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature feature--stage" id="history">
+      <div class="wrap feature__head reveal">
+        <p class="eyebrow eyebrow--center">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="16" r="2"/><path d="M10 6v4m0 0c0 2-5 2-5 4m5-4c0 2 5 2 5 4"/></svg>
+          高性能提交图谱
+        </p>
+        <h2>分支再多，历史也是清楚的</h2>
+        <p>虚拟滚动与分批加载让万级提交也能流畅浏览。多分支彩色拓扑线、作者头像、实时搜索与完整右键分支操作一应俱全。</p>
+      </div>
+      <div class="wrap wrap--wide reveal">
+        <div class="window">
+          <figure class="shot shot--wide" data-src="assets/screens/graph.png" data-label="提交图谱">
+            <figcaption class="sr-only">多分支彩色拓扑提交历史与右键上下文菜单。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="forge">
+      <div class="wrap feature__grid feature__grid--flip">
+        <div class="feature__text reveal">
+          <p class="eyebrow">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="14" cy="15" r="2.5"/><path d="M6 7.5v5a2.5 2.5 0 0 0 2.5 2.5H11.5M14 12.5V10a2.5 2.5 0 0 0-2.5-2.5H8"/></svg>
+            多平台远程协作
+          </p>
+          <h2>PR 和 Issue，不用切到浏览器</h2>
+          <p>原生接入 GitHub、Gitee 与 GitLab（含自建域名）。筛选列表、拉取 PR 分支、引用回复、行内编辑评论、新建与关闭条目，输入 <kbd>@</kbd> 或 <kbd>#</kbd> 自动补全成员与引用。</p>
+          <ul class="forges" aria-label="支持的平台">
+            <li>
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+              GitHub
+            </li>
+            <li><span class="forge-dot forge-dot--gitee">G</span>Gitee</li>
+            <li><span class="forge-dot forge-dot--gitlab">◆</span>GitLab</li>
+            <li><span class="forge-dot forge-dot--gitlab">◆</span>GitLab 自建实例</li>
+          </ul>
+        </div>
+        <div class="window reveal">
+          <figure class="shot" data-src="assets/screens/pr.png" data-label="PR 详情">
+            <figcaption class="sr-only">Pull Request 详情、评论与 @ 成员补全。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="ci">
+      <div class="wrap feature__grid">
+        <div class="feature__text reveal">
+          <p class="eyebrow">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2 4 11h5l-1 7 7.5-9H10.5l1-7z"/></svg>
+            CI / CD 流水线
+          </p>
+          <h2>CI 失败了，直接看日志</h2>
+          <p>查看 GitHub Actions 与 GitLab 流水线运行记录，按状态和分支筛选。运行中的日志自动刷新，支持复制日志、重新运行、只重跑失败任务或取消运行。</p>
+          <div class="status-legend" aria-label="流水线状态">
+            <span><i class="dot dot--ok"></i>成功</span>
+            <span><i class="dot dot--fail"></i>失败</span>
+            <span><i class="dot dot--run"></i>进行中自动刷新</span>
+          </div>
+        </div>
+        <div class="window reveal">
+          <figure class="shot" data-src="assets/screens/ci.png" data-label="CI 运行与日志">
+            <figcaption class="sr-only">CI 运行列表与任务日志查看。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="workspace">
+      <div class="wrap feature__head reveal">
+        <p class="eyebrow eyebrow--center">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>
+          内置工作台
+        </p>
+        <h2>改代码、跑命令，都在仓库旁边</h2>
+        <p>虚拟化目录树与多标签编辑器保留原有 CRLF / LF；真实 PTY 终端在 PowerShell 7、Git Bash、CMD、WSL 之间一键切换，Git 命令日志透明可查。</p>
+      </div>
+      <div class="wrap wrap--wide bento-workspace">
+        <div class="window bento-workspace__editor reveal">
+          <div class="panel-caption"><span>文件浏览器与多标签编辑器</span><span class="panel-tag">CRLF / LF 保留</span></div>
+          <figure class="shot" data-src="assets/screens/files.png" data-label="文件浏览器与编辑器">
+            <figcaption class="sr-only">带 Git 状态角标的文件树与代码编辑器。</figcaption>
+          </figure>
+        </div>
+        <div class="bento-workspace__side reveal">
+          <div class="info-card">
+            <h3>不只是预览，而是完整编辑</h3>
+            <p>带语法高亮的行内编辑、外部改动冲突检测、跨仓库快速搜文件，Markdown 警示块、SVG 与图片实时预览。</p>
+          </div>
+          <div class="window window--terminal">
+            <div class="panel-caption"><span>集成终端</span><span class="panel-tag">node-pty + xterm.js</span></div>
+            <figure class="shot shot--strip" data-src="assets/screens/terminal.png" data-label="集成终端">
+              <figcaption class="sr-only">集成终端彩色输出。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="ai">
+      <div class="wrap feature__grid feature__grid--flip">
+        <div class="feature__text reveal">
+          <p class="eyebrow">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 11.8 7l4.7 1.5-4.7 1.8L10 14.5l-1.8-4.2-4.7-1.8L8.2 7 10 2.5zM16.5 14l.8 1.8 1.7.7-1.7.7-.8 1.8-.8-1.8-1.7-.7 1.7-.7.8-1.8z"/></svg>
+            可选 AI 助手
+          </p>
+          <h2>需要时再打开的 AI 助手</h2>
+          <p>AI 默认关闭。接入 OpenAI、Anthropic、Gemini、Ollama 或任意 OpenAI 兼容服务后，让 AI 帮你写提交信息、分析 CI 失败原因、整理 PR 摘要或解释终端输出。</p>
+          <div class="tags"><span>流式提交信息</span><span>CI 失败归因</span><span>操作计划先确认</span><span>密钥加密 · 凭据脱敏</span></div>
+        </div>
+        <div class="window reveal">
+          <figure class="shot" data-src="assets/screens/ai.png" data-label="AI 助手">
+            <figcaption class="sr-only">右侧 AI 助手侧栏与待确认操作计划。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature feature--stage" id="appearance">
+      <div class="wrap feature__head reveal">
+        <p class="eyebrow eyebrow--center">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none"/></svg>
+          个性化外观
+        </p>
+        <h2>按你的习惯调外观</h2>
+        <p>浮岛式与紧凑型双布局，预设 GitHub、One、Catppuccin、Notion 配色，支持独立自定义深浅色、磨砂强度、代码字体与 80%–130% 界面缩放。</p>
+      </div>
+      <div class="wrap wrap--wide reveal">
+        <div class="switch" role="group" aria-label="外观预览">
+          <button type="button" class="switch__btn" aria-pressed="true" data-src="assets/screens/appearance-islands-dark.png" data-label="浮岛式 · 深色">浮岛式 · 深色</button>
+          <button type="button" class="switch__btn" aria-pressed="false" data-src="assets/screens/appearance-islands-light.png" data-label="浮岛式 · 浅色">浮岛式 · 浅色</button>
+          <button type="button" class="switch__btn" aria-pressed="false" data-src="assets/screens/appearance-compact.png" data-label="紧凑型 · 浅色">紧凑型 · 浅色</button>
+        </div>
+        <div class="window window--appearance">
+          <div class="appearance-stage" id="appearance-stage" data-src="assets/screens/appearance-islands-dark.png" data-label="浮岛式 · 深色"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="feature" id="safety">
+      <div class="wrap feature__head reveal">
+        <p class="eyebrow eyebrow--center">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5 16.5 5v4.8c0 4-2.8 6.7-6.5 7.7-3.7-1-6.5-3.7-6.5-7.7V5L10 2.5z"/><path d="m7.3 10 1.8 1.8 3.6-3.6"/></svg>
+          安全边界
+        </p>
+        <h2>写操作之前，多检查一步</h2>
+      </div>
+      <div class="wrap bento-safety">
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="m10 12 4 4m0-4-4 4"/></svg></div>
+          <h3>路径沙箱校验</h3>
+          <p>文件读写严格校验在仓库目录内，拒绝写入 <code>.git/</code>，杜绝路径穿越。</p>
+        </article>
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <h3>超时与串行调度</h3>
+          <p>所有 Git 命令带超时控制，同一仓库的写操作通过任务调度器串行执行。</p>
+        </article>
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+          <h3>凭据自动脱敏</h3>
+          <p>实时 Git 命令日志中自动隐藏账号密码与 Token，截图排查也安心。</p>
+        </article>
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></div>
+          <h3>一切皆可找回</h3>
+          <p>完整 Reflog 操作历史与按仓库保存的提交草稿，误操作也能从容回退。</p>
+        </article>
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+          <h3>换行符零污染</h3>
+          <p>按代码块或按行生成补丁时保留原 CRLF 换行，不制造整文件空白差异。</p>
+        </article>
+        <article class="safety-card reveal">
+          <div class="safety-card__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/></svg></div>
+          <h3>回收站兜底</h3>
+          <p>丢弃未跟踪文件时移入系统回收站而非永久删除，给你后悔的机会。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="feature" id="shortcuts">
+      <div class="wrap feature__grid">
+        <div class="feature__text reveal">
+          <p class="eyebrow">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M5.5 8h1m2.5 0h1m2.5 0h1m-8 3.5h8"/></svg>
+            键盘流体验
+          </p>
+          <h2>常用操作都有快捷键</h2>
+          <p>无需离开键盘即可完成视图切换、命令执行与提交。macOS 上将 <kbd>Ctrl</kbd> 替换为 <kbd>Cmd</kbd> 即可。</p>
+        </div>
+        <div class="keys-grid reveal">
+          <div class="key-row"><span>全局命令面板</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>K</kbd></span></div>
+          <div class="key-row"><span>切换四大核心视图</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>1</kbd>–<kbd>4</kbd></span></div>
+          <div class="key-row"><span>展开 / 收起终端</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>`</kbd></span></div>
+          <div class="key-row"><span>Git 命令日志</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>J</kbd></span></div>
+          <div class="key-row"><span>呼出 AI 助手</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>A</kbd></span></div>
+          <div class="key-row"><span>提交 / 发送评论</span><span class="keycaps"><kbd>Ctrl</kbd><kbd>Enter</kbd></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="download" id="download">
+      <div class="wrap">
+        <div class="download__box reveal">
+          <p class="eyebrow eyebrow--center">立即开始</p>
+          <h2>下载 ClearGit<span data-version="title"></span></h2>
+          <p class="lead">安装版支持在「设置 → 关于与更新」中自动升级。使用前请确认 <code>git</code> 已加入系统 PATH。</p>
+          <ul class="platforms">
+            <li data-os="windows" class="platform-card">
+              <div class="platform-card__icon">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3V5.5zm8.7-1.2L21 3v8.5h-9.3V4.3zM3 12.6h7.5v7.1L3 18.6v-6zm8.7 0H21V21l-9.3-1.3v-7.1z"/></svg>
+              </div>
+              <h3>Windows</h3>
+              <p>x64 安装程序（NSIS）或便携版</p>
+              <p class="file" data-asset="windows" hidden></p>
+              <a class="button button--primary button--sm platform-btn" data-os-link="windows" href="https://github.com/H0308/clear-git/releases/latest" target="_blank" rel="noopener">下载 Windows 版</a>
+            </li>
+            <li data-os="mac" class="platform-card">
+              <div class="platform-card__icon">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9-.7 0-1.8-.9-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.2 0 2-1.2 2.8-2.3.9-1.3 1.2-2.5 1.2-2.6-.1 0-2.4-1-2.4-3.8zM14.4 6c.6-.8 1.1-1.8 1-2.8-1 0-2.1.7-2.8 1.5-.6.7-1.1 1.8-1 2.7 1.1.1 2.2-.6 2.8-1.4z"/></svg>
+              </div>
+              <h3>macOS</h3>
+              <p>Apple Silicon 与 Intel 的 DMG</p>
+              <p class="file" data-asset="mac" hidden></p>
+              <a class="button button--ghost button--sm platform-btn" data-os-link="mac" href="https://github.com/H0308/clear-git/releases/latest" target="_blank" rel="noopener">下载 macOS 版</a>
+            </li>
+            <li data-os="linux" class="platform-card">
+              <div class="platform-card__icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m5.5 0H17"/></svg>
+              </div>
+              <h3>Linux</h3>
+              <p>x64 AppImage 或 .deb 安装包</p>
+              <p class="file" data-asset="linux" hidden></p>
+              <a class="button button--ghost button--sm platform-btn" data-os-link="linux" href="https://github.com/H0308/clear-git/releases/latest" target="_blank" rel="noopener">下载 Linux 版</a>
+            </li>
+          </ul>
+          <div class="note">
+            <strong>关于代码签名</strong>：当前开源构建未进行商业代码签名。Windows 出现 SmartScreen 提示时选择「更多信息 → 仍要运行」；macOS 可执行 <code>xattr -cr /Applications/ClearGit.app</code>；Linux 运行 AppImage 前先执行 <code>chmod +x</code>。
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <button type="button" class="back-top" id="backToTop" aria-label="返回顶部" title="返回顶部">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+  </button>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <span>ClearGit · MIT 开源许可 · 用代码与热爱构建</span>
+      <nav aria-label="页脚">
+        <a href="https://github.com/H0308/clear-git" target="_blank" rel="noopener">源码</a>
+        <a href="https://github.com/H0308/clear-git/issues" target="_blank" rel="noopener">反馈问题</a>
+        <a href="https://github.com/H0308/clear-git/releases" target="_blank" rel="noopener">更新日志</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

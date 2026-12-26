@@ -13,6 +13,7 @@
 </p>
 
 <p>
+  <a href="https://h0308.github.io/clear-git/"><img src="https://img.shields.io/badge/Website-clear_git-4f46e5?style=flat-square&logo=googlechrome&logoColor=white" alt="Official Website" /></a>
   <a href="https://github.com/H0308/clear-git/releases"><img src="https://img.shields.io/github/v/release/H0308/clear-git?display_name=tag&style=flat-square&color=4f46e5" alt="Latest Release" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/release.yml?label=Release&style=flat-square" alt="Release Workflow" /></a>
@@ -23,6 +24,8 @@
 </p>
 
 <p>
+  <a href="https://h0308.github.io/clear-git/">Website</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#features">Features</a> ·
   <a href="#tech-stack">Tech Stack</a> ·
   <a href="#download--installation">Download &amp; Installation</a> ·
@@ -40,6 +43,37 @@
 **ClearGit** draws inspiration from mainstream desktop Git GUI clients and modern developer tools, bringing daily version control, visual code review, in-app file editing, an integrated terminal, multi-forge PR/Issue and CI/CD collaboration, and an optional AI assistant together in one lightweight, responsive desktop workspace.
 
 It ships with Compact and Islands layouts, a left rail or top tabs for repositories, Dark / Light / System appearance with preset color themes and custom colors, adjustable frosted glass, five gradient repository icon palettes, customizable top navigation controls, and global interface zoom, so you can stay in control of every change and branch graph without leaving the app.
+
+## Screenshots
+
+<p align="center">
+  <img src="website/assets/screens/hero.png" alt="ClearGit main workspace — Islands layout with side-by-side diff" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="website/assets/screens/diff-staging.png" alt="Line-level diff staging" />
+      <p align="center"><b>Line-level Staging</b> · Stage, unstage or discard exact lines and hunks</p>
+    </td>
+    <td width="50%">
+      <img src="website/assets/screens/graph.png" alt="Commit graph and branch context menu" />
+      <p align="center"><b>Commit Graph</b> · Multi-lane topology and inline branch actions</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="website/assets/screens/pr.png" alt="Pull request details and comments" />
+      <p align="center"><b>Pull Requests & Issues</b> · GitHub, Gitee and GitLab in one place</p>
+    </td>
+    <td width="50%">
+      <img src="website/assets/screens/ci.png" alt="CI runs and live logs" />
+      <p align="center"><b>CI / CD Logs</b> · Inspect runs, filter logs and rerun failed jobs</p>
+    </td>
+  </tr>
+</table>
+
+For the full interactive showcase, layout previews and direct downloads, visit the [ClearGit Website](https://h0308.github.io/clear-git/).
 
 ## Features
 
@@ -108,7 +142,8 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 
 ## CI/CD & Automated Releases
 
-- **Continuous Integration** (`.github/workflows/ci.yml`): Runs typecheck, production build, and sandbox Git engine verification across Windows, macOS, and Linux on pushes and pull requests to `main`.
+- **Continuous Integration** (`.github/workflows/ci.yml`): Runs typecheck, production build, and sandbox Git engine verification across Windows, macOS, and Linux on pushes and pull requests to `main` (pushes touching only `website/**`, `README*` or `docs/**` are ignored).
+- **GitHub Pages Website** (`.github/workflows/pages.yml`): Automatically publishes `website/` to [GitHub Pages](https://h0308.github.io/clear-git/) when website files change on `main` (or via manual dispatch), without triggering CI or Release workflows.
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash

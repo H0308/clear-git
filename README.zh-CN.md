@@ -13,6 +13,7 @@
 </p>
 
 <p>
+  <a href="https://h0308.github.io/clear-git/"><img src="https://img.shields.io/badge/官方网站-clear_git-4f46e5?style=flat-square&logo=googlechrome&logoColor=white" alt="官方网站" /></a>
   <a href="https://github.com/H0308/clear-git/releases"><img src="https://img.shields.io/github/v/release/H0308/clear-git?display_name=tag&style=flat-square&color=4f46e5" alt="Latest Release" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/release.yml?label=Release&style=flat-square" alt="Release Workflow" /></a>
@@ -23,6 +24,8 @@
 </p>
 
 <p>
+  <a href="https://h0308.github.io/clear-git/">官网</a> ·
+  <a href="#界面预览">界面预览</a> ·
   <a href="#核心特性">核心特性</a> ·
   <a href="#技术栈">技术栈</a> ·
   <a href="#安装与使用">安装与使用</a> ·
@@ -40,6 +43,37 @@
 **ClearGit** 参考了主流 Git 图形化客户端与现代开发工具的视觉语言和交互体验，致力于在一套轻量、清晰、响应迅速的桌面界面中覆盖日常版本控制、代码审查、文件编辑、远程协作与 CI/CD 查看的完整工作流，并提供可选的 AI 助手。
 
 它提供紧凑型与浮岛式（Islands）双工作台布局、左侧仓库栏与顶部标签栏两种仓库导航方式、深浅色与跟随系统外观、预设配色主题与自定义颜色、磨砂玻璃质感、多套项目图标渐变色板以及细粒度的顶部栏与缩放定制，让你既能直观掌控每一次变更与分支拓扑，又能随时在客户端内完成编辑、终端调试与 PR / Issue 协作。
+
+## 界面预览
+
+<p align="center">
+  <img src="website/assets/screens/hero.png" alt="ClearGit 主工作区：浮岛式布局与并排差异对比" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="website/assets/screens/diff-staging.png" alt="按行精准暂存" />
+      <p align="center"><b>按行精准暂存</b> · 按文件、代码块或单行暂存与丢弃</p>
+    </td>
+    <td width="50%">
+      <img src="website/assets/screens/graph.png" alt="提交图谱与分支右键菜单" />
+      <p align="center"><b>提交图谱</b> · 多分支彩色拓扑与右键分支操作</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="website/assets/screens/pr.png" alt="Pull Request 详情与评论" />
+      <p align="center"><b>PR / Issue 协作</b> · 同窗口处理 GitHub、Gitee 与 GitLab</p>
+    </td>
+    <td width="50%">
+      <img src="website/assets/screens/ci.png" alt="CI 运行记录与实时日志" />
+      <p align="center"><b>CI / CD 日志</b> · 查看运行状态、筛选日志与重跑失败任务</p>
+    </td>
+  </tr>
+</table>
+
+更多外观切换、完整功能演示与安装包直达下载，欢迎访问 [ClearGit 官网](https://h0308.github.io/clear-git/)。
 
 ## 核心特性
 
@@ -110,7 +144,8 @@ pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
 
 项目已配置完整的 GitHub Actions 工作流：
 
-- **持续集成**（`.github/workflows/ci.yml`）：每次推送或提交 PR 至 `main` 分支，自动在 Windows / macOS / Linux 三端运行类型检查、生产构建与 Git 引擎校验。
+- **持续集成**（`.github/workflows/ci.yml`）：每次推送或提交 PR 至 `main` 分支，自动在 Windows / macOS / Linux 三端运行类型检查、生产构建与 Git 引擎校验（仅修改 `website/**`、`README*` 或 `docs/**` 的分支推送不会触发）。
+- **官网自动部署**（`.github/workflows/pages.yml`）：当 `main` 分支的 `website/` 内容变更（或在 Actions 页面手动触发）时，自动将静态官网部署到 [GitHub Pages](https://h0308.github.io/clear-git/)，不会触发 CI 或 Release 工作流。
 - **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
 
 ```bash

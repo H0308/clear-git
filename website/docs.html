@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-theme-mode="system">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>文档中心 · ClearGit</title>
+  <meta name="description" content="ClearGit 官方使用文档：快速开始、多仓库与分支管理、按行暂存与提交、PR / Issue 与 CI 协作、外观与 AI 设置参考、快捷键与常见问题排查。" />
+  <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="ClearGit" />
+  <meta property="og:title" content="ClearGit 文档中心" />
+  <meta property="og:description" content="从安装上手到进阶设置与问题排查，全面了解 ClearGit 桌面 Git 客户端。" />
+  <meta property="og:url" content="https://h0308.github.io/clear-git/docs.html" />
+  <meta property="og:image" content="https://h0308.github.io/clear-git/assets/screens/hero.png" />
+  <link rel="canonical" href="https://h0308.github.io/clear-git/docs.html" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('cleargit-site-theme') || 'system';
+        if (mode !== 'light' && mode !== 'dark' && mode !== 'system') mode = 'system';
+        var theme = mode === 'system'
+          ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : mode;
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="docs.css" />
+  <script src="docs.js" defer></script>
+</head>
+<body class="docs-body">
+  <a class="skip" href="#docs-main">跳到文档正文</a>
+
+  <header class="nav">
+    <div class="nav__inner">
+      <a class="brand" href="index.html" aria-label="ClearGit 首页">
+        <span class="brand__badge">
+          <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+            <path d="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z"/>
+            <path d="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z"/>
+            <path d="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z"/>
+          </svg>
+        </span>
+        <span>ClearGit</span>
+      </a>
+
+      <nav class="nav__links docs-top-links" id="nav-links" aria-label="网站导航">
+        <a href="index.html">首页</a>
+        <a href="index.html#changes">功能</a>
+        <a href="docs.html" class="is-current" aria-current="page">文档中心</a>
+        <a href="index.html#download">下载</a>
+      </nav>
+
+      <div class="nav__actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="主题：跟随系统" title="主题：跟随系统（点击切换）">
+          <svg class="icon-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <a class="nav__github" href="https://github.com/H0308/clear-git" target="_blank" rel="noopener" aria-label="GitHub 仓库">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button type="button" class="icon-btn menu-btn" id="menu-toggle" aria-label="打开网站导航" aria-expanded="false" aria-controls="nav-links">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section class="docs-hero" aria-labelledby="docsPageTitle">
+    <div class="docs-hero__inner">
+      <div class="docs-hero__copy">
+        <p class="docs-breadcrumb"><a href="index.html">首页</a><span>/</span><strong>文档中心</strong></p>
+        <h1 id="docsPageTitle">文档中心</h1>
+        <p>从安装上手、日常提交与分支协作，到外观个性化、多平台令牌与可选 AI 配置，这里覆盖了 ClearGit 的全部使用细节。</p>
+      </div>
+      <nav class="docs-quick-grid" aria-label="高频文档入口">
+        <a class="docs-quick-card" href="#getting-started">
+          <span class="docs-quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v18l15-9L5 3z"/></svg></span>
+          <span class="docs-quick-text"><strong>快速开始</strong><span>下载安装、添加仓库与首次提交</span></span>
+        </a>
+        <a class="docs-quick-card" href="#workflow">
+          <span class="docs-quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3v12"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></span>
+          <span class="docs-quick-text"><strong>日常协作工作流</strong><span>行级暂存、PR / Issue、CI 与终端</span></span>
+        </a>
+        <a class="docs-quick-card" href="#settings">
+          <span class="docs-quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+          <span class="docs-quick-text"><strong>设置参考</strong><span>外观、Git 同步、托管平台与 AI</span></span>
+        </a>
+        <a class="docs-quick-card" href="#troubleshooting">
+          <span class="docs-quick-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg></span>
+          <span class="docs-quick-text"><strong>常见问题排查</strong><span>拦截提示、更新、令牌与误操作找回</span></span>
+        </a>
+      </nav>
+    </div>
+  </section>
+
+  <div class="docs-mobile-bar">
+    <button type="button" class="button button--ghost button--sm" id="docsDrawerOpen" aria-controls="docsSidebar" aria-expanded="false">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h9"/></svg>
+      打开文档目录
+    </button>
+    <span id="docsMobileCurrent">快速开始</span>
+  </div>
+  <div class="docs-backdrop" id="docsBackdrop" hidden></div>
+
+  <div class="docs-container docs-layout">
+    <aside class="docs-sidebar" id="docsSidebar" aria-label="文档目录">
+      <div class="docs-sidebar-head">
+        <span>文档目录</span>
+        <button type="button" class="docs-drawer-close" id="docsDrawerClose" aria-label="关闭文档目录">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>
+        </button>
+      </div>
+
+      <div class="docs-search-wrap">
+        <label class="docs-search" id="docsSearchBox">
+          <svg class="docs-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="docsSearch" type="search" placeholder="搜索使用文档…" autocomplete="off" aria-label="搜索使用文档" />
+          <kbd class="docs-search-kbd" aria-hidden="true">/</kbd>
+          <button type="button" class="docs-search-clear" id="docsSearchClear" aria-label="清空搜索" hidden>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg>
+          </button>
+        </label>
+        <div class="docs-search-meta" id="docsSearchMeta" hidden>
+          <p class="docs-search-status" id="docsSearchStatus" role="status" aria-live="polite"></p>
+          <div class="docs-search-nav" id="docsSearchNav" hidden>
+            <span class="docs-match-count" id="docsMatchCount">0/0</span>
+            <button type="button" id="docsMatchPrev" aria-label="上一个匹配结果">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 6-6 6 6"/></svg>
+            </button>
+            <button type="button" id="docsMatchNext" aria-label="下一个匹配结果">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 10 6 6 6-6"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="docs-toc" id="docsToc" aria-label="章节目录">
+        <div class="docs-toc-group">
+          <span class="docs-toc-label">入门指南</span>
+          <div class="docs-toc-list">
+            <a href="#getting-started">快速开始</a>
+            <a href="#repositories">仓库与分支管理</a>
+            <a href="#workflow">日常协作工作流</a>
+          </div>
+        </div>
+        <div class="docs-toc-group">
+          <span class="docs-toc-label">设置参考</span>
+          <div class="docs-toc-list">
+            <a href="#settings">设置总览与入口</a>
+            <a href="#settings-appearance">外观与字体</a>
+            <a href="#settings-diff">差异与提交</a>
+            <a href="#settings-git">Git 与同步</a>
+            <a href="#settings-forge">托管平台</a>
+            <a href="#settings-ai">AI 助手</a>
+            <a href="#settings-general">常规与快捷键</a>
+            <a href="#settings-about">关于与更新</a>
+          </div>
+        </div>
+        <div class="docs-toc-group">
+          <span class="docs-toc-label">维护与排障</span>
+          <div class="docs-toc-list">
+            <a href="#troubleshooting">常见问题排查</a>
+            <a href="#development">本地开发与构建</a>
+          </div>
+        </div>
+      </nav>
+
+      <div class="docs-sidebar-foot">
+        <a href="https://github.com/H0308/clear-git/issues" target="_blank" rel="noopener">没找到答案？提交 Issue 反馈 →</a>
+      </div>
+    </aside>
+
+    <main class="docs-content" id="docs-main">
+      <!-- ==================== 快速开始 ==================== -->
+      <article class="doc-section" id="getting-started">
+        <p class="doc-eyebrow">入门指南</p>
+        <h2 class="doc-section-title">快速开始</h2>
+        <p>ClearGit 是一款基于 Electron 的跨平台桌面 Git 客户端，底层直接调用你本机安装的 Git 命令行引擎。开始之前，请先确认电脑已安装 <code>git</code> 并已加入系统 <code>PATH</code> 环境变量（可在终端执行 <code>git --version</code> 验证）。</p>
+
+        <h3>下载与安装</h3>
+        <p>前往 <a href="https://github.com/H0308/clear-git/releases" target="_blank" rel="noopener">GitHub Releases</a> 页面下载对应平台的安装包，也可以访问<a href="index.html#download">官网下载区</a>获取自动匹配当前系统的直达链接：</p>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>平台</th><th>安装包文件名</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>Windows x64</td><td><code>ClearGit-Setup-&lt;版本&gt;-win-x64.exe</code></td><td>NSIS 安装程序，支持应用内一键自动更新</td></tr>
+              <tr><td>Windows x64 便携版</td><td><code>ClearGit-Portable-&lt;版本&gt;-win-x64.exe</code></td><td>免安装直接运行，更新时需手动替换</td></tr>
+              <tr><td>macOS (Apple Silicon)</td><td><code>ClearGit-&lt;版本&gt;-mac-arm64.dmg</code></td><td>M1 / M2 / M3 / M4 等 Apple 芯片机型</td></tr>
+              <tr><td>macOS (Intel)</td><td><code>ClearGit-&lt;版本&gt;-mac-x64.dmg</code></td><td>Intel 芯片 Mac</td></tr>
+              <tr><td>Linux x64</td><td><code>ClearGit-&lt;版本&gt;-linux-x64.AppImage</code> / <code>.deb</code></td><td>AppImage 首次运行前需赋予可执行权限</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="doc-callout doc-callout-warning">
+          <strong>关于代码签名与安全提示</strong>
+          <p>当前开源构建未购买商业代码签名证书。Windows 弹出 SmartScreen 时点击「更多信息 → 仍要运行」；macOS 若提示无法打开，可在终端执行 <code>xattr -cr /Applications/ClearGit.app</code>，或在「系统设置 → 隐私与安全性」中允许运行；Linux 运行 AppImage 前先执行 <code>chmod +x ClearGit-*.AppImage</code>。</p>
+        </div>
+
+        <h3>首次启动与添加仓库</h3>
+        <ol class="doc-steps">
+          <li><strong>新手引导</strong>：首次启动会自动打开新手引导（Onboarding），可快速浏览核心界面与快捷键；之后也可在「设置 → 关于与更新 → 新手引导」随时重新打开。</li>
+          <li><strong>打开仓库</strong>：点击左上角 <code>+</code> 添加本地 Git 仓库目录，或直接打开一个父文件夹——ClearGit 支持按设定深度自动扫描其中的多级子仓库并折叠分组展示。</li>
+          <li><strong>多仓库组织</strong>：仓库既可以显示在左侧彩色图标栏（侧边仓库栏），也可以切换为顶部标签栏平铺（仓库标签栏），切换方式见<a href="#settings-appearance">外观与字体</a>。</li>
+          <li><strong>配置提交身份</strong>：如果本机还没设置 Git 用户，可在「设置 → Git 与同步」填写作者姓名和邮箱，点击「保存全局身份」即可写入 <code>git config --global</code>。</li>
+        </ol>
+
+        <h3>完成你的第一次提交</h3>
+        <p>在左侧选择「工作区变更」（快捷键 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>1</kbd>），中间列表会按未暂存、已暂存分组展示文件。点击文件查看右侧差异，勾选需要的行或点击「暂存代码块」，然后在提交框填写说明，按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Enter</kbd> 提交。提交按钮右侧下拉箭头可切换「仅提交到本地」或「提交并立即推送」。</p>
+      </article>
+
+      <!-- ==================== 仓库与分支 ==================== -->
+      <article class="doc-section" id="repositories">
+        <p class="doc-eyebrow">入门指南</p>
+        <h2 class="doc-section-title">仓库与分支管理</h2>
+        <p>左侧分支导航栏（可用 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>B</kbd> 收起或展开）集中管理当前仓库的所有引用与远程资源，所有 Git 写操作均经过串行任务队列调度并带有超时保护。</p>
+
+        <h3>分支、标签与储藏（Stash）</h3>
+        <ul>
+          <li><strong>本地与远程分支</strong>：顶部工具栏支持新建分支、合并、删除与签出；右键分支可执行重命名、推送、删除或对比。远程分支列表支持拉取（Pull）、获取（Fetch）以及查看领先 / 落后计数。</li>
+          <li><strong>标签（Tags）</strong>：支持查看标签列表、创建与删除标签、推送标签到远端，提交图谱中会以独立标签胶囊显示。</li>
+          <li><strong>临时储藏（Stash）</strong>：在工具栏点击「临时储藏」可一键暂存当前工作区改动；左侧面板可随时应用（Apply）、弹出（Pop）或丢弃某条储藏。</li>
+          <li><strong>工作树（Worktree）</strong>：支持为不同分支创建、切换和清理独立的 Git Worktree 工作目录，方便并行处理紧急修复而不打断当前工作。</li>
+        </ul>
+
+        <h3>提交图谱与操作历史</h3>
+        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>2</kbd> 进入「提交历史」，虚拟滚动与分批加载可流畅渲染上万条提交。你可以切换「全部分支 / 当前分支」过滤，按提交信息、作者或 Hash 实时搜索。右键任意提交即可执行签出（Checkout）、Cherry-pick、Revert、合并（Merge）、变基（Rebase）、Reset 或查看单文件历史。</p>
+        <p>如果担心误操作，按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>3</kbd> 打开「操作历史 (Reflog)」，查看 HEAD 的移动轨迹并一键回到任意历史节点。</p>
+
+        <figure class="doc-figure">
+          <img src="assets/screens/graph.png" alt="ClearGit 提交图谱与分支右键操作" loading="lazy" />
+          <figcaption>提交历史视图：多分支彩色拓扑、标签与提交右键菜单</figcaption>
+        </figure>
+      </article>
+
+      <!-- ==================== 日常协作工作流 ==================== -->
+      <article class="doc-section" id="workflow">
+        <p class="doc-eyebrow">核心场景</p>
+        <h2 class="doc-section-title">日常协作工作流</h2>
+
+        <h3>精准差异对比与按行暂存</h3>
+        <p>右侧差异视图支持「并排对比」与「统一视图」切换，带词级（Word-level）高亮。你可以点击代码行左侧勾选框或行号精确选中若干行，顶部浮条会出现「暂存选中 N 行」与「丢弃选中 N 行」操作。其他常用开关包括：</p>
+        <ul>
+          <li><strong>折叠上下文 / 忽略空白符 / 自动换行</strong>：顶部右侧按钮一键切换，聚焦真正的逻辑改动。</li>
+          <li><strong>冲突解决</strong>：合并或变基产生冲突时，文件列表出现冲突标记，差异视图内提供 Ours（保留当前分支）/ Theirs（采用传入分支）快捷操作，也可手动编辑保存。</li>
+          <li><strong>图片差异</strong>：对 PNG、SVG 等图片文件提供可视化差异预览。</li>
+        </ul>
+
+        <h3>撤回提交与安全回退</h3>
+        <p>提交框底部支持 Amend（修改上次提交）与「撤回上次提交」。撤回前会校验当前 HEAD 是否一致；支持撤回初始提交并自动把原提交说明回填到输入框。所有丢弃未跟踪文件的操作默认移入<strong>系统回收站</strong>而非永久删除。</p>
+
+        <h3>文件浏览器、多标签编辑与终端</h3>
+        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」，内置懒加载虚拟化目录树与 Git 状态角标，支持多标签编辑与右键批量关闭。代码编辑保留原始 CRLF / LF 换行符，外部程序修改文件时会提示冲突，避免覆盖。Markdown（含 GitHub 警示块）、SVG 与图片支持实时预览。</p>
+        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>`</kbd> 呼出集成终端，基于 <code>node-pty</code> 与 <code>xterm.js</code> 提供真实多标签终端体验，支持在 PowerShell 7、Git Bash、CMD、WSL 等 Shell 之间切换。按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>J</kbd> 可展开底部 Git 命令日志抽屉，所有命令执行过程透明可查（凭据自动脱敏）。</p>
+
+        <h3>多平台 PR / Issue 协作</h3>
+        <p>原生支持 GitHub、Gitee 与 GitLab（含自建域名）。在托管平台面板内即可筛选和分页浏览 PR / Issue、拉取 PR 分支到本地、发表评论与引用回复、行内编辑评论、新建与关闭 / 重开条目。输入 <kbd>@</kbd> 自动补全仓库成员，输入 <kbd>#</kbd> 自动补全 Issue / PR 引用。首次使用前请先阅读<a href="#settings-forge">托管平台令牌配置</a>。</p>
+
+        <h3>CI / CD 运行记录与日志</h3>
+        <p>支持查看 GitHub Actions 与 GitLab 流水线的运行记录，按状态和分支筛选。左侧列表实时展示成功、失败与进行中的运行；选中运行后可展开具体任务查看日志，运行中的日志会自动刷新。遇到失败可一键重新运行、只重跑失败任务或取消运行（Gitee Go 提供网页端入口）。</p>
+
+        <h3>AI 助手（可选）</h3>
+        <p>AI 功能默认完全关闭，需主动配置服务商后才会启用。支持 OpenAI、Anthropic、Google Gemini、本地 Ollama 以及任意 OpenAI 兼容服务（如 DeepSeek、通义千问、Kimi、智谱等）。配置方法与隐私保护见<a href="#settings-ai">AI 助手设置</a>。</p>
+      </article>
+
+      <!-- ==================== 设置参考 ==================== -->
+      <div class="doc-group-banner" id="settings">
+        <p class="doc-eyebrow">设置参考</p>
+        <h2>设置参考</h2>
+        <p>通过顶部工具栏齿轮图标或按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>,</kbd> 打开「偏好设置」。设置窗口按功能划分为以下 7 个标签页，所有偏好自动持久化保存。</p>
+      </div>
+
+      <article class="doc-section" id="settings-appearance">
+        <h3 class="doc-subtitle">外观与字体</h3>
+        <p>定制 ClearGit 的整体视觉语言。大多数选项支持实时预览，深浅色模式可以分别微调。</p>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>选项</th><th>可选值与说明</th></tr></thead>
+            <tbody>
+              <tr><td>主题外观</td><td>深色、浅色、跟随系统（实时跟随操作系统深浅色切换）</td></tr>
+              <tr><td>颜色主题</td><td><strong>默认</strong>（现代靛蓝）或 <strong>Notion 风格</strong>（暖白灰 + Notion 蓝，附 GitHub / One / Catppuccin 风格强调色与预设）</td></tr>
+              <tr><td>主题强调色</td><td>跟随主题，或单独指定靛蓝紫、极光蓝、翡翠绿、青碧色、琥珀橙、珊瑚红、石墨灰</td></tr>
+              <tr><td>自定义颜色</td><td>分别编辑浅色 / 深色下的窗口背景、侧栏背景、前景文字、强调色与边框，其余卡片与浮层色自动推导，可一键恢复默认</td></tr>
+              <tr><td>工作台布局风格</td><td><strong>紧凑型</strong>（经典分割线）或 <strong>浮岛式</strong>（Islands 卡片悬浮布局）</td></tr>
+              <tr><td>仓库列表位置</td><td><strong>左侧仓库栏</strong>（图标 Rail）或 <strong>顶部标签栏</strong>（标签页式平铺）</td></tr>
+              <tr><td>项目图标</td><td>可开关左侧彩色仓库缩写图标；配色提供典雅、鲜艳、柔彩、海韵、极简五种渐变色板</td></tr>
+              <tr><td>浮岛圆角程度</td><td>微圆 (6px)、标准 (10px)、柔和 (14px)、大圆角 (18px)</td></tr>
+              <tr><td>磨砂玻璃背景</td><td>开启或关闭毛玻璃质感，可调磨砂程度（25% / 55% / 80% / 100%）</td></tr>
+              <tr><td>界面缩放比例</td><td>80% – 130% 全局缩放，快捷键 <kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></td></tr>
+              <tr><td>界面语言</td><td>简体中文 / English 即时切换</td></tr>
+              <tr><td>界面字体与字号</td><td>系统默认、苹方/思源、微软雅黑、鸿蒙柔和预设或搜索本机已安装字体；字号 12px / 13px / 14px / 15px 四档</td></tr>
+              <tr><td>代码与 Diff 字体</td><td>JetBrains Mono、Cascadia Code、Fira Code、Consolas 或自定义等宽字体；中文备选可设「跟随界面字体」或指定更纱黑体（Sarasa Mono SC）实现严格对齐</td></tr>
+              <tr><td>自定义顶部导航栏</td><td>勾选需要在顶部栏显示的 Git 快捷操作与右侧工具按钮，精简顶部视野</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="doc-section" id="settings-diff">
+        <h3 class="doc-subtitle">差异与提交</h3>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>选项</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>默认 Diff 对比模式</td><td>并排对比（Split）或统一视图（Unified），之后仍可随时在工具栏临时切换</td></tr>
+              <tr><td>Diff 上下文显示行数</td><td>代码块默认向上下各展开的未修改行数（例如上下各 3 行）</td></tr>
+              <tr><td>代码缩进宽度</td><td>Diff 中 Tab 字符渲染宽度，可选 2 / 4 / 8 个空格</td></tr>
+              <tr><td>默认折叠未修改的上下文代码块</td><td>开启后仅展示变更附近上下文，长文件浏览更聚焦</td></tr>
+              <tr><td>默认忽略空白符变更</td><td>隐藏纯空格或缩进调整引起的差异</td></tr>
+              <tr><td>默认开启 Diff 代码自动换行</td><td>长行代码折行显示而不需要横向滚动</td></tr>
+              <tr><td>提交标题字数提醒</td><td>支持关闭或设置字数上限（如 50 / 72 字），帮助保持 Conventional Commits 规范标题简洁</td></tr>
+              <tr><td>提交按钮默认行为</td><td><strong>仅提交到本地</strong> 或 <strong>提交并立即推送</strong>（按钮右侧下拉可临时切换）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="doc-section" id="settings-git">
+        <h3 class="doc-subtitle">Git 与同步</h3>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>选项</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>本机全局 Git 身份配置</td><td>填写作者姓名（<code>user.name</code>）与邮箱（<code>user.email</code>）后点击「保存全局身份」，直接写入 <code>git config --global</code></td></tr>
+              <tr><td>提交历史默认首次加载条数</td><td>可选最近 N 条或「全部历史」，大仓库建议保留默认分批加载以保证秒开</td></tr>
+              <tr><td>后台定时自动获取更新 (Fetch)</td><td>可关闭或设置为每 N 分钟自动执行 Fetch。仅同步远程分支引用与领先/落后计数，<strong>不会修改本地代码</strong></td></tr>
+              <tr><td>初始化新仓库的默认主分支名</td><td>新建本地仓库时使用的初始分支名称（如 <code>main</code>）</td></tr>
+              <tr><td>添加目录时自动扫描子仓库深度</td><td>添加非 Git 根目录时向下查找子仓库的最大层级：关闭（仅限根目录）至向下 N 级（默认向下 2 级）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="doc-section" id="settings-forge">
+        <h3 class="doc-subtitle">托管平台</h3>
+        <p>托管平台使用个人访问令牌（PAT）调用官方 API。配置令牌后可查看私有仓库的 PR / Issue、发表评论与新建 Issue，并避免匿名 API 限流。令牌仅保存在本机设置文件中。</p>
+        <ul>
+          <li><strong>GitHub</strong>：若令牌留空，ClearGit 会自动尝试复用本机已登录的 <strong>GitHub CLI（gh）凭证</strong>（可先在终端执行 <code>gh auth login</code>）。手动填写 Token 时建议勾选 <code>repo</code> 权限。</li>
+          <li><strong>Gitee</strong>：在 Gitee「设置 → 私人令牌」生成，需勾选 <code>projects</code>、<code>pull_requests</code>、<code>issues</code> 权限。</li>
+          <li><strong>GitLab</strong>：在 GitLab「偏好设置 → 访问令牌」生成，需勾选 <code>api</code> 权限。支持 <code>gitlab.com</code> 与企业自建域名；自建实例可在「自建 GitLab 域名」中填入多个域名（英文逗号分隔），例如 <code>gitlab.company.com, git.internal.net</code>。</li>
+        </ul>
+        <p>填写后点击「测试连接」可立即验证令牌有效性并显示已登录用户名。底层采用可插拔的 ForgeProvider 架构，后续可平滑扩展更多托管平台。</p>
+      </article>
+
+      <article class="doc-section" id="settings-ai">
+        <h3 class="doc-subtitle">AI 助手</h3>
+        <p>AI 助手在默认状态下不联网、不发送任何代码。添加并启用服务商配置后，可在按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd> 打开的右侧侧栏中使用。</p>
+
+        <h4>服务商与模型</h4>
+        <ul>
+          <li><strong>支持的服务类型</strong>：OpenAI、Anthropic、Google Gemini、Ollama（本地）与 OpenAI 兼容服务（DeepSeek、通义千问、Kimi、智谱等）。</li>
+          <li><strong>API Key 安全</strong>：API Key 通过 Electron <code>safeStorage</code> 系统级加密保存（Linux 下若未检测到 gnome-keyring / KWallet 钥匙串会提示弱加密风险），你也可以随时点击「清除」删除已保存的 Key。Ollama 本地服务无需 Key。</li>
+          <li><strong>按功能分配模型</strong>：可设一个全局默认模型，并为「提交信息生成」「CI 失败分析」「Issue / PR 摘要」「终端解释与命令生成」「操作助手」分别指定不同模型（操作助手需模型支持 function calling）。</li>
+          <li><strong>提交信息附加要求</strong>：可自定义提示词约束，例如「一律使用英文；scope 取改动所在的顶层目录名」。</li>
+        </ul>
+
+        <h4>隐私与数据边界</h4>
+        <div class="doc-callout doc-callout-info">
+          <strong>敏感信息保护与按仓库禁用</strong>
+          <p>开启「发送前脱敏」后，ClearGit 会在把 Diff 发送给模型前自动遮盖常见密钥、令牌、私钥和 <code>.env</code> 文件中的值，并跳过 lock 文件与二进制文件。但正则规则无法覆盖所有敏感模式——对于涉密仓库，建议在「当前仓库 → 在此仓库禁用 AI」中直接关闭，确保该仓库的任何内容都不会发送给模型。</p>
+        </div>
+
+        <h4>典型使用场景</h4>
+        <ul>
+          <li><strong>提交框一键生成说明</strong>：根据当前已暂存（或选中）差异流式生成提交信息，支持中途停止、重新生成与编辑后再提交。</li>
+          <li><strong>CI 失败归因</strong>：在 CI 日志页点击「AI 分析」，自动结合日志、Workflow 文件与相关提交定位失败原因，点击分析结果可直接跳到具体日志行。</li>
+          <li><strong>PR / Issue 摘要</strong>：在条目详情页点击「用 AI 总结」，自动阅读正文与评论区给出要点总结。</li>
+          <li><strong>终端解释与命令生成</strong>：选中终端输出点击「解释」，或直接用自然语言描述需求生成 Shell 命令；涉及高风险操作时给出明确提醒。</li>
+          <li><strong>操作助手确认机制</strong>：AI 助手给出的文件或 Git 操作计划<strong>必须经过你手动确认后才会执行</strong>，不会静默修改你的仓库。</li>
+        </ul>
+      </article>
+
+      <article class="doc-section" id="settings-general">
+        <h3 class="doc-subtitle">常规与快捷键</h3>
+        <ul>
+          <li><strong>关闭窗口时最小化到系统托盘</strong>：开启后点击关闭按钮会将窗口隐藏到系统托盘驻留后台；单击托盘图标恢复窗口，右键托盘菜单可彻底退出 ClearGit。macOS 和 Windows 均适用。</li>
+          <li><strong>默认终端类型（内置与外部）</strong>：默认「自动默认（优先 PowerShell 7）」，也可手动指定为 PowerShell 7、Git Bash、Windows PowerShell、CMD、WSL；如需在外部终端软件中打开，可选 Windows Terminal。</li>
+        </ul>
+        <h4>完整快捷键速查</h4>
+        <p>下表以 Windows / Linux 的 <kbd>Ctrl</kbd> 为例，macOS 上请将 <kbd>Ctrl</kbd> 替换为 <kbd>Cmd</kbd>：</p>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>快捷键</th><th>功能</th></tr></thead>
+            <tbody>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>打开全局命令面板（模糊搜索执行所有核心操作）</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>,</kbd></td><td>打开偏好设置</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd></td><td>切换到「工作区变更 / 提交历史 / 操作历史 (Reflog) / 项目文件」</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>展开 / 收起左侧仓库导航侧栏</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>`</kbd></td><td>展开 / 收起底部内置集成终端</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>J</kbd></td><td>展开 / 收起底部 Git 命令日志抽屉</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></td><td>展开 / 收起右侧 AI 助手侧栏（需先启用 AI）</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></td><td>放大 / 缩小 / 重置界面缩放</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>在提交输入框快速提交，或在 PR / Issue 评论框快速发送</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="doc-section" id="settings-about">
+        <h3 class="doc-subtitle">关于与更新</h3>
+        <p>展示当前运行版本、Electron / Chromium / Node 运行环境信息，并提供检查更新与新手引导入口。</p>
+        <ul>
+          <li><strong>启动时自动检查更新</strong>：每次启动后在后台静默检查 GitHub Releases 是否有新版本发布（草稿与预发布版本不会被当成正式更新推送）。</li>
+          <li><strong>一键下载并安装</strong>：检测到新版本后会展示更新日志，点击「下载更新」后进度实时可见，下载完成点击「重启并安装更新」即可升级（由官方 NSIS 安装包安装的版本支持）。</li>
+          <li><strong>手动升级场景</strong>：便携版（Portable）或开发模式运行环境下，「下载更新」会直接打开 GitHub Releases 页面，需手动下载替换；macOS 与 Linux 用户可前往发布页下载对应安装包覆盖安装。</li>
+        </ul>
+      </article>
+
+      <!-- ==================== 常见问题排查 ==================== -->
+      <article class="doc-section doc-faq-section" id="troubleshooting">
+        <div class="doc-faq-head">
+          <div>
+            <p class="doc-eyebrow">维护与排障</p>
+            <h2 class="doc-section-title">常见问题排查</h2>
+          </div>
+          <button type="button" class="button button--ghost button--sm" id="faqToggleAll">全部展开</button>
+        </div>
+        <div class="doc-faq-list">
+          <details class="doc-faq">
+            <summary>启动后提示找不到 Git，或无法执行 Git 操作怎么办？</summary>
+            <div class="doc-faq-body">
+              <p>ClearGit 依赖系统 Git CLI，不内置独立 Git 发行版。请先在系统终端执行 <code>git --version</code> 确认已安装；若未安装，Windows 可安装 Git for Windows，macOS 可执行 <code>xcode-select --install</code>，Ubuntu/Debian 执行 <code>sudo apt install git</code>。安装后<strong>重启 ClearGit</strong> 使其读取新的 PATH 环境变量。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>Windows SmartScreen 或 macOS「无法打开」提示如何解决？</summary>
+            <div class="doc-faq-body">
+              <p>这是因为开源构建未购买商业代码签名证书。Windows 点击蓝色提示窗口中的「更多信息 → 仍要运行」即可正常安装。macOS 将 App 拖入「应用程序」后，在终端运行 <code>xattr -cr /Applications/ClearGit.app</code> 去除隔离属性（或在「系统设置 → 隐私与安全性」点击「仍要打开」）。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>为什么检查更新失败，提示「GitHub 请求次数已达上限」？</summary>
+            <div class="doc-faq-body">
+              <p>ClearGit 的更新检查调用 GitHub 公开 API（未认证状态下每个出口 IP 每小时限制 60 次）。如果你处于公司共享网络或频繁切换 VPN 出口，容易触发限流。遇到这种情况请按提示稍候重试，或直接在浏览器访问 <a href="https://github.com/H0308/clear-git/releases" target="_blank" rel="noopener">Releases 页面</a> 手动下载安装包。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>误删了分支、误 Reset 或误撤回提交，代码还能找回来吗？</summary>
+            <div class="doc-faq-body">
+              <p>大概率可以。按 <kbd>Ctrl</kbd> + <kbd>3</kbd> 打开「操作历史 (Reflog)」，找到操作之前的提交节点右键 Reset 或 Cherry-pick 回去。另外，通过 ClearGit 丢弃的<strong>未跟踪文件</strong>会被移入系统回收站，可以直接在回收站还原。若文件已被 Git 跟踪且丢弃了未提交修改，则只能依赖编辑器本地历史恢复。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>配置了 GitHub / Gitee / GitLab，但 PR 列表为空或无法评论？</summary>
+            <div class="doc-faq-body">
+              <p>先在「设置 → 托管平台」点击对应平台的「测试连接」确认令牌有效。检查当前打开的本地仓库是否绑定了正确的远端地址（例如个人 Fork 仓库 remote 指向了上游组织仓库时，权限可能不同）。GitHub 匿名访问公共仓库虽然可读但极容易触发 API 限流，登录 <code>gh</code> 或填写 PAT 后会稳定很多。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>查看 CI 运行日志时，正在排队的任务没有日志显示？</summary>
+            <div class="doc-faq-body">
+              <p>当 GitHub Actions 任务刚排队或刚启动、日志流尚未就绪时，直接请求日志接口可能返回 202 或 404。ClearGit 会延迟等待任务进入可读取状态后再拉取日志；如果等待较久仍未出现，可点击刷新或重新选中该次运行，并确认你配置的令牌对该私有仓库具有 Actions 读取权限。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>代码 Diff 中的中英文没有严格对齐，或中文显示成宋体？</summary>
+            <div class="doc-faq-body">
+              <p>请在「设置 → 外观与字体」检查「中文备选字体」设置：如果等宽字体本身不包含中文字形，中文会回退到备选字体渲染，导致宽度与英文字符 2:1 不一致。安装 <strong>Sarasa Mono SC（更纱黑体）</strong> 并在「中文备选字体」中选中它，或选择内置支持中文优化的预设，即可实现等宽对齐并避免回退到 Windows 宋体。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>保存 API Key 时提示系统加密不可用或弱加密？</summary>
+            <div class="doc-faq-body">
+              <p>在 Linux 桌面环境下，Electron 依赖系统钥匙串（如 <code>gnome-keyring</code> 或 <code>KWallet</code>）加密凭据。如果未安装或未解锁钥匙串守护进程，应用会提示「弱加密」或拒绝保存。建议安装并启动对应桌面环境的 Keyring 服务后再保存 API Key；本地 Ollama 服务则无需配置 Key。</p>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <!-- ==================== 本地开发与构建 ==================== -->
+      <article class="doc-section" id="development">
+        <p class="doc-eyebrow">开发者指南</p>
+        <h2 class="doc-section-title">本地开发与构建</h2>
+        <p>如果你想要参与二次开发、在本地运行源码或自行打包安装程序，请准备 <strong>Node.js &gt;= 20</strong>（推荐 22 / 24）、<strong>pnpm &gt;= 9</strong> 与系统 Git。</p>
+
+        <h3>启动沙盒开发环境</h3>
+        <div class="doc-code-block">
+          <div class="doc-code-head"><span>bash</span><button type="button" class="doc-copy-btn" data-copy-target="cmd-dev">复制</button></div>
+          <pre><code id="cmd-dev">git clone https://github.com/H0308/clear-git.git
+cd clear-git
+pnpm install
+
+# 生成隔离的 .sandbox/demo-app 与 .sandbox/docs-kit 测试仓库
+pnpm run sandbox:create
+
+# 启动 Electron + Vite 热更新开发环境
+pnpm run dev</code></pre>
+        </div>
+        <p>首次启动且未配置仓库时，客户端会自动载入本地沙盒仓库，不会触碰你电脑上的正式项目仓库。注意：修改 <code>src/main/</code> 或 <code>src/preload/</code> 后需要重启 <code>pnpm run dev</code>，只有渲染层支持热更新（HMR）。</p>
+
+        <h3>类型检查、引擎校验与打包</h3>
+        <div class="doc-code-block">
+          <div class="doc-code-head"><span>bash</span><button type="button" class="doc-copy-btn" data-copy-target="cmd-build">复制</button></div>
+          <pre><code id="cmd-build">pnpm run typecheck        # 校验主进程、预加载与渲染层 TypeScript 类型
+pnpm run build            # 构建生产产物到 out/
+pnpm run verify:engine    # 在沙盒仓库中运行 Git 引擎自动化校验
+pnpm run dist:win         # 打包 Windows 安装版与便携版到 release/
+pnpm run dist:mac         # 打包 macOS DMG / ZIP
+pnpm run dist:linux       # 打包 Linux AppImage / DEB</code></pre>
+        </div>
+
+        <h3>CI、自动发版与官网部署</h3>
+        <ul>
+          <li><strong>CI</strong>（<code>.github/workflows/ci.yml</code>）：推送到 <code>main</code> 或提交 PR 时在 Windows / macOS / Linux 三端跑类型检查与引擎验证；仅修改 <code>website/**</code>、<code>README*</code> 或 <code>docs/**</code> 的推送不会触发。</li>
+          <li><strong>Release</strong>（<code>.github/workflows/release.yml</code>）：更新 <code>package.json</code> 版本号并推送 <code>vX.Y.Z</code> 标签后，自动创建草稿 Release、构建三平台安装包并原子发布。</li>
+          <li><strong>官网与文档</strong>（<code>.github/workflows/pages.yml</code>）：<code>website/</code> 下的静态页面（包含本页）会在推送到 <code>main</code> 时自动部署到 <a href="https://h0308.github.io/clear-git/">GitHub Pages</a>。</li>
+        </ul>
+        <p>参与贡献前建议阅读仓库中的 <a href="https://github.com/H0308/clear-git/blob/main/AGENTS.md" target="_blank" rel="noopener">AGENTS.md</a> 工程指南，了解进程隔离、IPC 安全、Tailwind 变量令牌与窗口约束规范。</p>
+      </article>
+
+      <nav class="doc-pager" aria-label="章节翻页">
+        <a class="doc-pager-link" href="#settings">
+          <span>设置参考</span>
+          <strong>← 外观与字体</strong>
+        </a>
+        <a class="doc-pager-link doc-pager-link--next" href="index.html#download">
+          <span>准备下载</span>
+          <strong>前往下载页 →</strong>
+        </a>
+      </nav>
+    </main>
+  </div>
+
+  <button type="button" class="back-top" id="backToTop" aria-label="返回顶部" title="返回顶部">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+  </button>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <span>ClearGit · MIT 开源许可 · <a href="index.html">返回官网首页</a></span>
+      <nav aria-label="页脚">
+        <a href="https://github.com/H0308/clear-git" target="_blank" rel="noopener">源码</a>
+        <a href="https://github.com/H0308/clear-git/issues" target="_blank" rel="noopener">反馈问题</a>
+        <a href="https://github.com/H0308/clear-git/releases" target="_blank" rel="noopener">更新日志</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
