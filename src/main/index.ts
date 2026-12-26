@@ -150,7 +150,7 @@ function createMainWindow(): void {
     icon: windowIcon,
     width: 1420,
     height: 900,
-    minWidth: 1024,
+    minWidth: 1140,
     minHeight: 680,
     show: false,
     backgroundColor: baseBg,

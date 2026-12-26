@@ -491,7 +491,7 @@ html[data-glass='on'][data-theme='light'] .ui-tooltip-anim {
   transform: scale(1.12);
 }
 
-/* Container-responsive helpers so split panes stay clean even at 1024x680 */
+/* Container-responsive helpers so split panes stay clean even at the 1140x680 minimum window */
 .diff-pane-container {
   container-type: inline-size;
 }
