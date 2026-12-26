@@ -518,6 +518,8 @@ export const enUS: TranslationSchema = {
     noJobs: 'This run has no jobs',
     selectJobHint: 'Select a job to view its log',
     logLoading: 'Loading log...',
+    logQueued: 'This job is queued, waiting for an available runner. Status refreshes every {seconds}s.',
+    logAfterFinish: 'This job is still running. GitHub provides the log once the job finishes, and it will load automatically then.',
     logEmpty: 'The log is empty',
     logTruncated: 'Log too long, showing only the end',
     logRefresh: 'Refresh log',

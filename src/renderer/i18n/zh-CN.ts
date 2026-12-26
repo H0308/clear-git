@@ -512,6 +512,8 @@ export const zhCN = {
     noJobs: '该运行暂无任务',
     selectJobHint: '选择一个任务查看日志',
     logLoading: '正在加载日志...',
+    logQueued: '任务正在排队，等待可用的运行器，状态每 {seconds} 秒自动刷新。',
+    logAfterFinish: '任务正在运行，GitHub 会在任务结束后提供日志，届时将自动加载。',
     logEmpty: '日志为空',
     logTruncated: '日志过长，仅显示末尾部分',
     logRefresh: '刷新日志',

@@ -405,15 +405,22 @@ export function CiView() {
     [forgeTarget, describeError]
   )
 
+  // No log to fetch yet: a queued job has not started on any forge, and GitHub only serves
+  // a job's log once it has finished (404 before then). Polling flips this when it moves on.
+  const selectedJobStatus = detail?.jobs.find((j) => j.id === selectedJobId)?.status
+  const logPending =
+    selectedJobStatus === 'queued' ||
+    (selectedJobStatus === 'in_progress' && forgeTarget?.provider === 'github')
+
   useEffect(() => {
     setLog(null)
     setLogError(null)
     // An analysis belongs to one job
     resetAnalysis()
     setLogJump(null)
-    if (selectedJobId) void loadLog(selectedJobId)
+    if (selectedJobId && !logPending) void loadLog(selectedJobId)
     else logSeqRef.current += 1
-  }, [selectedJobId, loadLog])
+  }, [selectedJobId, logPending, loadLog])
 
   const handleAction = async (action: ForgeCiRunAction) => {
     if (!forgeTarget || !detail || pendingAction) return
@@ -886,7 +893,7 @@ export function CiView() {
                               size="xs"
                               variant="ghost"
                               title={t.ci.logRefresh}
-                              disabled={logLoading}
+                              disabled={logLoading || logPending}
                               onClick={() => void loadLog(selectedJob.id)}
                             >
                               <RefreshCw className={cn('h-3 w-3', logLoading && 'animate-spin')} />
@@ -935,7 +942,17 @@ export function CiView() {
                         </div>
                       )}
                       <div className="flex-1 min-h-0">
-                        {!selectedJob ? null : logLoading && !log ? (
+                        {!selectedJob ? null : logPending ? (
+                          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                            <CiStatusIcon status={selectedJob.status} className="h-6 w-6" />
+                            <p className="text-xs text-fg-secondary leading-relaxed">
+                              {fmt(
+                                selectedJob.status === 'queued' ? t.ci.logQueued : t.ci.logAfterFinish,
+                                { seconds: CI_POLL_SECONDS }
+                              )}
+                            </p>
+                          </div>
+                        ) : logLoading && !log ? (
                           <div className="flex h-full items-center justify-center gap-2 text-xs text-fg-muted">
                             <Loader2 className="h-4 w-4 animate-spin text-accent" />
                             <span>{t.ci.logLoading}</span>
