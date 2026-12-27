@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { AlertTriangle, ChevronDown, Folder, FolderOpen, Plus, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  X
+} from 'lucide-react'
 import type { RepoSummary } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
@@ -27,11 +36,13 @@ const contextContentCls =
 export function RepoTabs({ animateEnter = false }: { animateEnter?: boolean }) {
   const { t, fmt } = useI18n()
   const activeRepoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const sidebarCollapsed = useAppStore((s) => Boolean(s.settings.sidebarCollapsed))
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const showRepoIcons = useAppStore((s) => s.settings.showRepoIcons ?? true)
   const repoColorStyle = useAppStore((s) => s.settings.repoColorStyle ?? 'elegant')
   const selectRepository = useAppStore((s) => s.selectRepository)
   const removeRepository = useAppStore((s) => s.removeRepository)
+  const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed)
   const { standaloneRepos, folders, totalCount } = useRepoNavData()
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -177,6 +188,7 @@ export function RepoTabs({ animateEnter = false }: { animateEnter?: boolean }) {
 
   const iconBtnCls =
     'ui-press flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+  const sidebarToggleLabel = sidebarCollapsed ? t.app.expandSidebarHint : t.app.collapseSidebarHint
 
   return (
     <div
@@ -186,6 +198,22 @@ export function RepoTabs({ animateEnter = false }: { animateEnter?: boolean }) {
         animateEnter && 'ui-nav-tabs-enter'
       )}
     >
+      {activeRepoPath && (
+        <button
+          type="button"
+          aria-label={sidebarToggleLabel}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarToggleLabel}
+          onClick={() => void toggleSidebarCollapsed()}
+          className={cn(iconBtnCls, 'self-center')}
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          ) : (
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          )}
+        </button>
+      )}
       <div
         ref={scrollRef}
         onWheel={handleWheel}
