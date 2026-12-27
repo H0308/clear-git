@@ -394,23 +394,44 @@ textarea::selection {
 /* =========================================================
    Frosted Popups
    ========================================================= */
-html[data-glass='on'] .ui-popover-anim,
-html[data-glass='on'] .ui-context-anim,
-html[data-glass='on'] .ui-dialog-anim,
-html[data-glass='on'] .ui-tooltip-anim,
-html[data-glass='on'] .ui-toast-anim,
-html[data-glass='on'] .assistant-float-surface,
-html[data-glass='on'] .ui-drawer-anim {
-  background-color: color-mix(in srgb, var(--bg-elevated) var(--glass-surface-tint), transparent);
-  backdrop-filter: blur(10px);
+html[data-glass='liquid'] {
+  --glass-surface-tint: 34%;
+  --glass-backdrop: blur(3.5px) saturate(155%) url('#cleargit-glass-refraction');
+  --glass-face-light: light-dark(rgb(255 255 255 / 42%), rgb(255 255 255 / 19%));
+  --glass-bottom-light: light-dark(rgb(255 255 255 / 16%), rgb(255 255 255 / 7%));
+  --glass-edge-shade: light-dark(rgb(47 57 77 / 15%), rgb(0 0 0 / 38%));
+  --glass-reflection:
+    linear-gradient(to top left, var(--glass-edge-shade), transparent 7px),
+    radial-gradient(ellipse at 12% 0%, var(--glass-face-light), transparent 56%),
+    radial-gradient(ellipse at 92% 100%, var(--glass-bottom-light), transparent 34%);
 }
 
-html[data-glass='on'] .ui-drawer-anim {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html[data-glass='liquid'] {
+    --glass-surface-tint: 100%;
+    --glass-backdrop: none;
+    --glass-reflection: none;
+  }
+}
+
+html[data-glass] .ui-popover-anim,
+html[data-glass] .ui-context-anim,
+html[data-glass] .ui-dialog-anim,
+html[data-glass] .ui-tooltip-anim,
+html[data-glass] .ui-toast-anim,
+html[data-glass] .assistant-float-surface,
+html[data-glass] .ui-drawer-anim {
+  background-color: color-mix(in srgb, var(--bg-elevated) var(--glass-surface-tint), transparent);
+  background-image: var(--glass-reflection, none);
+  backdrop-filter: var(--glass-backdrop, blur(10px));
+}
+
+html[data-glass] .ui-drawer-anim {
   background-color: color-mix(in srgb, var(--bg-sidebar) var(--glass-surface-tint), transparent);
 }
 
 /* Keep the workspace visible through the dialog's blurred backdrop. */
-html[data-glass='on'] .ui-overlay-anim[data-state] {
+html[data-glass] .ui-overlay-anim[data-state] {
   background-color: rgb(0 0 0 / 28%);
 }
 
@@ -501,11 +522,11 @@ html[data-glass='on'] .ui-overlay-anim[data-state] {
 }
 
 /* Avoid stacking an opaque content pane over the frosted dialog. */
-html[data-glass='on'] .glass-pane-clear {
+html[data-glass] .glass-pane-clear {
   background-color: transparent;
 }
 
-html[data-glass='on'] .glass-pane-tint {
+html[data-glass] .glass-pane-tint {
   background-color: color-mix(in srgb, var(--bg-sidebar) 14%, transparent);
 }
 

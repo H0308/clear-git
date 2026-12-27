@@ -710,6 +710,7 @@ export const zhCN = {
     glassBalanced: '适中 (55%)',
     glassAiry: '通透 (80%)',
     glassDeep: '最高 (100%)',
+    glassLiquid: '液态玻璃',
     zoomLabel: '界面缩放比例',
     zoomDesc: '全局调整客户端整体显示比例（80% – 130%），也支持 Ctrl+= / Ctrl+- / Ctrl+0 快捷调节。',
     toolbarCustomLabel: '自定义顶部导航栏',

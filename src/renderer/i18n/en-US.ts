@@ -717,6 +717,7 @@ export const enUS: TranslationSchema = {
     glassBalanced: 'Medium (55%)',
     glassAiry: 'Clear (80%)',
     glassDeep: 'Max (100%)',
+    glassLiquid: 'Liquid Glass',
     zoomLabel: 'Interface Zoom',
     zoomDesc: 'Scale the entire app interface (80% – 130%). Also supports Ctrl+= / Ctrl+- / Ctrl+0.',
     toolbarCustomLabel: 'Customize Top Toolbar',

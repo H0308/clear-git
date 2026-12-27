@@ -1,9 +1,10 @@
-import type {
-  AppSettings,
-  MonoFontPreset,
-  ResolvedTheme,
-  ThemeMode,
-  UiFontPreset
+import {
+  LIQUID_GLASS_INTENSITY,
+  type AppSettings,
+  type MonoFontPreset,
+  type ResolvedTheme,
+  type ThemeMode,
+  type UiFontPreset
 } from '@shared/settings-types'
 import { resolveThemeColors } from '@shared/themes'
 
@@ -87,7 +88,10 @@ export function applyAppearanceToDocument(settings: AppSettings): void {
   root.lang = settings.locale
 
   const colors = resolveThemeColors(settings, resolved === 'dark')
-  if (settings.glassEnabled) {
+  if (settings.glassEnabled && settings.glassIntensity === LIQUID_GLASS_INTENSITY) {
+    root.setAttribute('data-glass', 'liquid')
+    root.style.removeProperty('--glass-surface-tint')
+  } else if (settings.glassEnabled) {
     root.setAttribute('data-glass', 'on')
     const intensity = Math.min(100, Math.max(10, settings.glassIntensity ?? 55))
     const progress = (intensity - 10) / 90

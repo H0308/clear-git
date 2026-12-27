@@ -11,6 +11,19 @@
     <title>ClearGit</title>
   </head>
   <body class="text-fg-primary antialiased overflow-hidden">
+    <svg width="0" height="0" aria-hidden="true" focusable="false" class="absolute overflow-hidden">
+      <defs>
+        <filter id="cleargit-glass-refraction" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="1" result="refraction" />
+          <!-- Keep backdrop samples closer to the pane at its edges. -->
+          <feComponentTransfer in="refraction" result="balancedRefraction">
+            <feFuncR type="linear" slope="0.6" intercept="0.2" />
+            <feFuncG type="linear" slope="0.4" intercept="0.3" />
+          </feComponentTransfer>
+          <feDisplacementMap in="SourceGraphic" in2="balancedRefraction" scale="18" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/main.tsx"></script>
   </body>

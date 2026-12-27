@@ -134,6 +134,9 @@ export interface AppSettings {
   panelSizes: PanelSizes
 }
 
+/** Material stop immediately after the 100% frosted-glass range. */
+export const LIQUID_GLASS_INTENSITY = 105
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   colorTheme: 'cleargit',

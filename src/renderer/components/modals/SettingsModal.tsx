@@ -36,6 +36,7 @@ import {
 } from '@shared/updater-types'
 import {
   DEFAULT_SETTINGS,
+  LIQUID_GLASS_INTENSITY,
   type AccentChoice,
   type ColorThemeId,
   type CommitActionMode,
@@ -241,6 +242,7 @@ export function SettingsModal() {
   const [loadingFonts, setLoadingFonts] = useState(false)
   const [glassSlider, setGlassSlider] = useState(settings.glassIntensity ?? 55)
   const [customColorsOpen, setCustomColorsOpen] = useState(false)
+  const glassReadout = glassSlider === LIQUID_GLASS_INTENSITY ? t.settings.glassLiquid : `${glassSlider}%`
 
   useEffect(() => {
     setGlassSlider(settings.glassIntensity ?? 55)
@@ -982,13 +984,15 @@ export function SettingsModal() {
                             {t.settings.glassIntensityLabel}
                           </span>
                           <span className="rounded bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-accent">
-                            {glassSlider}%
+                            {glassReadout}
                           </span>
                         </div>
                         <input
                           type="range"
+                          aria-label={t.settings.glassIntensityLabel}
+                          aria-valuetext={glassReadout}
                           min={10}
-                          max={100}
+                          max={LIQUID_GLASS_INTENSITY}
                           step={5}
                           value={glassSlider}
                           onChange={(e) => {
@@ -1000,13 +1004,14 @@ export function SettingsModal() {
                           onKeyUp={() => void updateSettings({ glassIntensity: glassSlider })}
                           className="glass-slider w-full cursor-pointer"
                         />
-                        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                        <div className="grid grid-cols-5 gap-1.5 pt-0.5">
                           {(
                             [
                               { val: 25, label: t.settings.glassSubtle },
                               { val: 55, label: t.settings.glassBalanced },
                               { val: 80, label: t.settings.glassAiry },
-                              { val: 100, label: t.settings.glassDeep }
+                              { val: 100, label: t.settings.glassDeep },
+                              { val: LIQUID_GLASS_INTENSITY, label: t.settings.glassLiquid }
                             ] as const
                           ).map((preset) => {
                             const active = glassSlider === preset.val
@@ -1014,12 +1019,13 @@ export function SettingsModal() {
                               <button
                                 key={preset.val}
                                 type="button"
+                                aria-pressed={active}
                                 onClick={() => {
                                   setGlassSlider(preset.val)
                                   void updateSettings({ glassIntensity: preset.val })
                                 }}
                                 className={cn(
-                                  'h-7 rounded-md border text-[11px] font-medium transition-colors',
+                                  'min-h-7 rounded-md border px-1 py-0.5 text-[11px] font-medium leading-tight transition-colors',
                                   active
                                     ? 'border-accent bg-accent-soft text-accent'
                                     : 'border-border-subtle bg-bg-surface text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'

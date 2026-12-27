@@ -27,6 +27,8 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 磨砂设置控制渲染层浮层、AI 悬浮控件和底部抽屉的底色与背后模糊，共用 `--glass-surface-tint`。对话框内层分区可用 `glass-pane-clear` 或 `glass-pane-tint` 避免多层底色遮住效果。
 
+液态玻璃是普通磨砂 100% 之后的独立档位，通过 `data-glass='liquid'` 设置反光、透明度和背景滤镜。折射使用渲染页内的 SVG 位移滤镜，只作用于浮层后方的内容。系统要求降低透明度或提高对比度时，该档位使用实色背景。
+
 ## 字体回退栈
 
 两套等宽字体栈都必须在 `monospace` 之前追加当前 UI 字体栈，防止中文字符回退到 Windows 宋体（SimSun）。
