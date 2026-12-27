@@ -443,6 +443,79 @@ html[data-glass='on'] .surface-solid-elevated {
   background-color: var(--bg-elevated);
 }
 
+.assistant-effort-starlight {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(105deg, #3339a8, #7149d9 52%, #8b5cf6);
+}
+
+.assistant-effort-starlight::before,
+.assistant-effort-starlight::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+}
+
+.assistant-effort-starlight::before {
+  opacity: 0.74;
+  background-image:
+    radial-gradient(circle at 6% 64%, #fff 1px, transparent 1.6px),
+    radial-gradient(circle at 21% 34%, #dbe4ff 0.6px, transparent 1.2px),
+    radial-gradient(circle at 35% 71%, #fff 0.8px, transparent 1.4px),
+    radial-gradient(circle at 52% 29%, #efddff 1.1px, transparent 1.7px),
+    radial-gradient(circle at 69% 64%, #fff 0.7px, transparent 1.3px),
+    radial-gradient(circle at 84% 37%, #f3dcff 0.9px, transparent 1.5px),
+    radial-gradient(circle at 96% 66%, #fff 0.7px, transparent 1.3px);
+}
+
+.assistant-effort-starlight::after {
+  opacity: 0.53;
+  background-image:
+    radial-gradient(circle at 12% 31%, #cdd9ff 0.8px, transparent 1.4px),
+    radial-gradient(circle at 28% 57%, #fff 0.6px, transparent 1.2px),
+    radial-gradient(circle at 43% 43%, #fff 1px, transparent 1.6px),
+    radial-gradient(circle at 58% 75%, #efddff 0.7px, transparent 1.3px),
+    radial-gradient(circle at 77% 27%, #fff 0.7px, transparent 1.3px),
+    radial-gradient(circle at 90% 63%, #e2d3ff 0.9px, transparent 1.5px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-effort-starlight {
+    background-image:
+      linear-gradient(110deg, transparent, #d9c4ff70 48%, transparent),
+      linear-gradient(105deg, #3339a8, #7149d9 52%, #8b5cf6);
+    background-repeat: no-repeat;
+    background-size: 48% 100%, 100% 100%;
+    animation: assistant-effort-light-sweep 3.6s ease-in-out -0.8s infinite;
+  }
+
+  .assistant-effort-starlight::before {
+    animation: assistant-effort-star-drift 2.8s ease-in-out infinite alternate;
+  }
+
+  .assistant-effort-starlight::after {
+    animation: assistant-effort-star-drift 3.7s ease-in-out -1.2s infinite alternate-reverse;
+  }
+}
+
+@keyframes assistant-effort-light-sweep {
+  0% { background-position: -95% 0, 0 0; }
+  74%, 100% { background-position: 195% 0, 0 0; }
+}
+
+@keyframes assistant-effort-star-drift {
+  from {
+    opacity: 0.42;
+    transform: translate(-7%, 1px);
+  }
+
+  to {
+    opacity: 0.92;
+    transform: translate(7%, -1px);
+  }
+}
+
 html[data-glass='on'] .assistant-float-surface {
   background-color: color-mix(in srgb, var(--bg-elevated) 84%, var(--glass-canvas-a));
   backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));

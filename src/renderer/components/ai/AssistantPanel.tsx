@@ -19,7 +19,6 @@ import {
   Play,
   RotateCw,
   Search,
-  Send,
   Square,
   Trash2,
   Wrench,
@@ -43,7 +42,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { AssistantModelControls } from '@renderer/components/ai/AssistantModelControls'
 import { CopyAiReplyButton } from '@renderer/components/ai/CopyAiReplyButton'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
-import { AppCheckbox, Button } from '@renderer/components/ui/primitives'
+import { AppCheckbox, AppTooltip, Button } from '@renderer/components/ui/primitives'
 import { stripThinking } from '@renderer/utils/aiTask'
 import { cn } from '@renderer/utils/cn'
 import { attachAssistantContext, jumpToAssistantContext } from './AssistantContextAction'
@@ -563,9 +562,10 @@ const AssistantComposer = React.memo(function AssistantComposer({
     onSend(value)
     setText('')
   }
+  const sendDisabled = !busy && ((!text.trim() && !pending.length) || !canSend)
   return (
-    <div className="shrink-0 border-t border-border-subtle p-2.5">
-      <div className="rounded-lg border border-border-default bg-bg-app px-2.5 pb-2 pt-2.5 focus-within:border-accent">
+    <div className="pointer-events-auto">
+      <div className="assistant-float-surface rounded-[22px] border border-border-subtle px-2.5 pb-2 pt-3 shadow-[0_2px_5px_#0f172a14,0_8px_20px_-3px_#0f172a29] transition-colors focus-within:border-border-default dark:shadow-[0_2px_6px_#0000004d,0_8px_20px_-3px_#00000066]">
         {pending.length > 0 && <div className="mb-1.5 flex max-h-20 flex-wrap gap-1 overflow-auto">
           {pending.map((item, index) => <button key={index} type="button"
             className="inline-flex max-w-full items-center gap-1 rounded-md border border-border-subtle bg-bg-sidebar px-1.5 py-0.5 text-2xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
@@ -579,7 +579,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
         </div>}
         <textarea
           ref={textarea}
-          rows={3}
+          rows={2}
           maxLength={MAX_INPUT}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -607,7 +607,8 @@ const AssistantComposer = React.memo(function AssistantComposer({
             }
           }}
           placeholder={t.ai.assistantPlaceholder}
-          className="block min-h-16 w-full resize-none bg-transparent text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:outline-none"
+          aria-label={t.ai.assistantPlaceholder}
+          className="block max-h-[8.5em] min-h-[3em] w-full resize-none bg-transparent px-1 text-sm text-fg-primary placeholder:text-fg-muted focus:outline-none [field-sizing:content]"
         />
         {options.length > 0 && pending.length < MAX_ASSISTANT_CONTEXTS && <div className="max-h-28 overflow-auto rounded border border-border-subtle">
           {options.map((option, index) => <button key={JSON.stringify(option)} type="button"
@@ -615,7 +616,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
             onClick={() => choose(option)}>{assistantContextLabel(option)}</button>)}
         </div>}
         {!text && !busy && (pending.length > 0 || !hasMessages) && (
-          <div className="mb-1 flex flex-wrap gap-1">
+          <div className="mb-1 flex flex-wrap gap-1 px-1">
             {(pending.length ? [
               pending.some(({ context }) => context.kind === 'ciJob') ? t.ai.assistantDiagnose :
                 pending.some(({ context }) => context.kind === 'reflog') ? t.ai.assistantRecover : t.ai.assistantExplain,
@@ -627,27 +628,29 @@ const AssistantComposer = React.memo(function AssistantComposer({
             )}
           </div>
         )}
-        <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1">
-            <button type="button" title={t.ai.attachCurrent} aria-label={t.ai.attachCurrent}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40" onClick={attachCurrent}
-              disabled={!canAttachCurrent || pending.length >= MAX_ASSISTANT_CONTEXTS}><Plus className="h-3.5 w-3.5" /></button>
-            <div className="min-w-0 flex-1">
-              <AssistantModelControls repoKey={repoKey} busy={busy} />
-            </div>
+        <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+          <button type="button" title={t.ai.attachCurrent} aria-label={t.ai.attachCurrent}
+            className="ui-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40" onClick={attachCurrent}
+            disabled={!canAttachCurrent || pending.length >= MAX_ASSISTANT_CONTEXTS}><Plus className="h-4 w-4" /></button>
+          <div className="ml-auto min-w-0">
+            <AssistantModelControls repoKey={repoKey} busy={busy} />
           </div>
-          {busy ? (
-            <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>
-              <Square className="h-3.5 w-3.5" />
-            </Button>
-          ) : (
-            <Button size="xs" variant="primary" disabled={(!text.trim() && !pending.length) || !canSend} onClick={send} title={t.ai.send}>
-              <Send className="h-3.5 w-3.5" />
-            </Button>
-          )}
+          <AppTooltip side="top" content={busy ? t.ai.stop : t.ai.assistantSendShortcut}>
+            <button
+              type="button"
+              aria-label={busy ? t.ai.stop : t.ai.send}
+              aria-disabled={sendDisabled}
+              onClick={busy ? onStop : send}
+              className={cn(
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-elevated',
+                sendDisabled ? 'bg-bg-hover text-fg-muted' : 'ui-press bg-fg-primary text-bg-elevated hover:bg-fg-secondary'
+              )}
+            >
+              {busy ? <Square className="h-3 w-3 fill-current" /> : <ArrowUp className="h-4 w-4" strokeWidth={2.25} />}
+            </button>
+          </AppTooltip>
         </div>
       </div>
-      <p className="mt-1 text-2xs text-fg-subtle">{t.ai.assistantHint}</p>
     </div>
   )
 })
@@ -1018,17 +1021,17 @@ export function AssistantPanel() {
   const [isCompact, setIsCompact] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
-  const [showScrollTop, setShowScrollTop] = useState(false)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
 
   const turns = useMemo(() => buildTurns(messages), [messages])
+  const showOutlineRail = !repoDisabled && !isCompact && turns.length >= 2
 
   const updateScrollState = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
-    setShowScrollTop(el.scrollTop > 120)
     setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 120)
     const nodes = el.querySelectorAll<HTMLElement>('[data-turn-id]')
     if (nodes.length === 0) {
@@ -1079,6 +1082,9 @@ export function AssistantPanel() {
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
+    const composer = composerRef.current
+    let previousHeight = el.clientHeight
+    let previousComposerHeight = composer?.offsetHeight ?? 0
     let raf = 0
     const onScroll = () => {
       if (raf) return
@@ -1087,12 +1093,27 @@ export function AssistantPanel() {
         updateScrollState()
       })
     }
+    const observer = new ResizeObserver(() => {
+      const height = el.clientHeight
+      const composerHeight = composer?.offsetHeight ?? 0
+      bodyRef.current?.style.setProperty('--assistant-composer-height', `${composerHeight}px`)
+      const spaceLost = previousHeight - height + composerHeight - previousComposerHeight
+      if (spaceLost > 0 && el.scrollHeight - el.scrollTop - height <= spaceLost + 2) {
+        el.scrollTop = el.scrollHeight
+      }
+      previousHeight = height
+      previousComposerHeight = composerHeight
+      onScroll()
+    })
+    observer.observe(el)
+    if (composer) observer.observe(composer)
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => {
+      observer.disconnect()
       el.removeEventListener('scroll', onScroll)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [updateScrollState])
+  }, [repoDisabled, updateScrollState])
 
   const jumpToTurn = useCallback((turnId: string) => {
     const el = scrollRef.current
@@ -1104,10 +1125,6 @@ export function AssistantPanel() {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' })
       setActiveTurnId(turnId)
     }
-  }, [])
-
-  const scrollToTop = useCallback(() => {
-    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
   const scrollToBottom = useCallback(() => {
@@ -1297,8 +1314,10 @@ export function AssistantPanel() {
       )}
 
       <div ref={bodyRef} className="relative flex min-h-0 flex-1 overflow-hidden">
-        {!repoDisabled && !isCompact && turns.length >= 2 && (
-          <TurnOutlineRail turns={turns} activeTurnId={activeTurnId} onJump={jumpToTurn} />
+        {showOutlineRail && (
+          <div className="absolute left-0 top-0 z-10 flex [bottom:var(--assistant-composer-height,0px)]">
+            <TurnOutlineRail turns={turns} activeTurnId={activeTurnId} onJump={jumpToTurn} />
+          </div>
         )}
 
         {!repoDisabled && isCompact && outlineOpen && turns.length >= 2 && (
@@ -1310,90 +1329,81 @@ export function AssistantPanel() {
           />
         )}
 
-        <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-3 py-3">
-          {repoDisabled ? (
-            <p className="text-xs leading-relaxed text-fg-muted">{t.ai.generateRepoDisabled}</p>
-          ) : messages.length === 0 && loaded ? (
-            <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-              <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-accent-soft text-accent">
-                <Bot className="h-5 w-5" />
-              </div>
-              <h3 className="text-sm font-semibold text-fg-primary">{t.ai.assistantEmptyTitle}</h3>
-              <p className="mt-1.5 max-w-[260px] text-xs leading-relaxed text-fg-muted">
-                {t.ai.assistantEmpty}
-              </p>
+        <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="flex min-h-full flex-col">
+            <div className={cn('flex grow flex-col gap-4 px-3 py-3', showOutlineRail && 'pl-8')}>
+              {repoDisabled ? (
+                <p className="text-xs leading-relaxed text-fg-muted">{t.ai.generateRepoDisabled}</p>
+              ) : messages.length === 0 && loaded ? (
+                <div className="flex grow flex-col items-center justify-center px-6 text-center">
+                  <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-border-subtle bg-accent-soft text-accent">
+                    <Bot className="h-5 w-5" />
+                  </div>
+                  <h3 className="text-sm font-semibold text-fg-primary">{t.ai.assistantEmptyTitle}</h3>
+                  <p className="mt-1.5 max-w-[260px] text-xs leading-relaxed text-fg-muted">
+                    {t.ai.assistantEmpty}
+                  </p>
+                </div>
+              ) : (
+                messages.map((m) => (
+                  <div
+                    key={m.id}
+                    data-turn-id={m.role === 'user' ? m.id : undefined}
+                    className={m.role === 'user' ? 'scroll-mt-3' : undefined}
+                  >
+                    <MessageView
+                      message={m}
+                      planDisabled={busy || runningPlan}
+                      onRunPlan={handleRunPlan}
+                      onDismissPlan={dismissPlan}
+                      onResend={resend}
+                      onDiagnose={diagnose}
+                      onReference={openReference}
+                      onTerminal={insertTerminal}
+                      bareForgeReferences={canResolveBareForgeRef}
+                      ciLogReferences={canResolveCiLogRef}
+                      canRegenerate={m.role === 'assistant' && m === messages[messages.length - 1] && !busy && !runningPlan}
+                    />
+                  </div>
+                ))
+              )}
+              {busy && (
+                <div className="flex items-center gap-2 text-2xs text-fg-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                  {t.ai.assistantThinking}
+                </div>
+              )}
+              {error && <p className="text-xs leading-relaxed text-status-deleted [overflow-wrap:anywhere]">{error}</p>}
             </div>
-          ) : (
-            messages.map((m) => (
-              <div
-                key={m.id}
-                data-turn-id={m.role === 'user' ? m.id : undefined}
-                className={m.role === 'user' ? 'scroll-mt-3' : undefined}
-              >
-                <MessageView
-                  message={m}
-                  planDisabled={busy || runningPlan}
-                  onRunPlan={handleRunPlan}
-                  onDismissPlan={dismissPlan}
-                  onResend={resend}
-                  onDiagnose={diagnose}
-                  onReference={openReference}
-                  onTerminal={insertTerminal}
-                  bareForgeReferences={canResolveBareForgeRef}
-                  ciLogReferences={canResolveCiLogRef}
-                  canRegenerate={m.role === 'assistant' && m === messages[messages.length - 1] && !busy && !runningPlan}
+
+            {!repoDisabled && repoPath && (
+              // The sticky footer stays in the scroll flow so the last message can clear it.
+              <div ref={composerRef} className="pointer-events-none sticky bottom-0 z-20 shrink-0 px-3 pb-2.5">
+                {showScrollBottom && messages.length > 0 && (
+                  <button
+                    type="button"
+                    title={t.ai.assistantScrollBottom}
+                    aria-label={t.ai.assistantScrollBottom}
+                    onClick={scrollToBottom}
+                    className="assistant-float-surface pointer-events-auto absolute bottom-full left-1/2 mb-2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full border border-border-default text-fg-secondary shadow-[var(--shadow-island)] transition-colors hover:text-fg-primary"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <AssistantComposer
+                  key={`${repoKey}:${chat.activeThreadId ?? ''}`}
+                  repoKey={repoKey}
+                  repoPath={repoPath}
+                  busy={busy}
+                  canSend={loaded && !runningPlan && (!selection || Boolean(selection.model))}
+                  onSend={send}
+                  onStop={stop}
                 />
               </div>
-            ))
-          )}
-          {busy && (
-            <div className="flex items-center gap-2 text-2xs text-fg-muted">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-              {t.ai.assistantThinking}
-            </div>
-          )}
-          {error && <p className="text-xs leading-relaxed text-status-deleted [overflow-wrap:anywhere]">{error}</p>}
-        </div>
-
-        {(showScrollTop || showScrollBottom) && !repoDisabled && messages.length > 0 && (
-          <div className="absolute bottom-3 right-3 z-20 flex flex-col gap-1.5">
-            {showScrollTop && (
-              <button
-                type="button"
-                title={t.ai.assistantScrollTop}
-                aria-label={t.ai.assistantScrollTop}
-                onClick={scrollToTop}
-                className="assistant-float-surface flex h-7 w-7 items-center justify-center rounded-full border border-border-default text-fg-secondary shadow-popover transition-colors hover:text-fg-primary"
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-            )}
-            {showScrollBottom && (
-              <button
-                type="button"
-                title={t.ai.assistantScrollBottom}
-                aria-label={t.ai.assistantScrollBottom}
-                onClick={scrollToBottom}
-                className="assistant-float-surface flex h-7 w-7 items-center justify-center rounded-full border border-border-default text-fg-secondary shadow-popover transition-colors hover:text-fg-primary"
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
             )}
           </div>
-        )}
+        </div>
       </div>
-
-      {!repoDisabled && repoPath && (
-        <AssistantComposer
-          key={`${repoKey}:${chat.activeThreadId ?? ''}`}
-          repoKey={repoKey}
-          repoPath={repoPath}
-          busy={busy}
-          canSend={loaded && !runningPlan && (!selection || Boolean(selection.model))}
-          onSend={send}
-          onStop={stop}
-        />
-      )}
     </aside>
   )
 }
