@@ -2,6 +2,14 @@ export type ForgeProviderId = 'github' | 'gitee' | 'gitlab' | (string & {})
 
 export type ForgeItemStateFilter = 'open' | 'closed' | 'all'
 
+export type ForgeCloneSource = 'github' | 'gitee' | 'gitlab'
+
+export interface ForgeCloneRepository {
+  fullName: string
+  url: string
+  private: boolean
+}
+
 export interface ForgeRepoTarget {
   provider: ForgeProviderId
   providerLabel: string

@@ -1,6 +1,7 @@
 import type {
   ForgeAuthTestResult,
   ForgeChangedFile,
+  ForgeCloneRepository,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -176,6 +177,35 @@ function mapComment(raw: GiteeCommentRaw): ForgeComment {
 export class GiteeForgeProvider implements ForgeProvider {
   readonly id = 'gitee' as const
   readonly label = 'Gitee'
+
+  private getCloneToken(ctx: ForgeRequestContext): string {
+    const token = ctx.tokens.giteeToken.trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    return token
+  }
+
+  async getCloneConnection(ctx: ForgeRequestContext) {
+    const token = this.getCloneToken(ctx)
+    const origin = 'https://gitee.com'
+    const { login } = await forgeFetchJson<GiteeUser>(withTokenQuery(`${origin}/api/v5/user`, token), {
+      providerLabel: this.label, hasToken: true, redirect: 'error'
+    })
+    if (!login) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    return { origin, username: login, token }
+  }
+
+  async listCloneRepositories(page: number, ctx: ForgeRequestContext): Promise<ForgeListPage<ForgeCloneRepository>> {
+    const origin = 'https://gitee.com'
+    const endpoint = `${origin}/api/v5/user/repos?type=all&sort=full_name&per_page=50&page=${page}`
+    const repos = await forgeFetchJson<Array<{ full_name: string; private: boolean }>>(
+      withTokenQuery(endpoint, this.getCloneToken(ctx)),
+      { providerLabel: this.label, hasToken: true, redirect: 'error' }
+    )
+    return {
+      items: repos.map((repo) => ({ fullName: repo.full_name, url: `${origin}/${repo.full_name}.git`, private: repo.private })),
+      nextPage: repos.length === 50 ? page + 1 : null
+    }
+  }
 
   matchRemote(remoteName: string, remoteUrl: string): ForgeRepoTarget | null {
     const parsed = parseGitRemoteUrl(remoteUrl)

@@ -8,6 +8,7 @@ import type {
   ForgeCiRunAction,
   ForgeCiRunDetail,
   ForgeCiStatus,
+  ForgeCloneRepository,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -258,6 +259,33 @@ function mapNote(raw: GlNoteRaw): ForgeComment {
 export class GitLabForgeProvider implements ForgeProvider {
   readonly id = 'gitlab' as const
   readonly label = 'GitLab'
+
+  async getCloneConnection(ctx: ForgeRequestContext) {
+    const token = ctx.tokens.gitlabToken.trim()
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    const host = Array.from(parseCustomGitLabHosts(ctx.tokens.gitlabHosts))[0] ?? 'gitlab.com'
+    const url = new URL(`https://${host}`)
+    if (!url.hostname || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('Invalid GitLab host')
+    }
+    return { origin: url.origin, username: 'oauth2', token }
+  }
+
+  async listCloneRepositories(page: number, ctx: ForgeRequestContext): Promise<ForgeListPage<ForgeCloneRepository>> {
+    const { origin, token } = await this.getCloneConnection(ctx)
+    const repos = await forgeFetchJson<Array<{ path_with_namespace: string; visibility: string }>>(
+      `${origin}/api/v4/projects?membership=true&order_by=last_activity_at&sort=desc&per_page=50&page=${page}`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: true, redirect: 'error' }
+    )
+    return {
+      items: repos.map((repo) => ({
+        fullName: repo.path_with_namespace,
+        url: `${origin}/${repo.path_with_namespace}.git`,
+        private: repo.visibility === 'private'
+      })),
+      nextPage: repos.length === 50 ? page + 1 : null
+    }
+  }
 
   matchRemote(
     remoteName: string,

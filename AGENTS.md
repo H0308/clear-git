@@ -19,6 +19,7 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 - 渲染进程隔离：`contextIsolation: true`、`nodeIntegration: false`；所有宿主操作必须经 `src/shared/ipc.ts` → `src/preload/index.ts` → `src/main/ipc/register.ts`。
 - 主进程重载：Vite HMR 仅热重载 `src/renderer/`；修改 `src/main/` 或 `src/preload/` 后须重启 `pnpm dev` 重新编译 `out/main/` 与 `out/preload/`。
 - Git 命令执行：所有 Git CLI 调用必须经 `GitExecutor`（`src/main/git/executor.ts`）以 `spawn` 参数数组执行；读操作带 `--no-optional-locks`，`RepoTaskScheduler` 按仓库串行化写操作。
+- 托管仓库选择复用 GitHub、Gitee 和 GitLab 的现有令牌配置，GitHub 还可使用本机 GitHub CLI 凭据。克隆所选仓库时，凭据仅用于该仓库的 HTTPS 请求，不写入远程地址或命令日志。
 - 文件系统安全：`RepoFsService`（`src/main/fs/service.ts`）必须强制仓库根目录路径包含校验、拒绝写入 `.git/`，并保留 `expectedMtimeMs` 乐观并发检查。
 - AI 助手边界：供应商凭据仅保留在主进程，使用 `src/main/ai/secrets.ts` 加密存储；Git 写操作须先提交用户审阅，确认后复用应用既有 IPC 操作。
 

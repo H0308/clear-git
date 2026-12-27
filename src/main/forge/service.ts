@@ -5,6 +5,7 @@ import type {
   ForgeCiRun,
   ForgeCiRunAction,
   ForgeCiRunDetail,
+  ForgeCloneSource,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -54,6 +55,27 @@ export class ForgeService {
       throw new Error(`Unsupported forge provider: ${id}`)
     }
     return found
+  }
+
+  listCloneRepositories(source: ForgeCloneSource, page: number, tokens: ForgeTokensConfig) {
+    const provider = this.getProvider(source)
+    if (!provider.listCloneRepositories || !Number.isSafeInteger(page) || page < 1) {
+      throw new Error('Invalid repository list request')
+    }
+    return provider.listCloneRepositories(page, { tokens })
+  }
+
+  async prepareClone(source: ForgeCloneSource, fullName: string, expectedUrl: string, tokens: ForgeTokensConfig) {
+    if (typeof fullName !== 'string' || !/^(?:[\w.-]+\/)+[\w.-]+$/.test(fullName) ||
+        fullName.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new Error('Invalid repository name')
+    }
+    const provider = this.getProvider(source)
+    if (!provider.getCloneConnection) throw new Error('Unsupported repository clone provider')
+    const { origin, username, token } = await provider.getCloneConnection({ tokens })
+    const url = `${origin}/${fullName}.git`
+    if (url !== expectedUrl) throw new Error(`FORGE_API_ERROR:${provider.label}:Repository host changed. Select the repository again.`)
+    return { url, auth: { username, token } }
   }
 
   /**

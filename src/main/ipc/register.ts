@@ -23,6 +23,7 @@ import type {
 import type {
   ForgeCiListQuery,
   ForgeCiRunAction,
+  ForgeCloneSource,
   ForgeCreateIssueInput,
   ForgeListQuery,
   ForgeProviderId,
@@ -280,6 +281,19 @@ export function registerIpcHandlers(
 
   ipcMain.handle('repo:clone', (_e, url: string, parentDir: string, folderName?: string) =>
     wrapIpc(() => gitService.cloneRepo(url, parentDir, folderName))
+  )
+
+  ipcMain.handle('forge:listCloneRepositories', (_e, source: ForgeCloneSource, page: number) =>
+    wrapIpc(() => forgeService.listCloneRepositories(source, page, settingsStore.get().forgeTokens))
+  )
+
+  ipcMain.handle(
+    'forge:cloneRepository',
+    (_e, source: ForgeCloneSource, fullName: string, expectedUrl: string, parentDir: string, folderName?: string) =>
+      wrapIpc(async () => {
+        const { url, auth } = await forgeService.prepareClone(source, fullName, expectedUrl, settingsStore.get().forgeTokens)
+        return gitService.cloneRepo(url, parentDir, folderName, auth)
+      })
   )
 
   ipcMain.handle('repo:init', (_e, targetDir: string, initialBranch?: string) =>

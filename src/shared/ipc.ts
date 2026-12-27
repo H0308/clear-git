@@ -48,6 +48,8 @@ import type {
   ForgeCiRun,
   ForgeCiRunAction,
   ForgeCiRunDetail,
+  ForgeCloneRepository,
+  ForgeCloneSource,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -290,6 +292,10 @@ export interface GitDesktopAPI {
   ) => Promise<IpcResult<{ size: number; lineCount: number; mtimeMs: number }>>
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) PR & Issue operations
+  listForgeCloneRepositories: (source: ForgeCloneSource, page: number) => Promise<IpcResult<ForgeListPage<ForgeCloneRepository>>>
+  cloneForgeRepository: (
+    source: ForgeCloneSource, fullName: string, url: string, parentDir: string, folderName?: string
+  ) => Promise<IpcResult<RepoSummary>>
   /** `remoteDetails`: remotes already fetched via getRefs (skips a second full ref listing) */
   forgeDetectRepo: (
     repoPath: string,

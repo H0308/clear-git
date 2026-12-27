@@ -9,6 +9,7 @@ import type {
   ForgeCiRunAction,
   ForgeCiRunDetail,
   ForgeCiStatus,
+  ForgeCloneRepository,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -337,6 +338,24 @@ function mapComment(raw: GhCommentRaw): ForgeComment {
 export class GitHubForgeProvider implements ForgeProvider {
   readonly id = 'github' as const
   readonly label = 'GitHub'
+
+  async getCloneConnection(ctx: ForgeRequestContext) {
+    const token = resolveGitHubToken(ctx)
+    if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
+    return { origin: 'https://github.com', username: 'x-access-token', token }
+  }
+
+  async listCloneRepositories(page: number, ctx: ForgeRequestContext): Promise<ForgeListPage<ForgeCloneRepository>> {
+    const { origin, token } = await this.getCloneConnection(ctx)
+    const repos = await forgeFetchJson<Array<{ full_name: string; private: boolean }>>(
+      `https://api.github.com/user/repos?sort=pushed&per_page=50&page=${page}`,
+      { providerLabel: this.label, headers: buildHeaders(token), hasToken: true, redirect: 'error' }
+    )
+    return {
+      items: repos.map((repo) => ({ fullName: repo.full_name, url: `${origin}/${repo.full_name}.git`, private: repo.private })),
+      nextPage: repos.length === 50 ? page + 1 : null
+    }
+  }
 
   matchRemote(remoteName: string, remoteUrl: string): ForgeRepoTarget | null {
     const parsed = parseGitRemoteUrl(remoteUrl)

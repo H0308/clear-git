@@ -33,6 +33,9 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppCheckbox, AppSelect, Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { SettingsModal } from '@renderer/components/modals/SettingsModal'
+import { ForgeRepositoryPicker } from '@renderer/components/modals/ForgeRepositoryPicker'
+import type { ForgeCloneRepository, ForgeCloneSource } from '@shared/forge-types'
+import type { FriendlyGitError } from '@shared/error-codes'
 import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
 import { cn } from '@renderer/utils/cn'
 
@@ -1070,40 +1073,54 @@ function StashBranchModal() {
 }
 
 function CloneRepoModal() {
-  const { t, fmt } = useI18n()
+  const { t, fmt, locale } = useI18n()
   const open = useAppStore((s) => s.cloneModalOpen)
   const setOpen = useAppStore((s) => s.setCloneModalOpen)
+  const setSettingsOpen = useAppStore((s) => s.setSettingsModalOpen)
   const addRepository = useAppStore((s) => s.addRepository)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
 
   const [url, setUrl] = useState('')
+  const [showForgeRepos, setShowForgeRepos] = useState(false)
+  const [selectedRepo, setSelectedRepo] = useState<{ source: ForgeCloneSource; repo: ForgeCloneRepository } | null>(null)
   const [parentDir, setParentDir] = useState('')
   const [folderName, setFolderName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [cloneError, setCloneError] = useState<FriendlyGitError | null>(null)
 
   // 克隆在后台进行时重新打开窗口，保留正在克隆的地址与执行中状态，而不是清空成新表单。
   useEffect(() => {
     if (open && !busy) {
       setUrl('')
+      setSelectedRepo(null)
+      setShowForgeRepos(false)
       setParentDir('')
       setFolderName('')
+      setCloneError(null)
     }
   }, [open])
 
   const browseParent = async () => {
     const dir = await window.gitDesktop.pickRepoFolder()
-    if (dir) setParentDir(dir)
+    if (dir) {
+      setParentDir(dir)
+      setCloneError(null)
+    }
   }
 
   const submit = async () => {
     if (busy || !url.trim() || !parentDir.trim()) return
     setBusy(true)
+    setCloneError(null)
     try {
-      const res = await window.gitDesktop.cloneRepo(
-        url.trim(),
-        parentDir.trim(),
-        folderName.trim() || undefined
-      )
+      const destination = parentDir.trim()
+      const name = folderName.trim() || undefined
+      const res = selectedRepo
+        ? await window.gitDesktop.cloneForgeRepository(
+            selectedRepo.source, selectedRepo.repo.fullName, selectedRepo.repo.url, destination, name
+          )
+        : await window.gitDesktop.cloneRepo(url.trim(), destination, name)
+      if (!res.ok && res.error) setCloneError(res.error)
       if (handleGitResult(res, fmt(t.toast.repoCloned, { name: res.data?.name || '' })) && res.data) {
         setOpen(false)
         await addRepository(res.data.path)
@@ -1118,80 +1135,140 @@ function CloneRepoModal() {
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
         <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <Download className="h-4 w-4 text-accent" />
-            {t.modals.cloneTitle}
-          </Dialog.Title>
+          <Dialog.Content className={cn(
+            contentCls,
+            'flex max-h-full min-w-0 flex-col overflow-hidden',
+            showForgeRepos && 'max-w-[900px]'
+          )}>
+            <Dialog.Title className="flex shrink-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Download className="h-4 w-4 text-accent" />
+              {t.modals.cloneTitle}
+            </Dialog.Title>
 
-          <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
-            <div>
-              <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                {t.modals.cloneUrlLabel}
-              </label>
-              <input
-                autoFocus
-                type="text"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder={t.modals.cloneUrlPlaceholder}
-                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-              />
-            </div>
+            <div className={cn(
+              'mt-4 min-h-0 overflow-y-auto',
+              showForgeRepos && 'grid gap-4 min-[760px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]'
+            )}>
+              <div className="min-w-0">
+                <fieldset disabled={busy} className={cn('space-y-3', formFieldsetCls)}>
+                  <div>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                      <label htmlFor="clone-repo-url" className="text-2xs font-medium text-fg-secondary">
+                        {t.modals.cloneUrlLabel}
+                      </label>
+                      <Button
+                        size="xs"
+                        aria-expanded={showForgeRepos}
+                        aria-controls={showForgeRepos ? 'clone-forge-repositories' : undefined}
+                        onClick={() => setShowForgeRepos((open) => !open)}
+                      >
+                        {t.modals.cloneFromForge}
+                      </Button>
+                    </div>
+                    <input
+                      id="clone-repo-url"
+                      autoFocus
+                      type="text"
+                      value={url}
+                      onChange={(e) => {
+                        setUrl(e.target.value)
+                        setSelectedRepo(null)
+                        setCloneError(null)
+                      }}
+                      placeholder={t.modals.cloneUrlPlaceholder}
+                      className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                    />
+                  </div>
 
-            <div>
-              <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                {t.modals.cloneParentLabel}
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={parentDir}
-                  onChange={(e) => setParentDir(e.target.value)}
-                  className="flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-                />
-                <Button onClick={() => void browseParent()}>
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  {t.modals.chooseFolder}
-                </Button>
+                  <div>
+                    <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                      {t.modals.cloneParentLabel}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={parentDir}
+                        onChange={(e) => {
+                          setParentDir(e.target.value)
+                          setCloneError(null)
+                        }}
+                        className="min-w-0 flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                      />
+                      <Button className="shrink-0" onClick={() => void browseParent()}>
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        {t.modals.chooseFolder}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                      {t.modals.cloneFolderLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={folderName}
+                      onChange={(e) => {
+                        setFolderName(e.target.value)
+                        setCloneError(null)
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                      className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+                    />
+                  </div>
+                </fieldset>
+
+                {cloneError && (
+                  <div role="alert" className="mt-3 space-y-1 break-words text-xs text-status-deleted">
+                    <p className="font-medium">{locale === 'en-US' ? cloneError.titleEn : cloneError.titleZh}</p>
+                    <p>{locale === 'en-US' ? cloneError.hintEn : cloneError.hintZh}</p>
+                  </div>
+                )}
+
+                {busy && (
+                  <BusyHint
+                    layout="block"
+                    text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskClone })}
+                    onViewProgress={() => setOpen(false)}
+                  />
+                )}
               </div>
+              {showForgeRepos && (
+                <section
+                  id="clone-forge-repositories"
+                  aria-label={t.modals.cloneFromForge}
+                  className="h-[clamp(240px,52vh,480px)] min-w-0 min-[760px]:h-[clamp(300px,64vh,520px)]"
+                >
+                  <ForgeRepositoryPicker
+                    selectedUrl={selectedRepo?.repo.url}
+                    disabled={busy}
+                    onSelect={(source, repo) => {
+                      setSelectedRepo({ source, repo })
+                      setUrl(repo.url)
+                      setCloneError(null)
+                    }}
+                    onOpenSettings={() => {
+                      setOpen(false)
+                      setSettingsOpen(true, 'forge')
+                    }}
+                  />
+                </section>
+              )}
             </div>
 
-            <div>
-              <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                {t.modals.cloneFolderLabel}
-              </label>
-              <input
-                type="text"
-                value={folderName}
-                onChange={(e) => setFolderName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void submit()}
-                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
-              />
+            <div className={cn(footerCls, 'shrink-0')}>
+              <Button onClick={() => setOpen(false)}>
+                {busy ? t.modals.runInBackground : t.modals.cancel}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!url.trim() || !parentDir.trim()}
+                loading={busy}
+                onClick={() => void submit()}
+              >
+                {t.modals.confirm}
+              </Button>
             </div>
-          </fieldset>
-
-          {busy && (
-            <BusyHint
-              layout="block"
-              text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskClone })}
-              onViewProgress={() => setOpen(false)}
-            />
-          )}
-
-          <div className={footerCls}>
-            <Button onClick={() => setOpen(false)}>
-              {busy ? t.modals.runInBackground : t.modals.cancel}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!url.trim() || !parentDir.trim()}
-              loading={busy}
-              onClick={() => void submit()}
-            >
-              {t.modals.confirm}
-            </Button>
-          </div>
           </Dialog.Content>
         </div>
       </Dialog.Portal>

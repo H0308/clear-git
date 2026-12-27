@@ -168,6 +168,9 @@ const api: GitDesktopAPI = {
   forgeListProtectedBranchRefs: (remotes) => ipcRenderer.invoke('forge:listProtectedBranchRefs', remotes),
   forgeTestAuth: (provider, token, host) =>
     ipcRenderer.invoke('forge:testAuth', provider, token, host),
+  listForgeCloneRepositories: (source, page) => ipcRenderer.invoke('forge:listCloneRepositories', source, page),
+  cloneForgeRepository: (source, fullName, url, parentDir, folderName) =>
+    ipcRenderer.invoke('forge:cloneRepository', source, fullName, url, parentDir, folderName),
   forgeListPullRequests: (target, query) =>
     ipcRenderer.invoke('forge:listPullRequests', target, query),
   forgeGetPullRequestDetail: (target, number) =>

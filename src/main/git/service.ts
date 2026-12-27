@@ -42,7 +42,7 @@ import type {
   WorktreeInfo
 } from '@shared/git-types'
 import { resolveSafeRepoPath } from '../fs/path-guard'
-import { GitCommandError, GitExecutor, GitReadCanceledError, type GitExecResult } from './executor'
+import { GitCommandError, GitExecutor, GitReadCanceledError, type GitCloneAuth, type GitExecResult } from './executor'
 import { RepoTaskScheduler } from './scheduler'
 import { parsePorcelainV2Status } from './parsers/status'
 import {
@@ -1882,7 +1882,7 @@ export class GitService {
     })
   }
 
-  async cloneRepo(url: string, parentDir: string, folderName?: string): Promise<RepoSummary> {
+  async cloneRepo(url: string, parentDir: string, folderName?: string, cloneAuth?: GitCloneAuth): Promise<RepoSummary> {
     const cleanUrl = assertValidRefToken(url, 'repository URL')
     const derived =
       folderName?.trim() ||
@@ -1905,6 +1905,7 @@ export class GitService {
     await this.executor.exec({
       cwd: resolvedParent,
       args: ['clone', '--', cleanUrl, targetPath],
+      cloneAuth,
       isWrite: true,
       timeoutMs: NETWORK_GIT_TIMEOUT_MS
     })

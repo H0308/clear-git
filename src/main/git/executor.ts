@@ -17,6 +17,11 @@ interface ForegroundChild {
 
 const normRepoKey = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
 
+export interface GitCloneAuth {
+  username: string
+  token: string
+}
+
 export interface GitExecOptions {
   cwd: string
   args: string[]
@@ -26,6 +31,7 @@ export interface GitExecOptions {
   maxOutputBytes?: number
   timeoutMs?: number
   skipLog?: boolean
+  cloneAuth?: GitCloneAuth
 }
 
 export interface GitExecResult {
@@ -189,7 +195,8 @@ export class GitExecutor {
       allowNonZeroExit = false,
       maxOutputBytes = 12 * 1024 * 1024,
       timeoutMs,
-      skipLog = false
+      skipLog = false,
+      cloneAuth
     } = options
 
     const prefixArgs = ['-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=utf-8']
@@ -197,6 +204,41 @@ export class GitExecutor {
       prefixArgs.unshift('--no-optional-locks')
     }
     const finalArgs = [...prefixArgs, ...args]
+    let encodedCloneAuth = ''
+    const cloneEnv: NodeJS.ProcessEnv = {}
+    if (cloneAuth) {
+      const url = args[2]
+      const endpoint = url ? new URL(url) : null
+      if (args[0] !== 'clone' || args[1] !== '--' || !endpoint || endpoint.protocol !== 'https:' ||
+          endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+          !endpoint.pathname.endsWith('.git')) {
+        throw new Error('Repository credentials require a clean HTTPS clone URL')
+      }
+      encodedCloneAuth = Buffer.from(`${cloneAuth.username}:${cloneAuth.token}`, 'utf8').toString('base64')
+      const configured = Number(process.env.GIT_CONFIG_COUNT ?? 0)
+      const offset = Number.isSafeInteger(configured) && configured >= 0 ? configured : 0
+      const config = [
+        [`http.${url}.extraHeader`, ''],
+        [`http.${url}.extraHeader`, `Authorization: Basic ${encodedCloneAuth}`],
+        [`http.${url}.followRedirects`, 'false'],
+        [`http.${url}.sslVerify`, 'true']
+      ]
+      config.forEach(([key, value], index) => {
+        cloneEnv[`GIT_CONFIG_KEY_${offset + index}`] = key
+        cloneEnv[`GIT_CONFIG_VALUE_${offset + index}`] = value
+      })
+      cloneEnv.GIT_CONFIG_COUNT = String(offset + config.length)
+      cloneEnv.GIT_TRACE_CURL = '0'
+      cloneEnv.GIT_CURL_VERBOSE = '0'
+      cloneEnv.GIT_TRACE2 = '0'
+      cloneEnv.GIT_TRACE2_EVENT = '0'
+      cloneEnv.GIT_TRACE2_PERF = '0'
+      cloneEnv.GIT_TRACE2_CONFIG_PARAMS = ''
+      cloneEnv.GIT_TRACE2_ENV_VARS = ''
+    }
+    const redactCloneOutput = (text: string) => cloneAuth
+      ? text.replaceAll(cloneAuth.token, '[REDACTED]').replaceAll(encodedCloneAuth, '[REDACTED]')
+      : text
     const displayArgs = finalArgs.map(redactSecrets)
     const displayCommand = `git ${displayArgs.map(formatArgForDisplay).join(' ')}`
     const startedAt = Date.now()
@@ -225,6 +267,7 @@ export class GitExecutor {
         windowsHide: true,
         env: {
           ...process.env,
+          ...cloneEnv,
           GIT_PAGER: 'cat',
           GIT_TERMINAL_PROMPT: '0'
         }
@@ -248,7 +291,7 @@ export class GitExecutor {
 
       // Live output for logged commands: decoded incrementally (multi-byte safe), progress lines
       // collapsed, tail-capped, and pushed to the log at most every LIVE_LOG_INTERVAL_MS while running.
-      const live = skipLog
+      const live = skipLog || cloneAuth
         ? null
         : {
             out: '',
@@ -443,8 +486,8 @@ export class GitExecutor {
         stopLive()
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
-        const stdout = Buffer.concat(stdoutChunks).toString('utf-8')
-        const stderr = Buffer.concat(stderrChunks).toString('utf-8')
+        const stdout = redactCloneOutput(Buffer.concat(stdoutChunks).toString('utf-8'))
+        const stderr = redactCloneOutput(Buffer.concat(stderrChunks).toString('utf-8'))
         const ok = exitCode === 0 || allowNonZeroExit
 
         if (!skipLog) {

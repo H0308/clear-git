@@ -5,6 +5,7 @@ import type {
   ForgeCiRun,
   ForgeCiRunAction,
   ForgeCiRunDetail,
+  ForgeCloneRepository,
   ForgeComment,
   ForgeCreateIssueInput,
   ForgeIssue,
@@ -24,6 +25,12 @@ export interface ForgeRequestContext {
   tokens: ForgeTokensConfig
 }
 
+export interface ForgeCloneConnection {
+  origin: string
+  username: string
+  token: string
+}
+
 /**
  * Pluggable forge adapter contract.
  * Adding another Git hosting platform (e.g. Bitbucket, Gitea, Forgejo, GitCode)
@@ -40,6 +47,9 @@ export interface ForgeProvider {
   ): ForgeRepoTarget | null
 
   listProtectedBranches?(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]>
+
+  listCloneRepositories?(page: number, ctx: ForgeRequestContext): Promise<ForgeListPage<ForgeCloneRepository>>
+  getCloneConnection?(ctx: ForgeRequestContext): Promise<ForgeCloneConnection>
 
   testAuth(
     ctx: ForgeRequestContext,
