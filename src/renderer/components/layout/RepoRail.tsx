@@ -25,16 +25,17 @@ import {
   useRepoNavData
 } from './repoNavShared'
 
-const RAIL_COLLAPSED_WIDTH = 54
+export const RAIL_COLLAPSED_WIDTH = 54
 
 interface RepoRailProps {
   expandedWidth?: number
+  maxExpandedWidth?: string
   dragging?: boolean
   animateEnter?: boolean
 }
 
 export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail(
-  { expandedWidth = 228, dragging = false, animateEnter = false },
+  { expandedWidth = 228, maxExpandedWidth, dragging = false, animateEnter = false },
   ref
 ) {
   const { t, fmt } = useI18n()
@@ -219,7 +220,10 @@ export const RepoRail = forwardRef<HTMLElement, RepoRailProps>(function RepoRail
   return (
     <aside
       ref={asideRef}
-      style={{ width: collapsed ? RAIL_COLLAPSED_WIDTH : expandedWidth }}
+      style={{
+        width: collapsed ? RAIL_COLLAPSED_WIDTH : expandedWidth,
+        maxWidth: collapsed ? undefined : maxExpandedWidth
+      }}
       className={cn(
         'flex h-full shrink-0 flex-col overflow-hidden',
         !dragging && 'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',

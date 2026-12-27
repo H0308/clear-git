@@ -3,7 +3,7 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { Compass, Download, FolderPlus, Plus } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { RepoRail } from '@renderer/components/layout/RepoRail'
+import { RAIL_COLLAPSED_WIDTH, RepoRail } from '@renderer/components/layout/RepoRail'
 import { RepoTabs } from '@renderer/components/layout/RepoTabs'
 import { RepoSidebar } from '@renderer/components/layout/RepoSidebar'
 import { TopToolbar } from '@renderer/components/layout/TopToolbar'
@@ -29,13 +29,8 @@ const ASSISTANT_MIN_WIDTH = 260
 const ASSISTANT_MAX_WIDTH = 600
 /** Cap relative to the window so narrow windows keep a usable main view */
 const ASSISTANT_MAX_VW = 35
-/** Main view width the assistant yields to: changes list (212) + handle + ~320px of diff */
+/** Preferred workspace width, enough for the changes list, resize handle and about 320px of diff */
 const MAIN_VIEW_PREFERRED_WIDTH = 540
-/**
- * Basis = preferred width with a near-zero shrink factor: when space runs out the assistant
- * (shrink 1) gives way first down to its minimum, and only then does the main view shrink.
- */
-const MAIN_VIEW_FLEX: React.CSSProperties = { flex: `1 0.001 ${MAIN_VIEW_PREFERRED_WIDTH}px` }
 
 const assistantWidthCss = (width: number) =>
   `clamp(${ASSISTANT_MIN_WIDTH}px, ${width}px, ${ASSISTANT_MAX_VW}vw)`
@@ -212,7 +207,7 @@ export function App() {
   const startAssistantResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     const startX = e.clientX
-    // Start from the rendered width: the vw cap can hold it below the stored value
+    // Start from the rendered width, which may be smaller than the saved preference.
     const startW = assistantElRef.current?.getBoundingClientRect().width ?? assistantWidth
     // Past the main view's preferred width the flex layout would not let the panel grow anyway
     const mainW = mainViewRef.current?.getBoundingClientRect().width ?? MAIN_VIEW_PREFERRED_WIDTH
@@ -224,7 +219,7 @@ export function App() {
     setDraggingAssistant(true)
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
-    let latestW = Math.round(startW)
+    let latestW = Math.max(ASSISTANT_MIN_WIDTH, Math.round(startW))
     let rafId = 0
 
     const applyWidth = () => {
@@ -409,9 +404,21 @@ export function App() {
   // All hooks stay above the `!initialized` early return below (Rules of Hooks).
   const protectedBranches = useProtectedBranches(activeRepoPath)
   const isIslands = settings.layoutMode === 'islands'
+  const assistantGap = isIslands ? '0.5rem' : '0px'
   const railCollapsed = Boolean(settings.railCollapsed)
   const sidebarCollapsed = Boolean(settings.sidebarCollapsed)
   const useRepoTabs = settings.repoNavPosition === 'tabs'
+  const assistantVisible = assistantOpen && aiEnabled
+  const expandedRail = !useRepoTabs && !railCollapsed
+  const expandedNavCount = Number(expandedRail) + Number(!sidebarCollapsed)
+  let navigationMaxWidth: string | undefined
+  if (activeRepoPath && expandedNavCount > 0) {
+    const collapsedRailWidth = !useRepoTabs && railCollapsed ? RAIL_COLLAPSED_WIDTH : 0
+    const reservedWidth =
+      MAIN_VIEW_PREFERRED_WIDTH + collapsedRailWidth + (assistantVisible ? ASSISTANT_MIN_WIDTH : 0)
+    const gaps = isIslands ? '2.5rem' : '1px'
+    navigationMaxWidth = `max(120px, calc((100vw - ${reservedWidth}px - ${gaps}) / ${expandedNavCount}))`
+  }
 
   // Track user-initiated switches between left rail and top tabs (skip initial settings hydration).
   const [prevUseRepoTabs, setPrevUseRepoTabs] = useState<boolean | null>(null)
@@ -447,6 +454,7 @@ export function App() {
               <RepoRail
                 ref={railElRef}
                 expandedWidth={railWidth}
+                maxExpandedWidth={navigationMaxWidth}
                 dragging={draggingRail}
                 animateEnter={animateNavEnter}
               />
@@ -526,7 +534,7 @@ export function App() {
               {/* Smoothly animated collapsible & resizable RepoSidebar */}
               <div
                 ref={sidebarOuterRef}
-                style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
+                style={{ width: sidebarCollapsed ? 0 : sidebarWidth, maxWidth: navigationMaxWidth }}
                 className={cn(
                   'h-full shrink-0 overflow-x-clip overflow-y-visible',
                   !draggingSidebar &&
@@ -535,7 +543,7 @@ export function App() {
               >
                 <div
                   ref={sidebarInnerRef}
-                  style={{ width: sidebarWidth }}
+                  style={{ width: sidebarWidth, maxWidth: navigationMaxWidth }}
                   className={cn(
                     'h-full transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
                     sidebarCollapsed
@@ -573,67 +581,72 @@ export function App() {
                 )}
               </div>
 
-              {/* Main workspace view */}
-              <div ref={mainViewRef} className="min-w-0 h-full" style={MAIN_VIEW_FLEX}>
-                <div key={activeView} className="ui-view-enter h-full w-full">
-                  {activeView === 'changes' ? (
-                    <ChangesView />
-                  ) : activeView === 'history' ? (
-                    <HistoryView />
-                  ) : activeView === 'files' ? (
-                    <FilesView key={activeRepoPath} />
-                  ) : activeView === 'stash' ? (
-                    <StashView />
-                  ) : activeView === 'reflog' ? (
-                    <ReflogView />
-                  ) : activeView === 'prs' ? (
-                    <ForgeView kind="pr" />
-                  ) : activeView === 'issues' ? (
-                    <ForgeView kind="issue" />
-                  ) : activeView === 'ci' ? (
-                    <CiView />
-                  ) : (
-                    <FileHistoryView />
-                  )}
-                </div>
-              </div>
-
-              {/* Zone 3b: AI assistant side panel */}
-              {assistantOpen && aiEnabled && (
-                <>
-                  {/* Resize handle / Islands gap between main workspace and the assistant */}
-                  <div
-                    role="separator"
-                    aria-orientation="vertical"
-                    onPointerDown={startAssistantResize}
-                    className={cn(
-                      'group relative z-20 shrink-0 cursor-col-resize select-none',
-                      isIslands
-                        ? 'w-2 bg-transparent'
-                        : 'w-0 before:absolute before:inset-y-0 before:-left-[3px] before:-right-[4px] before:content-[""]'
+              <div className="flex min-w-0 flex-1">
+                {/* Main workspace view */}
+                <div ref={mainViewRef} className="h-full min-w-0 flex-1">
+                  <div key={activeView} className="ui-view-enter h-full w-full">
+                    {activeView === 'changes' ? (
+                      <ChangesView />
+                    ) : activeView === 'history' ? (
+                      <HistoryView />
+                    ) : activeView === 'files' ? (
+                      <FilesView key={activeRepoPath} />
+                    ) : activeView === 'stash' ? (
+                      <StashView />
+                    ) : activeView === 'reflog' ? (
+                      <ReflogView />
+                    ) : activeView === 'prs' ? (
+                      <ForgeView kind="pr" />
+                    ) : activeView === 'issues' ? (
+                      <ForgeView kind="issue" />
+                    ) : activeView === 'ci' ? (
+                      <CiView />
+                    ) : (
+                      <FileHistoryView />
                     )}
-                  >
-                    <span
+                  </div>
+                </div>
+
+                {/* Zone 3b: AI assistant side panel */}
+                {assistantVisible && (
+                  <>
+                    {/* Resize handle / Islands gap between main workspace and the assistant */}
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      onPointerDown={startAssistantResize}
+                      style={{ width: assistantGap }}
                       className={cn(
-                        'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
-                        isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
-                        draggingAssistant ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                        'group relative z-20 shrink-0 cursor-col-resize select-none',
+                        isIslands
+                          ? 'bg-transparent'
+                          : 'before:absolute before:inset-y-0 before:-left-[3px] before:-right-[4px] before:content-[""]'
                       )}
-                    />
-                  </div>
-                  <div
-                    ref={assistantElRef}
-                    // Shrinks (down to the minimum) before the main view does, see MAIN_VIEW_FLEX
-                    className="h-full"
-                    style={{
-                      width: assistantWidthCss(assistantWidth),
-                      minWidth: ASSISTANT_MIN_WIDTH
-                    }}
-                  >
-                    <AssistantPanel />
-                  </div>
-                </>
-              )}
+                    >
+                      <span
+                        className={cn(
+                          'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
+                          isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
+                          draggingAssistant ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                        )}
+                      />
+                    </div>
+                    <div
+                      ref={assistantElRef}
+                      className="h-full shrink-0"
+                      style={{
+                        width: assistantWidthCss(assistantWidth),
+                        maxWidth: `min(
+                          calc(100% - ${assistantGap}),
+                          max(${ASSISTANT_MIN_WIDTH}px, calc(100% - ${assistantGap} - ${MAIN_VIEW_PREFERRED_WIDTH}px))
+                        )`
+                      }}
+                    >
+                      <AssistantPanel />
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
