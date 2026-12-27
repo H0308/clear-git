@@ -1901,7 +1901,17 @@ export class GitService {
     if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
       throw new Error('PATH_ESCAPE: clone folder escapes selected parent directory')
     }
-    mkdirSync(resolvedParent, { recursive: true })
+    try {
+      const parent = statSync(resolvedParent, { throwIfNoEntry: false })
+      if (!parent) {
+        mkdirSync(resolvedParent, { recursive: true })
+      } else if (!parent.isDirectory()) {
+        throw new Error(resolvedParent)
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err)
+      throw new Error(`CLONE_PARENT_FAILED:${detail}`)
+    }
     await this.executor.exec({
       cwd: resolvedParent,
       args: ['clone', '--', cleanUrl, targetPath],

@@ -130,6 +130,19 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
 export function classifyGitError(rawMessage: string, command?: string): FriendlyGitError {
   const lower = rawMessage.toLowerCase()
 
+  if (rawMessage.startsWith('CLONE_PARENT_FAILED:')) {
+    const detail = rawMessage.slice('CLONE_PARENT_FAILED:'.length).trim()
+    return {
+      code: 'UNKNOWN',
+      titleZh: '无法准备克隆的父目录',
+      titleEn: 'Could not prepare the clone parent directory',
+      hintZh: `请选择可写入的文件夹。 ${detail}`,
+      hintEn: `Select a writable folder. ${detail}`,
+      rawMessage,
+      command
+    }
+  }
+
   if (rawMessage.startsWith('DIFF_STALE:')) {
     return {
       code: 'PATCH_FAILED',
