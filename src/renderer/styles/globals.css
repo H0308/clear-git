@@ -447,6 +447,16 @@ html[data-glass='on'] .surface-solid-elevated {
   background-image: linear-gradient(var(--bg-elevated), var(--bg-elevated));
 }
 
+.assistant-float-surface {
+  background-color: var(--bg-elevated);
+}
+
+html[data-glass='on'] .assistant-float-surface {
+  background-color: color-mix(in srgb, var(--bg-elevated) 84%, var(--glass-canvas-a));
+  backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 16px) + 4px));
+}
+
 html[data-glass='on'] .glass-pane-clear {
   background-color: transparent;
 }

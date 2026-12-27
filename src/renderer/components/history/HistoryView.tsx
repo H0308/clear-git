@@ -1,8 +1,10 @@
+import { AssistantMenuItem, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  Bot,
   Check,
   Copy,
   FileClock,
@@ -385,6 +387,7 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   authorCommitHashes: Map<string, string[]>
 }) {
   const { t, locale, fmt } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const commits = useAppStore((s) => s.commits)
   const status = useAppStore((s) => s.status)
   const commitsLoading = useAppStore((s) => s.commitsLoading)
@@ -1073,6 +1076,15 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
               <MessageSquareText className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.copyCommitMessage}
             </button>
+            {assistantAvailable && (
+              <>
+                <div className="my-1 h-px bg-border-subtle" />
+                <AssistantMenuItem
+                  context={{ kind: 'commit', hash: menuNode.hash }}
+                  onDone={() => setCtxMenu(null)}
+                />
+              </>
+            )}
           </div>,
           document.body
         )}
@@ -1103,6 +1115,20 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
   const pushToast = useAppStore((s) => s.pushToast)
 
   const [copiedHash, setCopiedHash] = useState(false)
+  const assistantAvailable = useAssistantAvailable()
+  const [fileMenu, setFileMenu] = useState<{ path: string; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!fileMenu) return
+    const close = () => setFileMenu(null)
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close() }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [fileMenu])
+  useEffect(() => setFileMenu(null), [selectedCommitDetail?.hash])
 
   const copyHash = async (hash: string) => {
     await window.gitDesktop.copyToClipboard(hash)
@@ -1138,8 +1164,19 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
             >
               {selectedCommitDetail.subject}
             </h3>
-            {/* 高度取标题首行行高（1lh），哈希按钮在其中居中，对准标题首行中线 */}
-            <div className="flex h-[1lh] shrink-0 items-center text-xs leading-snug">
+            {/* 高度取标题首行行高（1lh），哈希与 AI 按钮在其中居中，对准标题首行中线 */}
+            <div className="flex h-[1lh] shrink-0 items-center gap-1 text-xs leading-snug">
+              {assistantAvailable && (
+                <button
+                  type="button"
+                  onClick={() => attachAssistantContext({ kind: 'commit', hash: selectedCommitDetail.hash })}
+                  title={t.ai.attachContext}
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded border border-border-default bg-bg-app px-1.5 py-0.5 text-[10px] font-medium text-fg-primary hover:bg-bg-hover"
+                >
+                  <Bot className="h-3 w-3 shrink-0 text-accent" />
+                  <span>{t.ai.askAi}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void copyHash(selectedCommitDetail.hash)}
@@ -1227,6 +1264,11 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
                 tabIndex={0}
                 title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
                 onClick={() => void selectCommitFile(file.path)}
+                onContextMenu={(event) => {
+                  if (!assistantAvailable) return
+                  event.preventDefault()
+                  setFileMenu({ path: file.path, x: Math.min(event.clientX, window.innerWidth - 200), y: Math.min(event.clientY, window.innerHeight - 45) })
+                }}
                 onKeyDown={(e) => e.key === 'Enter' && void selectCommitFile(file.path)}
                 className={cn(
                   'group flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-left cursor-pointer',
@@ -1263,6 +1305,14 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
               </div>
             )
           })}
+          {fileMenu && createPortal(
+            <div className="ui-context-anim fixed z-[70] min-w-[190px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+              style={{ left: fileMenu.x, top: fileMenu.y }} onPointerDown={(event) => event.stopPropagation()}>
+              <AssistantMenuItem
+                context={{ kind: 'commit', hash: selectedCommitDetail.hash, path: fileMenu.path }}
+                onDone={() => setFileMenu(null)}
+              />
+            </div>, document.body)}
         </div>
       </Panel>
 

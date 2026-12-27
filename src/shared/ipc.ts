@@ -34,7 +34,7 @@ import type { CommitGraphWire } from './commit-graph-codec'
 import type { FriendlyGitError } from './error-codes'
 import type { AppSettings, GlobalGitIdentity } from './settings-types'
 import type {
-  AiAssistantMessage,
+  AiAssistantThreads,
   AiModelInfo,
   AiSecretStatus,
   AiTaskEvent,
@@ -385,9 +385,9 @@ export interface GitDesktopAPI {
   /** Output arrives through `onAiEvent` under the caller-chosen `taskId` */
   aiStart: (taskId: string, request: AiTaskRequest) => Promise<IpcResult>
   aiCancel: (taskId: string) => Promise<void>
-  aiLoadChat: (repoPath: string) => Promise<AiAssistantMessage[]>
+  aiLoadChat: (repoPath: string) => Promise<AiAssistantThreads>
   /** Empty `messages` clears the conversation */
-  aiSaveChat: (repoPath: string, messages: AiAssistantMessage[]) => Promise<IpcResult>
+  aiSaveChat: (repoPath: string, threads: AiAssistantThreads) => Promise<IpcResult>
 
   // Push events from main process
   onAiEvent: (listener: (event: AiTaskEvent) => void) => () => void

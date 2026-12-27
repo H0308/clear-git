@@ -20,11 +20,10 @@ function isInsideRoot(root: string, target: string): boolean {
 }
 
 function isGitInternalRel(rel: string): boolean {
-  const posix = rel.split(sep).join('/').toLowerCase()
-  return posix === '.git' || posix.startsWith('.git/')
+  return rel.split(sep).some((part) => part.toLowerCase() === '.git')
 }
 
-function checkRealAncestor(realRoot: string, target: string): void {
+function checkRealAncestor(realRoot: string, target: string, allowGitDir: boolean): void {
   let cursor = target
   while (!existsSync(cursor)) {
     const parent = dirname(cursor)
@@ -35,6 +34,9 @@ function checkRealAncestor(realRoot: string, target: string): void {
   const realCursor = realpathSync(cursor)
   if (!isInsideRoot(realRoot, realCursor)) {
     throw new Error('PATH_ESCAPE: real path escapes repository root')
+  }
+  if (!allowGitDir && isGitInternalRel(relative(realRoot, realCursor))) {
+    throw new Error('PATH_ESCAPE: access inside .git directory is denied')
   }
 }
 
@@ -89,11 +91,11 @@ export function resolveSafeRepoPath(
   // Always verify every existing parent directory resolves inside the real repo root
   // (blocks intermediate symlinks and Windows junctions pointing outside).
   const parentDir = dirname(target)
-  checkRealAncestor(realRoot, parentDir)
+  checkRealAncestor(realRoot, parentDir, allowGitDir)
 
   // If target exists and is a symlink, handle according to caller intent.
   if (followFinalSymlink) {
-    checkRealAncestor(realRoot, target)
+    checkRealAncestor(realRoot, target, allowGitDir)
   } else {
     try {
       const lst = lstatSync(target)

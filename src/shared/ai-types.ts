@@ -148,12 +148,66 @@ export interface AiAssistantSelection {
   reasoningEffort?: string | null
 }
 
+export const MAX_ASSISTANT_CONTEXTS = 5
+export const MAX_ASSISTANT_SNIPPET = 6000
+
+export type AiAssistantContext =
+  | { kind: 'commit'; hash: string; path?: string }
+  | { kind: 'change'; path: string; staged: boolean }
+  | { kind: 'diffSelection'; path: string; staged: boolean; range: string }
+  | { kind: 'file'; path: string; startLine?: number; endLine?: number }
+  | { kind: 'forgeItem'; target: string; itemKind: 'pr' | 'issue'; number: number; path?: string }
+  | { kind: 'ciJob'; target: string; runId: string; jobId: string }
+  | { kind: 'ref'; name: string }
+  | { kind: 'stash'; ref: string }
+  | { kind: 'reflog'; hash: string; selector: string }
+  | { kind: 'terminal'; shell: string }
+
+export function assistantForgeKey(target: ForgeRepoTarget): string {
+  return [target.provider, target.host, target.fullPath].join(':')
+}
+
+export function assistantContextLabel(context: AiAssistantContext): string {
+  switch (context.kind) {
+    case 'commit': return context.hash.slice(0, 10) + (context.path ? ` · ${context.path}` : '')
+    case 'change': return `${context.path} (${context.staged ? 'index' : 'working tree'})`
+    case 'diffSelection': return `${context.path} · ${context.range}`
+    case 'file': return context.startLine ? `${context.path}:${context.startLine}` : context.path
+    case 'forgeItem': return `${context.itemKind === 'pr' ? 'PR' : 'Issue'} #${context.number}${context.path ? ` · ${context.path}` : ''}`
+    case 'ciJob': return `CI · ${context.jobId}`
+    case 'ref': return context.name
+    case 'stash': return context.ref
+    case 'reflog': return context.selector
+    case 'terminal': return context.shell
+  }
+}
+
+export interface AiAssistantThread {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  messages: AiAssistantMessage[]
+}
+
+export interface AiAssistantThreads {
+  activeThreadId: string | null
+  threads: AiAssistantThread[]
+}
+
+/** The snapshot is sent with the current turn only. */
+export interface AiAssistantAttachment {
+  context: AiAssistantContext
+  snippet?: string
+}
+
 export interface AiAssistantRequest {
   feature: 'assistant'
   repoPath: string
   locale: LocaleCode
   /** Conversation so far; the last entry is the user's new message */
   messages: AiAssistantMessage[]
+  attachments?: AiAssistantAttachment[]
   selection?: AiAssistantSelection
 }
 
@@ -244,8 +298,11 @@ export interface AiAssistantMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  contexts?: AiAssistantContext[]
   /** Read tools the assistant ran for this answer, e.g. "git status" */
   tools?: string[]
+  /** Total elapsed generation time in milliseconds */
+  durationMs?: number
   plan?: AiPlan
   createdAt: number
 }
@@ -257,5 +314,5 @@ export type AiTaskEvent =
   /** The assistant proposed write operations; nothing has run yet */
   | { taskId: string; kind: 'plan'; plan: AiPlan }
   /** `cached`: the text came from the local summary cache */
-  | { taskId: string; kind: 'done'; cached?: boolean }
+  | { taskId: string; kind: 'done'; cached?: boolean; durationMs?: number }
   | { taskId: string; kind: 'error'; error: FriendlyGitError }

@@ -283,7 +283,7 @@ if (!singleInstanceLock) {
       repoFsService,
       updaterService,
       settingsStore,
-      new AiService(gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore()),
+      new AiService(gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore(), repoFsService),
       () => mainWindow,
       (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
     )

@@ -166,7 +166,15 @@ export class RepoFsService {
     const absPath = resolveSafePath(root, relPath, false)
     const cleanRel = toPosix(relative(root, absPath))
     const name = basename(absPath)
-    const info = await stat(absPath)
+    let info
+    try {
+      info = await stat(absPath)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(`FS_NOT_FOUND:${cleanRel}`)
+      }
+      throw err
+    }
 
     if (!info.isFile()) {
       throw new Error('Target path is not a regular file')

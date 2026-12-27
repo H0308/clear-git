@@ -1,9 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import * as ContextMenu from '@radix-ui/react-context-menu'
+import { aiRepoKey, assistantForgeKey, type AiAssistantContext } from '@shared/ai-types'
+import {
+  ASSISTANT_MENU_ITEM_CLS,
+  attachAndSendAssistantContext,
+  attachAssistantContext
+} from '@renderer/components/ai/AssistantContextAction'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   AlertCircle,
   Ban,
+  Bot,
   CheckCircle2,
   CircleDashed,
   Clock,
@@ -31,10 +39,7 @@ import type {
 } from '@shared/forge-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 import { parseCiLogLines } from '@shared/ci-log'
-import { aiRepoKey } from '@shared/ai-types'
 import { useAppStore } from '@renderer/stores/appStore'
-import { AiResultCard } from '@renderer/components/ai/AiResultCard'
-import { useAiTask } from '@renderer/hooks/useAiTask'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { CompactSearchBox } from '@renderer/components/ui/CompactSearchBox'
@@ -241,25 +246,29 @@ export function CiView() {
     repoPath ? (s.settings.ai?.disabledRepos.includes(aiRepoKey(repoPath)) ?? false) : true
   )
   const selectedJob = detail?.jobs.find((j) => j.id === selectedJobId) ?? null
-  const analysisKey =
-    repoPath && forgeTarget && detail && detail.id === selectedRunId && selectedJob
-      ? JSON.stringify([
-          'ci', repoPath, forgeTarget.provider, forgeTarget.host, forgeTarget.fullPath,
-          detail.id, selectedJob.id
-        ])
-      : null
-  const {
-    state: analysis,
-    start: startAnalysis,
-    cancel: cancelAnalysis,
-    reset: resetAnalysis
-  } = useAiTask(analysisKey)
+  const assistantJump = useAppStore((s) => s.assistantForgeJump)
+  const ciAttachment: Extract<AiAssistantContext, { kind: 'ciJob' }> | null = forgeTarget && detail && selectedJob
+    ? { kind: 'ciJob', target: assistantForgeKey(forgeTarget), runId: detail.id, jobId: selectedJob.id } : null
+  const selectedLogText = useRef('')
+
+  useEffect(() => {
+    if (!repoPath) return
+    const current = useAppStore.getState().assistantCurrentContext
+    if (forgeTarget && detail && selectedJob) useAppStore.setState({
+      assistantCurrentContext: { repoPath, view: 'ci', context: {
+        kind: 'ciJob', target: assistantForgeKey(forgeTarget), runId: detail.id, jobId: selectedJob.id
+      } }
+    })
+    else if (current?.repoPath === repoPath && current.view === 'ci') {
+      useAppStore.setState({ assistantCurrentContext: undefined })
+    }
+  }, [detail, forgeTarget, repoPath, selectedJob])
+  const assistantCiLogJump = useAppStore((s) => s.assistantCiLogJump)
   const [logJump, setLogJump] = useState<{ line: number; seq: number } | null>(null)
-  const evidenceLines = useMemo(() => {
-    const seen = new Set<number>()
-    for (const m of analysis.text.matchAll(/\bL(\d{1,7})\b/g)) seen.add(Number(m[1]))
-    return [...seen].slice(0, 12)
-  }, [analysis.text])
+  useEffect(() => {
+    if (!repoPath || !assistantCiLogJump || assistantCiLogJump.repoPath !== repoPath) return
+    setLogJump({ line: assistantCiLogJump.line, seq: assistantCiLogJump.seq })
+  }, [assistantCiLogJump, repoPath])
 
   const apiSupported = Boolean(forgeTarget?.ciApiSupported)
 
@@ -348,6 +357,18 @@ export function CiView() {
     setSelectedRunId(null)
     void loadList()
   }, [loadList, forgeTokens])
+
+  useEffect(() => {
+    const context = assistantJump?.context
+    if (!repoPath || assistantJump?.repoPath !== repoPath || !forgeTarget ||
+      context?.kind !== 'ciJob' || context.target !== assistantForgeKey(forgeTarget)) return
+    if (selectedRunId !== context.runId) {
+      setSelectedRunId(context.runId)
+    } else if (detail?.id === context.runId || detailError) {
+      if (detail?.jobs.some((job) => job.id === context.jobId)) setSelectedJobId(context.jobId)
+      useAppStore.setState({ assistantForgeJump: undefined })
+    }
+  }, [assistantJump, detail, detailError, forgeTarget, repoPath, selectedRunId])
 
   /** `silent`: background refresh (polling / after an action) without the loading placeholder */
   const loadDetail = useCallback(
@@ -486,17 +507,13 @@ export function CiView() {
 
   if (!forgeTarget) return null
 
-  const runAnalysis = () => {
-    if (!forgeTarget || !repoPath || !detail || !selectedJob || !analysisKey) return
-    setLogJump(null)
-    void startAnalysis({
-      feature: 'ciAnalysis',
-      repoPath,
-      locale,
-      target: forgeTarget,
-      runId: detail.id,
-      jobId: selectedJob.id
-    })
+  const openCiAssistant = () => {
+    if (!ciAttachment || !selectedJob) return
+    if (selectedJob.status === 'failure') {
+      attachAndSendAssistantContext(ciAttachment, t.ai.ciAssistantPrompt, locale, { newThread: true })
+    } else {
+      attachAssistantContext(ciAttachment)
+    }
   }
   // A running pipeline's `updatedAt` is not its end: measure up to now instead
   const runDuration = detail
@@ -878,13 +895,13 @@ export function CiView() {
                         </span>
                         {selectedJob && (
                           <span className="flex shrink-0 items-center gap-1">
-                            {aiEnabled && selectedJob.status === 'failure' && (
+                            {aiEnabled && !aiRepoDisabled && ciAttachment && (
                               <Button
                                 size="xs"
                                 variant="ghost"
-                                disabled={!log || aiRepoDisabled || analysis.running}
-                                title={aiRepoDisabled ? t.ai.generateRepoDisabled : t.ai.ciAnalyze}
-                                onClick={runAnalysis}
+                                disabled={!log}
+                                title={selectedJob.status === 'failure' ? t.ai.ciAnalyze : t.ai.attachContext}
+                                onClick={openCiAssistant}
                               >
                                 <Sparkles className="h-3 w-3 text-accent" />
                                 {t.ai.ciAnalyze}
@@ -921,37 +938,6 @@ export function CiView() {
                           </span>
                         )}
                       </div>
-                      {aiEnabled && !aiRepoDisabled && analysis.started && selectedJob && (
-                        <div className="shrink-0 border-b border-border-subtle p-2">
-                          <AiResultCard
-                            title={t.ai.ciAnalysisTitle}
-                            copyable
-                            state={analysis}
-                            loadingText={t.ai.ciAnalyzing}
-                            onStop={cancelAnalysis}
-                            onRegenerate={runAnalysis}
-                            onClose={resetAnalysis}
-                            className="max-h-[300px]"
-                            footer={
-                              evidenceLines.length > 0 && log ? (
-                                <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border-subtle px-3 py-1.5">
-                                  <span className="text-2xs text-fg-muted">{t.ai.ciJumpToLine}</span>
-                                  {evidenceLines.map((line) => (
-                                    <button
-                                      key={line}
-                                      type="button"
-                                      onClick={() => setLogJump((prev) => ({ line, seq: (prev?.seq ?? 0) + 1 }))}
-                                      className="rounded border border-border-subtle bg-bg-app px-1.5 py-0.5 font-code text-2xs text-accent hover:bg-bg-hover"
-                                    >
-                                      L{line}
-                                    </button>
-                                  ))}
-                                </div>
-                              ) : undefined
-                            }
-                          />
-                        </div>
-                      )}
                       <div className="flex-1 min-h-0">
                         {!selectedJob ? null : logPending ? (
                           <div className="h-full overflow-y-auto">
@@ -979,7 +965,29 @@ export function CiView() {
                             </Button>
                           </div>
                         ) : log ? (
-                          <CiLogViewer log={log} jumpTo={logJump} />
+                          <ContextMenu.Root>
+                            <ContextMenu.Trigger asChild disabled={!aiEnabled || aiRepoDisabled || !ciAttachment}>
+                              <div className="h-full min-h-0" onContextMenu={(event) => {
+                                const selection = window.getSelection()
+                                selectedLogText.current = selection?.anchorNode && selection.focusNode &&
+                                  event.currentTarget.contains(selection.anchorNode) && event.currentTarget.contains(selection.focusNode)
+                                  ? selection.toString().trim() : ''
+                              }}>
+                                <CiLogViewer log={log} jumpTo={logJump} />
+                              </div>
+                            </ContextMenu.Trigger>
+                            <ContextMenu.Portal>
+                              <ContextMenu.Content className="ui-context-anim z-[70] min-w-[180px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
+                                <ContextMenu.Item
+                                  className={ASSISTANT_MENU_ITEM_CLS}
+                                  onSelect={() => ciAttachment && attachAssistantContext(ciAttachment, selectedLogText.current || undefined)}
+                                >
+                                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                                  <span>{t.ai.attachContext}</span>
+                                </ContextMenu.Item>
+                              </ContextMenu.Content>
+                            </ContextMenu.Portal>
+                          </ContextMenu.Root>
                         ) : null}
                       </div>
                     </Panel>

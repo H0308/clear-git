@@ -24,7 +24,7 @@ interface NumberedLine {
  * Picks the lines most likely to explain a failure: windows around error-looking lines (latest
  * first) plus the tail. Line numbers match the CI log viewer.
  */
-function selectLogExcerpt(rawLog: string): string {
+export function selectLogExcerpt(rawLog: string): string {
   const lines = parseCiLogLines(rawLog)
   if (lines.length === 0) return '(empty log)'
 

@@ -1,3 +1,4 @@
+import { ASSISTANT_MENU_ITEM_CLS, attachAssistantContext } from '@renderer/components/ai/AssistantContextAction'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -5,6 +6,7 @@ import { Terminal as XTerm, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import {
+  Bot,
   Check,
   ChevronDown,
   ExternalLink,
@@ -468,7 +470,23 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
   }, [syncInstanceSize])
 
   const activeSession = repoSessions.find((s) => s.sessionId === activeSessionId) ?? null
+  const assistantInsert = useAppStore((s) => s.assistantTerminalInsert)
   const shellLabel = activeSession?.label || profiles[0]?.label || 'shell'
+  useEffect(() => {
+    if (!visible || !assistantInsert) return
+    if (assistantInsert.repoPath !== repoPath || !aiAvailable) {
+      useAppStore.setState({ assistantTerminalInsert: undefined })
+      return
+    }
+    if (!activeSessionId || !activeSession) return
+    const instance = instancesRef.current.get(activeSessionId)
+    if (!instance) return
+    useAppStore.setState({ assistantTerminalInsert: undefined })
+    const command = assistantInsert.command.trim()
+    if (!command || /[\x00-\x1f\x7f-\x9f]/.test(command)) return
+    instance.term.paste(command)
+    instance.term.focus()
+  }, [activeSession, activeSessionId, aiAvailable, assistantInsert, repoPath, visible])
 
   const explainOutput = () => {
     if (!aiAvailable || !activeSessionId) return
@@ -697,6 +715,20 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
           </ContextMenu.Trigger>
             <ContextMenu.Portal>
               <ContextMenu.Content className="ui-context-anim z-50 min-w-[200px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
+                {aiAvailable && (
+                  <ContextMenu.Item
+                    className={ASSISTANT_MENU_ITEM_CLS}
+                    onSelect={() => {
+                      const terminal = activeSessionId ? instancesRef.current.get(activeSessionId)?.term : undefined
+                      if (!terminal) return
+                      const output = terminal.getSelection().trim() || readRecentTerminalText(terminal)
+                      if (output) attachAssistantContext({ kind: 'terminal', shell: shellLabel }, output)
+                    }}
+                  >
+                    <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span>{t.ai.attachContext}</span>
+                  </ContextMenu.Item>
+                )}
                 <ContextMenu.Item
                   onSelect={explainOutput}
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"

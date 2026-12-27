@@ -4,6 +4,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { Button } from '@renderer/components/ui/primitives'
 import { AiResultCard } from '@renderer/components/ai/AiResultCard'
+import { attachAssistantContext } from './AssistantContextAction'
 import { useAiTask } from '@renderer/hooks/useAiTask'
 import { isRiskyCommand, parseShellCommand } from '@renderer/utils/aiTask'
 import { cn } from '@renderer/utils/cn'
@@ -41,6 +42,7 @@ export const TerminalExplainPanel = React.memo(function TerminalExplainPanel({
       onStop={cancel}
       onRegenerate={run}
       onClose={onClose}
+      onContinueInAssistant={(text) => attachAssistantContext({ kind: 'terminal', shell }, `${output.slice(-3000)}\n\n${text.slice(0, 2800)}`, t.ai.assistantFollowUp)}
       // Floating over the terminal: same surface and frosted blur as other popovers
       className="ui-popover-anim bg-bg-elevated shadow-popover"
       bodyClassName="max-h-[min(360px,55vh)]"
@@ -137,6 +139,10 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
           )}
           {command && !state.running && (
             <div className="flex items-center justify-end gap-1.5">
+              <Button size="xs" variant="ghost" title={t.ai.continueInAssistant}
+                onClick={() => attachAssistantContext({ kind: 'terminal', shell }, `${prompt}\n\n${command}`, t.ai.assistantFollowUp)}>
+                <Sparkles className="h-3 w-3" />
+              </Button>
               <Button
                 size="xs"
                 variant="ghost"

@@ -203,7 +203,7 @@ const api: GitDesktopAPI = {
   aiStart: (taskId, request) => ipcRenderer.invoke('ai:start', taskId, request),
   aiCancel: (taskId) => ipcRenderer.invoke('ai:cancel', taskId),
   aiLoadChat: (repoPath) => ipcRenderer.invoke('ai:loadChat', repoPath),
-  aiSaveChat: (repoPath, messages) => ipcRenderer.invoke('ai:saveChat', repoPath, messages),
+  aiSaveChat: (repoPath, threads) => ipcRenderer.invoke('ai:saveChat', repoPath, threads),
 
   onAiEvent: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, event: AiTaskEvent) => listener(event)

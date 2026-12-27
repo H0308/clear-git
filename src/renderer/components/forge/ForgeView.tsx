@@ -1,12 +1,23 @@
+import { assistantForgeKey } from '@shared/ai-types'
+import {
+  AssistantMenuItem,
+  attachAndSendAssistantContext,
+  attachAssistantContext,
+  useAssistantAvailable
+} from '@renderer/components/ai/AssistantContextAction'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import {
   AlertCircle,
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleDot,
+  Copy,
   ExternalLink,
   FileDiff,
   GitBranch,
@@ -22,6 +33,7 @@ import {
   Reply,
   RotateCcw,
   Send,
+  Sparkles,
   Trash2,
   XCircle
 } from 'lucide-react'
@@ -50,7 +62,6 @@ import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
-import { AiItemSummary } from '@renderer/components/ai/AiItemSummary'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
 
 /** Items per PR / Issue list request */
@@ -145,7 +156,13 @@ const LabelPill = React.memo(function LabelPill({ label }: { label: ForgeLabel }
   )
 })
 
-const PatchBlock = React.memo(function PatchBlock({ file }: { file: ForgeChangedFile }) {
+const PatchBlock = React.memo(function PatchBlock({
+  file,
+  headerAction
+}: {
+  file: ForgeChangedFile
+  headerAction?: React.ReactNode
+}) {
   const { t } = useI18n()
   const [open, setOpen] = useState(true)
 
@@ -174,6 +191,7 @@ const PatchBlock = React.memo(function PatchBlock({ file }: { file: ForgeChanged
             {file.deletions > 0 && <span className="text-status-deleted">-{file.deletions}</span>}
           </span>
         </button>
+        {headerAction}
         <OpenWorkingFileButton path={file.filename} />
       </div>
 
@@ -267,6 +285,7 @@ const OriginalPostCard = React.memo(function OriginalPostCard({
   onUpdated: (updated: ForgeUpdatedItem) => void
 }) {
   const { t, locale } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const [editing, setEditing] = useState(false)
   const [draftTitle, setDraftTitle] = useState(title)
@@ -346,6 +365,27 @@ const OriginalPostCard = React.memo(function OriginalPostCard({
                   <Reply className="h-3 w-3 shrink-0" />
                   <span>{t.forge.replyComment}</span>
                 </button>
+                {assistantAvailable && (
+                  <button
+                    type="button"
+                    title={t.ai.draftReplyHint}
+                    onClick={() =>
+                      attachAssistantContext(
+                        {
+                          kind: 'forgeItem',
+                          target: assistantForgeKey(forgeTarget),
+                          itemKind: kind,
+                          number: itemNumber
+                        },
+                        `[Reply target — original ${kind === 'pr' ? 'PR' : 'Issue'} post by @${author.login}]\n${body.slice(0, 3000)}`
+                      )
+                    }
+                    className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded px-1.5 py-0.5 text-2xs text-fg-secondary hover:bg-bg-app hover:text-accent transition-colors"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0 text-accent" />
+                    <span>{t.ai.draftReply}</span>
+                  </button>
+                )}
               </>
             )}
           </span>
@@ -443,6 +483,7 @@ const CommentCard = React.memo(function CommentCard({
   onDeleted: (commentId: string) => void
 }) {
   const { t, locale } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const openConfirm = useAppStore((s) => s.openConfirm)
   const [editing, setEditing] = useState(false)
@@ -587,6 +628,27 @@ const CommentCard = React.memo(function CommentCard({
                   <Reply className="h-3 w-3 shrink-0" />
                   <span>{t.forge.replyComment}</span>
                 </button>
+                {assistantAvailable && (
+                  <button
+                    type="button"
+                    title={t.ai.draftReplyHint}
+                    onClick={() =>
+                      attachAssistantContext(
+                        {
+                          kind: 'forgeItem',
+                          target: assistantForgeKey(forgeTarget),
+                          itemKind: kind,
+                          number: itemNumber
+                        },
+                        `[Reply target — comment #${floor} by @${comment.author.login}]\n${comment.body.slice(0, 3000)}`
+                      )
+                    }
+                    className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded px-1.5 py-0.5 text-2xs text-fg-secondary hover:bg-bg-app hover:text-accent transition-colors"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0 text-accent" />
+                    <span>{t.ai.draftReply}</span>
+                  </button>
+                )}
               </>
             )}
           </span>
@@ -667,6 +729,7 @@ const CommentComposer = React.memo(function CommentComposer({
   onOpenSettings: () => void
 }) {
   const { t } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const [body, setBody] = useState('')
   const [sending, setSending] = useState(false)
@@ -772,6 +835,28 @@ const CommentComposer = React.memo(function CommentComposer({
           >
             {t.forge.mentionRefBtn}
           </button>
+          {assistantAvailable && (
+            <button
+              type="button"
+              title={t.ai.draftCommentHint}
+              onClick={() => {
+                const draft = body.trim()
+                attachAssistantContext(
+                  {
+                    kind: 'forgeItem',
+                    target: assistantForgeKey(forgeTarget),
+                    itemKind: kind,
+                    number: itemNumber
+                  },
+                  draft ? `[My draft notes]\n${draft.slice(0, 4000)}` : undefined
+                )
+              }}
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 rounded-md border border-border-subtle bg-bg-app px-2 py-0.5 text-2xs text-fg-secondary hover:border-border-default hover:text-accent transition-colors"
+            >
+              <Sparkles className="h-3 w-3 shrink-0 text-accent" />
+              <span>{t.ai.draftComment}</span>
+            </button>
+          )}
           <button
             type="button"
             title={t.forge.uploadAttachmentHint}
@@ -996,6 +1081,31 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   const [otherRefs, setOtherRefs] = useState<ForgeRefSuggestion[]>([])
   const [otherUsers, setOtherUsers] = useState<ForgeUser[]>([])
   const [selectedNumber, setSelectedNumber] = useState<number | null>(null)
+  const assistantAvailable = useAssistantAvailable()
+  const assistantJump = useAppStore((s) => s.assistantForgeJump)
+  const assistantFile = useRef<{ number: number; path: string } | null>(null)
+  const [listCtxMenu, setListCtxMenu] = useState<{
+    item: ForgePullRequest | ForgeIssue
+    x: number
+    y: number
+  } | null>(null)
+
+  useEffect(() => {
+    if (!listCtxMenu) return
+    const close = () => setListCtxMenu(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('blur', close)
+    }
+  }, [listCtxMenu])
+  useEffect(() => setListCtxMenu(null), [kind, forgeTarget?.fullPath])
 
   const [detailLoading, setDetailLoading] = useState(false)
   const [prDetail, setPrDetail] = useState<ForgePullRequestDetail | null>(null)
@@ -1151,6 +1261,29 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
     void loadList()
   }, [loadList, forgeTokens])
 
+  useEffect(() => {
+    const context = assistantJump?.context
+    if (!repoPath || assistantJump?.repoPath !== repoPath || !forgeTarget || context?.kind !== 'forgeItem' ||
+        context.itemKind !== kind || context.target !== assistantForgeKey(forgeTarget)) return
+    setSelectedNumber(context.number)
+    assistantFile.current = context.path && kind === 'pr' ? { number: context.number, path: context.path } : null
+    if (assistantFile.current) setPrTab('files')
+    useAppStore.setState({ assistantForgeJump: undefined })
+  }, [assistantJump, forgeTarget, kind, repoPath])
+
+  useEffect(() => {
+    if (!repoPath) return
+    const view = kind === 'pr' ? 'prs' : 'issues'
+    const current = useAppStore.getState().assistantCurrentContext
+    if (forgeTarget && selectedNumber !== null) useAppStore.setState({
+      assistantCurrentContext: { repoPath, view,
+        context: { kind: 'forgeItem', target: assistantForgeKey(forgeTarget), itemKind: kind, number: selectedNumber } }
+    })
+    else if (current?.repoPath === repoPath && current.view === view) {
+      useAppStore.setState({ assistantCurrentContext: undefined })
+    }
+  }, [forgeTarget, kind, repoPath, selectedNumber])
+
   // Silently preload the counterpart list (Issues when viewing PRs, PRs when viewing Issues)
   // so `#` autocomplete suggests both PRs & Issues and `@` includes broader repo participants.
   useEffect(() => {
@@ -1199,7 +1332,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
     }
     let cancelled = false
     setDetailLoading(true)
-    setPrTab('overview')
+    setPrTab(assistantFile.current?.number === selectedNumber ? 'files' : 'overview')
     setReplyTarget(null)
 
     const run = async () => {
@@ -1686,6 +1819,14 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                       key={item.number}
                       type="button"
                       onClick={() => setSelectedNumber(item.number)}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        setListCtxMenu({
+                          item,
+                          x: Math.min(e.clientX, window.innerWidth - 210),
+                          y: Math.min(e.clientY, window.innerHeight - 140)
+                        })
+                      }}
                       className={cn(
                         'flex w-full flex-col gap-1.5 px-3 py-2.5 text-left transition-colors',
                         isAct ? 'bg-bg-selected' : 'hover:bg-bg-hover'
@@ -1847,6 +1988,106 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                           )}
                         </Button>
                       )}
+                      {assistantAvailable && (
+                        <div className="inline-flex h-7 shrink-0 items-center overflow-hidden rounded-md border border-border-default bg-bg-elevated text-xs font-medium text-fg-primary shadow-sm">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              attachAndSendAssistantContext(
+                                {
+                                  kind: 'forgeItem',
+                                  target: assistantForgeKey(forgeTarget),
+                                  itemKind: kind,
+                                  number: activeDetail.number
+                                },
+                                kind === 'pr' ? t.ai.prSummaryPrompt : t.ai.issueSummaryPrompt,
+                                locale,
+                                { newThread: true }
+                              )
+                            }
+                            title={kind === 'pr' ? t.ai.summarizePr : t.ai.summarizeIssue}
+                            className="inline-flex h-full items-center gap-1.5 whitespace-nowrap px-2.5 transition-colors hover:bg-bg-hover"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
+                            <span>{t.ai.aiSummaryAction}</span>
+                          </button>
+                          <DropdownMenu.Root>
+                            <DropdownMenu.Trigger asChild>
+                              <button
+                                type="button"
+                                aria-label={t.ai.moreAiActions}
+                                title={t.ai.moreAiActions}
+                                className="inline-flex h-full w-6 items-center justify-center border-l border-border-subtle text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg-primary"
+                              >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              </button>
+                            </DropdownMenu.Trigger>
+                            <DropdownMenu.Portal>
+                              <DropdownMenu.Content
+                                align="end"
+                                sideOffset={4}
+                                className="ui-context-anim z-[70] min-w-[196px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+                              >
+                                <DropdownMenu.Item
+                                  onSelect={() =>
+                                    attachAndSendAssistantContext(
+                                      {
+                                        kind: 'forgeItem',
+                                        target: assistantForgeKey(forgeTarget),
+                                        itemKind: kind,
+                                        number: activeDetail.number
+                                      },
+                                      kind === 'pr' ? t.ai.prSummaryPrompt : t.ai.issueSummaryPrompt,
+                                      locale,
+                                      { newThread: true }
+                                    )
+                                  }
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"
+                                >
+                                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
+                                  <span>{kind === 'pr' ? t.ai.summarizePr : t.ai.summarizeIssue}</span>
+                                </DropdownMenu.Item>
+                                {kind === 'pr' && (
+                                  <DropdownMenu.Item
+                                    onSelect={() =>
+                                      attachAndSendAssistantContext(
+                                        {
+                                          kind: 'forgeItem',
+                                          target: assistantForgeKey(forgeTarget),
+                                          itemKind: 'pr',
+                                          number: activeDetail.number
+                                        },
+                                        t.ai.assistantReview,
+                                        locale,
+                                        { newThread: true }
+                                      )
+                                    }
+                                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"
+                                  >
+                                    <FileDiff className="h-3.5 w-3.5 shrink-0 text-accent" />
+                                    <span>{t.ai.reviewPrChanges}</span>
+                                  </DropdownMenu.Item>
+                                )}
+                                <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                                <DropdownMenu.Item
+                                  onSelect={() =>
+                                    attachAssistantContext({
+                                      kind: 'forgeItem',
+                                      target: assistantForgeKey(forgeTarget),
+                                      itemKind: kind,
+                                      number: activeDetail.number
+                                    })
+                                  }
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-fg-primary outline-none hover:bg-bg-hover data-[highlighted]:bg-bg-hover"
+                                >
+                                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                                  <span>{t.ai.attachOnly}</span>
+                                </DropdownMenu.Item>
+                              </DropdownMenu.Content>
+                            </DropdownMenu.Portal>
+                          </DropdownMenu.Root>
+                        </div>
+                      )}
                       {kind === 'pr' && prDetail && (
                         <Button
                           size="sm"
@@ -1922,19 +2163,45 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                 {kind === 'pr' && prTab === 'files' && prDetail ? (
                   <div className="flex-1 overflow-y-auto p-4 space-y-3">
                     {prDetail.files.map((f) => (
-                      <PatchBlock key={f.filename} file={f} />
+                      <div key={f.filename} ref={(element) => {
+                        if (element && assistantFile.current?.number === prDetail.number && assistantFile.current.path === f.filename) {
+                          assistantFile.current = null
+                          element.scrollIntoView({ block: 'nearest' })
+                        }
+                      }}>
+                        <PatchBlock
+                          file={f}
+                          headerAction={
+                            assistantAvailable ? (
+                              <button
+                                type="button"
+                                title={t.ai.assistantReview}
+                                onClick={() =>
+                                  attachAssistantContext(
+                                    {
+                                      kind: 'forgeItem',
+                                      target: assistantForgeKey(forgeTarget),
+                                      itemKind: 'pr',
+                                      number: prDetail.number,
+                                      path: f.filename
+                                    },
+                                    undefined,
+                                    t.ai.assistantReview
+                                  )
+                                }
+                                className="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover"
+                              >
+                                <Bot className="h-3 w-3 shrink-0 text-accent" />
+                                <span>{t.ai.askAi}</span>
+                              </button>
+                            ) : undefined
+                          }
+                        />
+                      </div>
                     ))}
                   </div>
                 ) : (
                   <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-                    <AiItemSummary
-                      key={`${kind}-${activeDetail.number}`}
-                      target={forgeTarget}
-                      kind={kind}
-                      number={activeDetail.number}
-                      updatedAt={activeDetail.updatedAt}
-                      commentsCount={activeDetail.comments.length}
-                    />
                     {/* Visual timeline container connecting Original Post -> Comments */}
                     <div className="relative pl-5 space-y-4 before:absolute before:left-[7px] before:top-3 before:bottom-3 before:w-[1.5px] before:bg-border-default before:content-['']">
                       {/* Original Post Card (isolated inline editing + distinct author styling) */}
@@ -2010,6 +2277,58 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
           </Panel>
         </PanelGroup>
       </div>
+
+      {/* Shared PR / Issue list item context menu */}
+      {listCtxMenu &&
+        createPortal(
+          <div
+            style={{ left: listCtxMenu.x, top: listCtxMenu.y }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            className="ui-context-anim fixed z-[70] min-w-[200px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const url = listCtxMenu.item.webUrl
+                setListCtxMenu(null)
+                if (url) void window.gitDesktop.openExternalUrl(url)
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-fg-muted" />
+              <span>{t.forge.openInBrowser}</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const num = `#${listCtxMenu.item.number}`
+                setListCtxMenu(null)
+                await window.gitDesktop.copyToClipboard(num)
+                useAppStore.getState().pushToast({ kind: 'info', title: t.toast.copied })
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <Copy className="h-3.5 w-3.5 text-fg-muted" />
+              <span>{t.forge.copyItemNumber} (#{listCtxMenu.item.number})</span>
+            </button>
+            {assistantAvailable && forgeTarget && (
+              <>
+                <div className="my-1 h-px bg-border-subtle" />
+                <AssistantMenuItem
+                  context={{
+                    kind: 'forgeItem',
+                    target: assistantForgeKey(forgeTarget),
+                    itemKind: kind,
+                    number: listCtxMenu.item.number
+                  }}
+                  onDone={() => setListCtxMenu(null)}
+                />
+              </>
+            )}
+          </div>,
+          document.body
+        )}
 
       {/* Isolated Create Issue Modal */}
       {kind === 'issue' && (

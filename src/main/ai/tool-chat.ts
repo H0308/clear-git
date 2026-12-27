@@ -1,7 +1,7 @@
 import OpenAI from 'openai'
 import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import Anthropic from '@anthropic-ai/sdk'
-import { GoogleGenAI, type Content, type Part } from '@google/genai'
+import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from '@google/genai'
 import { AI_PROVIDER_DEFAULT_BASE_URL, type AiProviderConfig } from '@shared/ai-types'
 import {
   anthropicBaseUrl,
@@ -40,6 +40,10 @@ export interface AiToolChatRequest {
   maxTokens: number
 }
 
+export interface AiToolNextOptions {
+  disableTools?: boolean
+}
+
 /**
  * One multi-turn tool conversation. Each provider keeps its own native message list, so details a
  * provider needs back verbatim (Gemini thought signatures, Anthropic block ids) survive the loop.
@@ -49,9 +53,11 @@ export interface AiToolSession {
   next(
     signal: AbortSignal,
     onText: (text: string) => void,
-    reportProgress: () => void
+    reportProgress: () => void,
+    options?: AiToolNextOptions
   ): Promise<AiToolCall[]>
   addToolResults(results: AiToolResult[]): void
+  addUserMessage(text: string): void
 }
 
 function parseArgs(raw: string): Record<string, unknown> {
@@ -89,7 +95,7 @@ function openAiSession(
       : { max_tokens: request.maxTokens }
 
   return {
-    async next(signal, onText, reportProgress) {
+    async next(signal, onText, reportProgress, options) {
       const stream = await client.chat.completions.create(
         {
           model: config.model,
@@ -97,6 +103,7 @@ function openAiSession(
           stream: true,
           messages,
           tools,
+          ...(options?.disableTools ? { tool_choice: 'none' as const } : {}),
           ...tokenLimit
         },
         { signal }
@@ -145,6 +152,9 @@ function openAiSession(
       for (const r of results) {
         messages.push({ role: 'tool', tool_call_id: r.id, content: r.output })
       }
+    },
+    addUserMessage(text) {
+      messages.push({ role: 'user', content: text })
     }
   }
 }
@@ -164,8 +174,16 @@ function responsesSession(
     strict: false
   }))
   return {
-    async next(signal, onText, reportProgress) {
-      const stream = await responseEvents(client, config, request, input, signal, tools)
+    async next(signal, onText, reportProgress, options) {
+      const stream = await responseEvents(
+        client,
+        config,
+        request,
+        input,
+        signal,
+        tools,
+        options?.disableTools ? 'none' : undefined
+      )
       let completed: OpenAI.Responses.Response | undefined
       for await (const event of stream) {
         throwOnResponseFailure(event)
@@ -191,6 +209,9 @@ function responsesSession(
       for (const result of results) {
         input.push({ type: 'function_call_output', call_id: result.id, output: result.output })
       }
+    },
+    addUserMessage(text) {
+      input.push({ role: 'user', content: text })
     }
   }
 }
@@ -212,7 +233,7 @@ function anthropicSession(
   }))
 
   return {
-    async next(signal, onText, reportProgress) {
+    async next(signal, onText, reportProgress, options) {
       const stream = client.messages.stream(
         {
           model: config.model,
@@ -220,7 +241,8 @@ function anthropicSession(
           ...anthropicReasoning(config),
           system: request.system,
           messages,
-          tools
+          tools,
+          ...(options?.disableTools ? { tool_choice: { type: 'none' as const } } : {})
         },
         { signal }
       )
@@ -263,6 +285,14 @@ function anthropicSession(
           is_error: r.isError || undefined
         }))
       })
+    },
+    addUserMessage(text) {
+      const last = messages[messages.length - 1]
+      if (last && last.role === 'user' && Array.isArray(last.content)) {
+        last.content.push({ type: 'text', text })
+      } else {
+        messages.push({ role: 'user', content: text })
+      }
     }
   }
 }
@@ -290,7 +320,7 @@ function geminiSession(
   let callSeq = 0
 
   return {
-    async next(signal, onText, reportProgress) {
+    async next(signal, onText, reportProgress, options) {
       const stream = await client.models.generateContentStream({
         model: config.model,
         contents,
@@ -298,7 +328,10 @@ function geminiSession(
           systemInstruction: request.system,
           maxOutputTokens: request.maxTokens,
           abortSignal: signal,
-          tools: [{ functionDeclarations }]
+          tools: [{ functionDeclarations }],
+          ...(options?.disableTools
+            ? { toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.NONE } } }
+            : {})
         }
       })
       // Parts are kept as returned (thought signatures included): Gemini requires them back
@@ -333,6 +366,14 @@ function geminiSession(
           }
         }))
       })
+    },
+    addUserMessage(text) {
+      const last = contents[contents.length - 1]
+      if (last && last.role === 'user' && Array.isArray(last.parts)) {
+        last.parts.push({ text })
+      } else {
+        contents.push({ role: 'user', parts: [{ text }] })
+      }
     }
   }
 }

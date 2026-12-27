@@ -350,6 +350,26 @@ export class GitService {
     return this.scheduler.runRead(repoPath, () => this.readStatusDirect(repoPath, skipLog))
   }
 
+  private parseRemoteDetails(stdout: string): RemoteInfo[] {
+    const remotes = new Map<string, RemoteInfo>()
+    for (const line of stdout.split(/\r?\n/)) {
+      const match = /^(\S+)\s+(.+?)\s+\((fetch|push)\)$/.exec(line.trim())
+      if (!match) continue
+      const [, name, url, kind] = match
+      const remote = remotes.get(name) ?? { name, fetchUrl: url, pushUrl: url }
+      if (kind === 'fetch') remote.fetchUrl = url
+      else remote.pushUrl = url
+      remotes.set(name, remote)
+    }
+    return [...remotes.values()]
+  }
+
+  async getRemoteDetails(repoPath: string): Promise<RemoteInfo[]> {
+    return this.scheduler.runRead(repoPath, async () => this.parseRemoteDetails((await this.executor.exec({
+      cwd: repoPath, args: ['remote', '-v'], skipLog: true, timeoutMs: 5000
+    })).stdout))
+  }
+
   async getRefs(repoPath: string): Promise<RepoRefs> {
     return this.scheduler.runRead(repoPath, async () => {
       // `lstrip=2` instead of `:short`: `:short` makes git probe every ref name for ambiguity
@@ -510,19 +530,7 @@ export class GitService {
         stashIdx += 1
       }
 
-      const remoteMap = new Map<string, RemoteInfo>()
-      for (const line of remotesVerboseRes.stdout.split(/\r?\n/)) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        const match = trimmed.match(/^(\S+)\s+(.+?)\s+\((fetch|push)\)$/)
-        if (!match) continue
-        const [, name, url, kind] = match
-        const existing = remoteMap.get(name) ?? { name, fetchUrl: url, pushUrl: url }
-        if (kind === 'fetch') existing.fetchUrl = url
-        else existing.pushUrl = url
-        remoteMap.set(name, existing)
-      }
-      const remoteDetails = Array.from(remoteMap.values())
+      const remoteDetails = this.parseRemoteDetails(remotesVerboseRes.stdout)
       const remotes = remoteDetails.map((r) => r.name)
 
       const worktrees: WorktreeInfo[] = []

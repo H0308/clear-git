@@ -163,7 +163,7 @@ const READ_TOOL_LABEL: Record<string, string> = {
 }
 
 export function readToolLabel(name: string): string | null {
-  return READ_TOOL_LABEL[name] ?? null
+  return Object.hasOwn(READ_TOOL_LABEL, name) ? READ_TOOL_LABEL[name] : null
 }
 
 /** Refs and revisions from the model go into argument arrays; still refuse option-like values */
@@ -226,7 +226,7 @@ export async function runReadTool(
       out = await exec(['branch', '-a', '-vv', '--no-color'])
       break
     case 'git_diff': {
-      const base = ['diff', '--no-color', '--no-ext-diff']
+      const base = ['diff', '--no-color', '--no-ext-diff', '--no-textconv']
       if (input.staged === true) base.push('--cached')
       else {
         const ref = optionalRev(input.ref, 'ref')
@@ -243,7 +243,7 @@ export async function runReadTool(
     }
     case 'git_show': {
       const rev = revArg(input.rev, 'rev')
-      out = await exec(['show', '--no-color', '--no-ext-diff', '--stat=120', '--format=fuller', '-p', rev], 2 * 1024 * 1024)
+      out = await exec(['show', '--no-color', '--no-ext-diff', '--no-textconv', '--stat=120', '--format=fuller', '-p', rev], 2 * 1024 * 1024)
       break
     }
     case 'git_stash_list':

@@ -40,7 +40,7 @@ import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
-import type { AiAssistantMessage } from '@shared/ai-types'
+import type { AiAssistantThreads } from '@shared/ai-types'
 import type { AiService } from '../ai/service'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
@@ -870,14 +870,14 @@ export function registerIpcHandlers(
     })
   )
   ipcMain.handle('ai:loadChat', (_e, repoPath: string) =>
-    typeof repoPath === 'string' ? aiService.chats.get(repoPath) : []
+    typeof repoPath === 'string' ? aiService.chats.get(repoPath) : { activeThreadId: null, threads: [] }
   )
-  ipcMain.handle('ai:saveChat', (_e, repoPath: string, messages: AiAssistantMessage[]) =>
+  ipcMain.handle('ai:saveChat', (_e, repoPath: string, threads: AiAssistantThreads) =>
     wrapIpc(async () => {
-      if (typeof repoPath !== 'string' || !Array.isArray(messages)) {
+      if (typeof repoPath !== 'string' || !threads || !Array.isArray(threads.threads)) {
         throw new Error('AI_ERROR:REQUEST_FAILED:invalid arguments')
       }
-      aiService.chats.set(repoPath, messages)
+      aiService.chats.set(repoPath, threads)
     })
   )
   ipcMain.handle('ai:cancel', (_e, taskId: string) => {

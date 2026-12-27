@@ -16,6 +16,7 @@ export const AiResultCard = React.memo(function AiResultCard({
   onStop,
   onRegenerate,
   onClose,
+  onContinueInAssistant,
   copyable,
   footer,
   className,
@@ -27,6 +28,7 @@ export const AiResultCard = React.memo(function AiResultCard({
   onStop: () => void
   onRegenerate: () => void
   onClose?: () => void
+  onContinueInAssistant?: (text: string) => void
   copyable?: boolean
   footer?: React.ReactNode
   className?: string
@@ -52,6 +54,10 @@ export const AiResultCard = React.memo(function AiResultCard({
           )}
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
+          {!state.running && text && onContinueInAssistant && (
+            <Button size="xs" variant="ghost" title={t.ai.continueInAssistant} aria-label={t.ai.continueInAssistant}
+              onClick={() => onContinueInAssistant(text)}><Sparkles className="h-3 w-3" /></Button>
+          )}
           {copyable && text && <CopyAiReplyButton text={text} />}
           {state.running ? (
             <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>

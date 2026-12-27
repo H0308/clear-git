@@ -1,3 +1,4 @@
+import { attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import React, {
   memo,
   useCallback,
@@ -11,6 +12,7 @@ import * as ContextMenu from '@radix-ui/react-context-menu'
 import {
   Archive,
   ArrowUpFromLine,
+  Bot,
   Check,
   ChevronRight,
   CircleDot,
@@ -591,6 +593,7 @@ const RefTree = memo(function RefTree({
 })
 
 export function RepoSidebar({ protectedBranches }: { protectedBranches?: ReadonlySet<string> }) {
+  const assistantAvailable = useAssistantAvailable()
   const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
@@ -922,6 +925,18 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
               <Copy className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.copyBranchName}
             </ContextMenu.Item>
+            {assistantAvailable && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
+                <ContextMenu.Item
+                  className={ctxItemCls}
+                  onSelect={() => attachAssistantContext({ kind: 'ref', name: b.fullName })}
+                >
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span>{t.ai.attachContext}</span>
+                </ContextMenu.Item>
+              </>
+            )}
             {!b.current && (
               <>
                 <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
@@ -958,6 +973,18 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
               <Copy className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.copyBranchName}
             </ContextMenu.Item>
+            {assistantAvailable && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
+                <ContextMenu.Item
+                  className={ctxItemCls}
+                  onSelect={() => attachAssistantContext({ kind: 'ref', name: b.fullName })}
+                >
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span>{t.ai.attachContext}</span>
+                </ContextMenu.Item>
+              </>
+            )}
             <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
             <ContextMenu.Item onSelect={() => doDeleteRemoteBranch(b)} className={ctxDangerCls}>
               <Trash2 className="h-3.5 w-3.5" />
@@ -988,6 +1015,18 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
               <GitCommitHorizontal className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.checkoutCommit}
             </ContextMenu.Item>
+            {assistantAvailable && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
+                <ContextMenu.Item
+                  className={ctxItemCls}
+                  onSelect={() => attachAssistantContext({ kind: 'ref', name: `refs/tags/${tag.name}` })}
+                >
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span>{t.ai.attachContext}</span>
+                </ContextMenu.Item>
+              </>
+            )}
             <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
             <ContextMenu.Item onSelect={() => doDeleteTag(tag)} className={ctxDangerCls}>
               <Trash2 className="h-3.5 w-3.5" />
@@ -1022,6 +1061,18 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
               <GitBranch className="h-3.5 w-3.5 text-status-added" />
               {t.context.stashBranch}
             </ContextMenu.Item>
+            {assistantAvailable && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
+                <ContextMenu.Item
+                  className={ctxItemCls}
+                  onSelect={() => attachAssistantContext({ kind: 'stash', ref: st.ref })}
+                >
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span>{t.ai.attachContext}</span>
+                </ContextMenu.Item>
+              </>
+            )}
             <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
             <ContextMenu.Item onSelect={() => void doStashAction(st, 'drop')} className={ctxDangerCls}>
               <Trash2 className="h-3.5 w-3.5" />

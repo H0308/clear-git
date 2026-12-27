@@ -14,6 +14,7 @@ import type {
   TaskStatusEvent
 } from '@shared/git-types'
 import type { ForgeRepoTarget } from '@shared/forge-types'
+import type { AiAssistantContext } from '@shared/ai-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 import { DEFAULT_SETTINGS, type AppSettings, type DiffViewMode, type LocaleCode, type ThemeMode } from '@shared/settings-types'
 import type { UpdateStateSnapshot } from '@shared/updater-types'
@@ -67,6 +68,12 @@ interface AppState {
   // Active workspace data
   activeView: MainViewMode
   fileToOpen: RepoFileContent | null
+  assistantFileLine?: number
+  assistantFileEndLine?: number
+  assistantForgeJump?: { repoPath: string; context: Extract<AiAssistantContext, { kind: 'forgeItem' | 'ciJob' }> }
+  assistantCiLogJump?: { repoPath: string; line: number; seq: number }
+  assistantTerminalInsert?: { repoPath: string; command: string }
+  assistantCurrentContext?: { repoPath: string; view: MainViewMode; context: AiAssistantContext }
   status: RepoStatus | null
   refs: RepoRefs | null
   forgeTarget: ForgeRepoTarget | null
@@ -165,7 +172,7 @@ interface AppState {
   refreshActiveRepo: (scopes?: RefreshScope[]) => Promise<void>
 
   setActiveView: (view: MainViewMode) => void
-  openWorkingFile: (filePath: string) => Promise<void>
+  openWorkingFile: (filePath: string, line?: number, endLine?: number) => Promise<void>
   detectForgeTarget: () => Promise<void>
   selectChange: (item: SelectedChangeItem | null) => Promise<void>
   reloadActiveDiff: () => Promise<void>
@@ -692,6 +699,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       },
       loadingRepo: !cached,
       fileToOpen: null,
+      assistantCurrentContext: undefined,
+      assistantForgeJump: undefined,
+      assistantCiLogJump: undefined,
+      assistantTerminalInsert: undefined,
       status: cached ? cached.status : null,
       refs: cached ? cached.refs : null,
       forgeTarget: cached ? cached.forgeTarget : null,
@@ -922,19 +933,46 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  openWorkingFile: async (filePath) => {
+  openWorkingFile: async (filePath, line, endLine) => {
     const repoPath = get().settings.activeRepoPath
     if (!repoPath) return
     const repoSeq = repoSwitchSeq
     const requestSeq = ++openWorkingFileSeq
-    const result = await window.gitDesktop.fsReadFile(repoPath, filePath)
+    let result = await window.gitDesktop.fsReadFile(repoPath, filePath)
     if (
       requestSeq !== openWorkingFileSeq ||
       repoSeq !== repoSwitchSeq ||
       get().settings.activeRepoPath !== repoPath
     ) return
+    if ((!result.ok || !result.data) && !filePath.includes('/') && !filePath.includes('\\')) {
+      const search = await window.gitDesktop.fsSearchFiles(repoPath, filePath)
+      if (
+        requestSeq !== openWorkingFileSeq ||
+        repoSeq !== repoSwitchSeq ||
+        get().settings.activeRepoPath !== repoPath
+      ) return
+      const targetLower = filePath.toLowerCase()
+      const exactMatches = search.ok && search.data
+        ? search.data.filter(
+            (entry) => entry.kind === 'file' && entry.name.toLowerCase() === targetLower
+          )
+        : []
+      if (exactMatches.length === 1) {
+        result = await window.gitDesktop.fsReadFile(repoPath, exactMatches[0].relPath)
+        if (
+          requestSeq !== openWorkingFileSeq ||
+          repoSeq !== repoSwitchSeq ||
+          get().settings.activeRepoPath !== repoPath
+        ) return
+      }
+    }
     if (!get().handleGitResult(result) || !result.data) return
-    set({ activeView: 'files', fileToOpen: result.data })
+    set({
+      activeView: 'files',
+      fileToOpen: result.data,
+      assistantFileLine: line,
+      assistantFileEndLine: endLine
+    })
   },
 
   detectForgeTarget: async () => {
@@ -1360,11 +1398,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (result.error) {
       const { title, detail } = formatErrorForLocale(result.error, get().settings.locale)
+      const isFsError = result.error.code === 'FS_NOT_FOUND' || result.error.code === 'FS_CONFLICT'
       get().pushToast({
         kind: 'error',
         title,
         detail,
-        showLogAction: true
+        showLogAction: !isFsError
       })
     }
     return false

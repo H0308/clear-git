@@ -1,7 +1,9 @@
+import { ASSISTANT_MENU_ITEM_CLS, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import { useEffect, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import {
+  Bot,
   Copy,
   Crosshair,
   GitBranch,
@@ -29,6 +31,7 @@ function actionBadgeStyle(action: string): string {
 
 export function ReflogView() {
   const { t, locale, fmt } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const entries = useAppStore((s) => s.reflogEntries)
@@ -184,6 +187,24 @@ export function ReflogView() {
                           <Crosshair className="h-3.5 w-3.5 text-fg-muted" />
                           {t.context.jumpToCommit}
                         </ContextMenu.Item>
+                        {assistantAvailable && (
+                          <>
+                            <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
+                            <ContextMenu.Item
+                              className={ASSISTANT_MENU_ITEM_CLS}
+                              onSelect={() =>
+                                attachAssistantContext(
+                                  { kind: 'reflog', hash: entry.hash, selector: entry.selector },
+                                  undefined,
+                                  t.ai.assistantRecover
+                                )
+                              }
+                            >
+                              <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                              <span>{t.ai.assistantRecover}</span>
+                            </ContextMenu.Item>
+                          </>
+                        )}
                         <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
                         <ContextMenu.Item
                           onSelect={() => doReset(entry, 'soft')}

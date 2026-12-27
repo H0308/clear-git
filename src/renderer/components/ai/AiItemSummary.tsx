@@ -1,6 +1,7 @@
 import React from 'react'
 import { Sparkles } from 'lucide-react'
-import { aiRepoKey } from '@shared/ai-types'
+import { aiRepoKey, assistantForgeKey } from '@shared/ai-types'
+import { attachAssistantContext } from './AssistantContextAction'
 import type { ForgeRepoTarget } from '@shared/forge-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
@@ -67,6 +68,7 @@ export const AiItemSummary = React.memo(function AiItemSummary({
       onStop={cancel}
       onRegenerate={() => run(true)}
       onClose={reset}
+      onContinueInAssistant={(text) => attachAssistantContext({ kind: 'forgeItem', target: assistantForgeKey(target), itemKind: kind, number }, text, t.ai.assistantFollowUp)}
       bodyClassName="max-h-[320px]"
     />
   )

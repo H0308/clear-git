@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { aiRepoKey, type AiAssistantMessage, type AiAssistantSelection, type AiPlan, type AiPlanStep } from '@shared/ai-types'
+import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantAttachment, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
@@ -7,6 +7,12 @@ import { friendlyAiErrorText, startAiTask, type RunningAiTask } from '@renderer/
 
 export interface AssistantChat {
   messages: AiAssistantMessage[]
+  threads: AiAssistantThread[]
+  activeThreadId: string | null
+  pending: AiAssistantAttachment[]
+  focusPulse: number
+  suggestedPrompt?: string
+  turnAttachments: Record<string, AiAssistantAttachment[]>
   /** The saved conversation has been read from disk */
   loaded: boolean
   busy: boolean
@@ -17,6 +23,11 @@ export interface AssistantChat {
 
 export const EMPTY_ASSISTANT_CHAT: AssistantChat = {
   messages: [],
+  threads: [],
+  activeThreadId: null,
+  pending: [],
+  focusPulse: 0,
+  turnAttachments: {},
   loaded: false,
   busy: false,
   runningPlan: false,
@@ -27,7 +38,19 @@ interface AssistantState {
   /** Conversations keyed by `aiRepoKey`; they live here so closing the panel does not end them */
   chats: Record<string, AssistantChat>
   load: (repoPath: string) => Promise<void>
-  send: (repoPath: string, content: string, locale: LocaleCode) => void
+  send: (repoPath: string, content: string, locale: LocaleCode, messageId?: string) => void
+  attach: (repoPath: string, attachment: AiAssistantAttachment, prompt?: string) => void
+  attachAndSend: (
+    repoPath: string,
+    attachment: AiAssistantAttachment,
+    prompt: string,
+    locale: LocaleCode,
+    options?: { newThread?: boolean }
+  ) => Promise<void>
+  removeAttachment: (repoPath: string, attachment: AiAssistantAttachment) => void
+  switchThread: (repoPath: string, id: string | null) => void
+  renameThread: (repoPath: string, title: string) => void
+  deleteThread: (repoPath: string, id: string) => void
   setSelection: (repoKey: string, selection: AiAssistantSelection | undefined) => void
   stop: (repoPath: string) => void
   runPlan: (repoPath: string, messageId: string, locale: LocaleCode) => Promise<void>
@@ -105,10 +128,16 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
 
   /** Saves without in-flight parts: an empty pending reply, or a plan shown as still running */
   const persist = (repoPath: string) => {
-    const messages = chatOf(aiRepoKey(repoPath)).messages.filter(
+    const key = aiRepoKey(repoPath)
+    const chat = chatOf(key)
+    const messages = chat.messages.filter(
       (m) => m.role === 'user' || m.content.trim() || m.plan || m.tools?.length
     )
-    void window.gitDesktop.aiSaveChat(repoPath, messages)
+    const threads = chat.activeThreadId ? chat.threads.map((thread) =>
+      thread.id === chat.activeThreadId ? { ...thread, messages: messages.slice(-100) } : thread
+    ) : chat.threads
+    patchChat(key, () => ({ threads }))
+    void window.gitDesktop.aiSaveChat(repoPath, { activeThreadId: chat.activeThreadId, threads })
   }
 
   const refreshIfActive = async (repoPath: string) => {
@@ -137,31 +166,127 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
         .aiLoadChat(repoPath)
         .then((loaded) => {
           // A plan left "running" by a closed window never finished
-          const messages = loaded.map((m) =>
-            m.plan?.status === 'running' ? { ...m, plan: { ...m.plan, status: 'pending' as const } } : m
-          )
-          patchChat(key, () => ({ messages, loaded: true }))
+          const threads = loaded.threads.map((thread) => ({
+            ...thread,
+            messages: thread.messages.map((m) =>
+              m.plan?.status === 'running' ? { ...m, plan: { ...m.plan, status: 'pending' as const } } : m
+            )
+          }))
+          const active = threads.find((thread) => thread.id === loaded.activeThreadId) ?? threads[0]
+          patchChat(key, () => ({ threads, activeThreadId: active?.id ?? null, messages: active?.messages ?? [], loaded: true }))
         })
-        .catch(() => patchChat(key, () => ({ loaded: true })))
+        .catch((error: unknown) => patchChat(key, () => ({
+          error: error instanceof Error ? error.message : String(error)
+        })))
         .finally(() => loading.delete(key))
       loading.set(key, promise)
       return promise
     },
 
-    send: (repoPath, content, locale) => {
+    attach: (repoPath, attachment, prompt) => {
+      const key = aiRepoKey(repoPath)
+      const app = useAppStore.getState()
+      if (!app.settings.ai.enabled || app.settings.ai.disabledRepos.includes(key) ||
+          !app.settings.activeRepoPath || aiRepoKey(app.settings.activeRepoPath) !== key) return
+      const snapshot = attachment.snippet
+      const clean = { context: attachment.context, snippet: attachment.context.kind === 'terminal'
+        ? snapshot?.slice(-MAX_ASSISTANT_SNIPPET) : snapshot?.slice(0, MAX_ASSISTANT_SNIPPET) }
+      const identity = JSON.stringify(clean.context)
+      patchChat(key, (chat) => {
+        const index = chat.pending.findIndex((item) => JSON.stringify(item.context) === identity && item.snippet === clean.snippet)
+        const pending = index !== -1 || chat.pending.length >= MAX_ASSISTANT_CONTEXTS
+          ? chat.pending : [...chat.pending, clean]
+        return { pending, focusPulse: chat.focusPulse + 1, suggestedPrompt: prompt }
+      })
+      app.setAssistantOpen(true)
+      void get().load(repoPath)
+    },
+
+    attachAndSend: async (repoPath, attachment, prompt, locale, options) => {
+      const key = aiRepoKey(repoPath)
+      const app = useAppStore.getState()
+      if (!app.settings.ai.enabled || app.settings.ai.disabledRepos.includes(key) ||
+          !app.settings.activeRepoPath || aiRepoKey(app.settings.activeRepoPath) !== key) return
+      app.setAssistantOpen(true)
+      await get().load(repoPath)
+      const chat = chatOf(key)
+      if (tasks.has(key) || chat.runningPlan) {
+        get().attach(repoPath, attachment, prompt)
+        return
+      }
+      if (options?.newThread && chat.messages.length > 0) {
+        get().switchThread(repoPath, null)
+      }
+      get().attach(repoPath, attachment)
+      get().send(repoPath, prompt, locale)
+    },
+
+    removeAttachment: (repoPath, attachment) => patchChat(aiRepoKey(repoPath), (chat) => ({
+      pending: chat.pending.filter((item) => item !== attachment)
+    })),
+
+    switchThread: (repoPath, id) => {
       const key = aiRepoKey(repoPath)
       const chat = chatOf(key)
-      if (!chat.loaded || tasks.has(key)) return
+      if (!chat.loaded || chat.busy || chat.runningPlan) return
+      const existing = chat.threads.find((thread) => thread.id === id)
+      if (id && !existing) return
+      const now = Date.now()
+      const thread = existing ?? { id: crypto.randomUUID(), title: '', messages: [], createdAt: now, updatedAt: now }
+      const threads = [thread, ...chat.threads.filter((item) => item.id !== thread.id)].slice(0, 20)
+      patchChat(key, () => ({ threads, activeThreadId: thread.id, messages: thread.messages, pending: [], suggestedPrompt: undefined, error: '' }))
+      persist(repoPath)
+    },
+
+    renameThread: (repoPath, title) => {
+      const key = aiRepoKey(repoPath)
+      const chat = chatOf(key)
+      if (!chat.activeThreadId) return
+      patchChat(key, () => ({ threads: chat.threads.map((thread) =>
+        thread.id === chat.activeThreadId ? { ...thread, title: title.trim().slice(0, 100) } : thread
+      ) }))
+      persist(repoPath)
+    },
+
+    send: (repoPath, content, locale, messageId) => {
+      const key = aiRepoKey(repoPath)
+      let chat = chatOf(key)
+      const { settings } = useAppStore.getState()
+      if (!settings.ai.enabled || settings.ai.disabledRepos.includes(key)) return
+      if (!chat.loaded || tasks.has(key) || chat.runningPlan) return
+      const previous = messageId ? chat.messages.findIndex((message) => message.id === messageId && message.role === 'user') : -1
+      if (messageId && previous < 0) return
+      const attachments = previous >= 0
+        ? chat.turnAttachments[chat.messages[previous].id] ??
+          (chat.messages[previous].contexts ?? []).map((context) => ({ context }))
+        : chat.pending
+      if (!content.trim() && !attachments.length) return
+      if (!chat.activeThreadId) {
+        get().switchThread(repoPath, null)
+        chat = chatOf(key)
+      }
       const userMsg: AiAssistantMessage = {
         id: crypto.randomUUID(),
         role: 'user',
-        content,
+        content: content.trim() || (locale === 'zh-CN' ? '请分析附加的上下文。' : 'Analyze the attached context.'),
+        contexts: attachments.map(({ context }) => context),
         createdAt: Date.now()
       }
-      const history = [...chat.messages, userMsg]
+      const history = [...(previous >= 0 ? chat.messages.slice(0, previous) : chat.messages), userMsg].slice(-100)
       const replyId = crypto.randomUUID()
       const reply: AiAssistantMessage = { id: replyId, role: 'assistant', content: '', createdAt: Date.now() }
-      patchChat(key, () => ({ messages: [...history, reply], busy: true, error: '' }))
+      patchChat(key, () => ({
+        messages: [...history, reply], busy: true, error: '', pending: previous >= 0 ? chat.pending : [],
+        suggestedPrompt: undefined,
+        turnAttachments: Object.fromEntries([
+          ...Object.entries(chat.turnAttachments).filter(([id]) => id !== messageId),
+          [userMsg.id, attachments]
+        ].slice(-20)),
+        threads: chat.threads.map((thread) => thread.id === chat.activeThreadId ? {
+          ...thread, updatedAt: Date.now(), title: thread.title || content.trim().slice(0, 40) ||
+            (attachments[0] ? assistantContextLabel(attachments[0].context) : '')
+        } : thread)
+      }))
       // Saved right away so the question survives closing the panel or the window
       persist(repoPath)
 
@@ -177,7 +302,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       }
 
       const task = startAiTask(
-        { feature: 'assistant', repoPath, locale, messages: history, selection: chat.selection },
+        { feature: 'assistant', repoPath, locale, messages: history, selection: chat.selection, attachments },
         {
           onText: (text) => {
             pending = text
@@ -198,9 +323,9 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
           busy: false,
           error: res.ok ? '' : friendlyAiErrorText(res.error, locale),
           // Drop an empty reply (error or immediate stop) so history stays clean
-          messages: c.messages.filter(
-            (m) => m.id !== replyId || m.content.trim() || m.plan || m.tools?.length
-          )
+          messages: c.messages
+            .map((m) => (m.id === replyId && res.durationMs !== undefined ? { ...m, durationMs: res.durationMs } : m))
+            .filter((m) => m.id !== replyId || m.content.trim() || m.plan || m.tools?.length)
         }))
         persist(repoPath)
       })
@@ -226,7 +351,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
               ...plan,
               status: 'failed',
               failedStep: i,
-              error: friendlyAiErrorText(res.error, locale) || res.error?.rawMessage
+              error: res.error?.rawMessage || friendlyAiErrorText(res.error, locale)
             }
             break
           }
@@ -250,12 +375,31 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       if (plan && plan.status === 'pending') setPlan(repoPath, messageId, { ...plan, status: 'dismissed' })
     },
 
-    clear: (repoPath) => {
+    deleteThread: (repoPath, id) => {
       const key = aiRepoKey(repoPath)
       const chat = chatOf(key)
       if (chat.busy || chat.runningPlan) return
-      patchChat(key, () => ({ messages: [], error: '' }))
-      void window.gitDesktop.aiSaveChat(repoPath, [])
+      const threads = chat.threads.filter((thread) => thread.id !== id)
+      if (threads.length === chat.threads.length) return
+      if (id === chat.activeThreadId) {
+        patchChat(key, () => ({
+          threads,
+          activeThreadId: threads[0]?.id ?? null,
+          messages: threads[0]?.messages ?? [],
+          pending: [],
+          suggestedPrompt: undefined,
+          error: ''
+        }))
+      } else {
+        patchChat(key, () => ({ threads }))
+      }
+      persist(repoPath)
+    },
+
+    clear: (repoPath) => {
+      const key = aiRepoKey(repoPath)
+      const activeId = chatOf(key).activeThreadId
+      if (activeId) get().deleteThread(repoPath, activeId)
     }
   }
 })

@@ -171,7 +171,7 @@ const GL_CI_STATUS_PARAM: Record<ForgeCiListQuery['status'], string> = {
   failure: 'failed'
 }
 
-function parseCustomGitLabHosts(raw: string): Set<string> {
+export function parseCustomGitLabHosts(raw: string): Set<string> {
   const set = new Set<string>()
   for (const part of (raw || '').split(/[\s,;]+/)) {
     const clean = part

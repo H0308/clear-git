@@ -43,12 +43,14 @@ function escapeHtml(text: string): string {
 
 const MarkdownCodeBlock = React.memo(function MarkdownCodeBlock({
   rawCode,
-  rawLang
+  rawLang,
+  onTerminalCommand
 }: {
   rawCode: string
   rawLang?: string
+  onTerminalCommand?: (command: string) => void
 }) {
-  const { locale } = useI18n()
+  const { locale, t } = useI18n()
   const [copied, setCopied] = useState(false)
 
   const { html, displayLang } = useMemo(() => {
@@ -85,6 +87,11 @@ const MarkdownCodeBlock = React.memo(function MarkdownCodeBlock({
         <span className="font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle select-none">
           {displayLang || 'code'}
         </span>
+        {onTerminalCommand && /^(shell|bash|sh|zsh|pwsh|powershell|ps1)$/.test(displayLang) &&
+          rawCode.trim() && !/[\x00-\x1f\x7f-\x9f]/.test(rawCode) && (
+            <button type="button" className="ml-auto px-1.5 text-2xs text-accent hover:underline"
+              onClick={() => onTerminalCommand(rawCode)}>{t.ai.assistantInsertTerminal}</button>
+          )}
         <button
           type="button"
           onClick={handleCopy}
@@ -299,8 +306,48 @@ function stripBlankText(children: React.ReactNode): React.ReactNode[] {
 
 function createMarkdownComponents(
   onZoomImage: (src: string, alt: string) => void,
-  locale: string
+  locale: string,
+  onReference?: (reference: string) => boolean,
+  onTerminalCommand?: (command: string) => void,
+  bareForgeReferences = false,
+  ciLogReferences = false
 ): Components {
+  const references = (children: React.ReactNode, inlineCode = false) => {
+    if (!onReference) return children
+    return React.Children.map(children, (child) => {
+      if (typeof child !== 'string') return child
+      const parts = child.split(/(\b(?:PR|Issue)\s+#\d+\b|#\d+\b|\bL[1-9]\d{0,6}\b|\b[0-9a-f]{7,64}\b|(?<![\w./-])(?:[\w.@()-]+\/)+[\w.@()-]+\.[\w-]+(?::[1-9]\d*(?:[-–][1-9]\d*)?)?|(?<![\w./-])[\w.-]+\.[\w-]+:[1-9]\d*(?:[-–][1-9]\d*)?)/gi)
+      return parts.map((part, index) => {
+        const isMatch = index % 2 === 1
+        const isCiLine = /^L[1-9]\d{0,6}$/.test(part)
+        const shouldLink =
+          (isMatch &&
+            (!part.startsWith('#') || bareForgeReferences) &&
+            (!isCiLine || ciLogReferences)) ||
+          (inlineCode && parts.length === 1 && /^[\w.-]+\.[a-z][a-z0-9_-]*$/i.test(part))
+        return shouldLink ? (
+          <span
+            key={index}
+            role="button"
+            tabIndex={0}
+            className={cn(
+              'cursor-pointer whitespace-normal text-accent [overflow-wrap:anywhere] hover:underline focus-visible:outline-none focus-visible:underline',
+              !inlineCode && 'rounded bg-bg-hover px-0.5'
+            )}
+            onClick={() => onReference(part)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onReference(part)
+              }
+            }}
+          >
+            {part}
+          </span>
+        ) : part
+      })
+    })
+  }
   return {
     h1: ({ children }) => (
       <h1 className="text-base font-semibold text-fg-primary border-b border-border-subtle pb-1.5 mt-3 first:mt-0">
@@ -316,7 +363,7 @@ function createMarkdownComponents(
       <h3 className="text-xs font-semibold text-fg-primary mt-2.5 first:mt-0">{children}</h3>
     ),
     p: ({ children }) => (
-      <p className="whitespace-pre-line leading-relaxed text-fg-primary/95">{children}</p>
+      <p className="whitespace-pre-line leading-relaxed text-fg-primary/95">{references(children)}</p>
     ),
     ul: ({ children }) => <ul className="list-disc pl-5 space-y-1">{stripBlankText(children)}</ul>,
     ol: ({ children }) => (
@@ -324,7 +371,7 @@ function createMarkdownComponents(
     ),
     li: ({ children }) => (
       <li className="whitespace-pre-line leading-relaxed [&>p+*]:mt-1">
-        {stripBlankText(children)}
+        {references(stripBlankText(children))}
       </li>
     ),
     blockquote: ({ children }) => {
@@ -345,14 +392,16 @@ function createMarkdownComponents(
               <span>{locale === 'en-US' ? meta.en : meta.zh}</span>
             </div>
             {alert.bodyNodes.length > 0 && (
-              <div className="space-y-1.5 text-fg-primary/95">{alert.bodyNodes}</div>
+              <div className="whitespace-normal space-y-1.5 text-fg-primary/95">
+                {stripBlankText(alert.bodyNodes)}
+              </div>
             )}
           </div>
         )
       }
       return (
-        <blockquote className="border-l-2 border-accent pl-3 py-0.5 text-fg-secondary bg-bg-sidebar/50 rounded-r">
-          {children}
+        <blockquote className="whitespace-normal space-y-1.5 rounded-r border-l-2 border-accent bg-bg-sidebar px-3 py-1 text-fg-secondary">
+          {stripBlankText(children)}
         </blockquote>
       )
     },
@@ -377,7 +426,7 @@ function createMarkdownComponents(
         const cls = child.props.className || ''
         const langMatch = cls.match(/language-([\w+-]+)/i)
         const rawCode = String(child.props.children ?? '').replace(/\n$/, '')
-        return <MarkdownCodeBlock rawCode={rawCode} rawLang={langMatch?.[1]} />
+        return <MarkdownCodeBlock rawCode={rawCode} rawLang={langMatch?.[1]} onTerminalCommand={onTerminalCommand} />
       }
       return (
         <pre className="code-diff-text overflow-x-auto rounded-lg border border-border-subtle bg-bg-sidebar p-3 font-code text-[12px] leading-[1.6] text-fg-primary">
@@ -391,8 +440,8 @@ function createMarkdownComponents(
         return <code className={cn('font-code', codeClass)}>{children}</code>
       }
       return (
-        <code className="rounded bg-bg-hover px-1.5 py-0.5 font-code text-[11px] text-fg-primary">
-          {children}
+        <code className="rounded bg-bg-hover px-1.5 py-0.5 font-code text-[11px] text-fg-primary [overflow-wrap:anywhere]">
+          {references(children, true)}
         </code>
       )
     },
@@ -429,18 +478,34 @@ function createMarkdownComponents(
 
 export const MarkdownBody = React.memo(function MarkdownBody({
   content,
-  className
+  className,
+  onReference,
+  onTerminalCommand,
+  bareForgeReferences,
+  ciLogReferences
 }: {
   content: string
   className?: string
+  onReference?: (reference: string) => boolean
+  onTerminalCommand?: (command: string) => void
+  bareForgeReferences?: boolean
+  ciLogReferences?: boolean
 }) {
   const { locale } = useI18n()
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null)
 
   const normalized = useMemo(() => normalizeSafeHtmlToMarkdown(content), [content])
   const components = useMemo(
-    () => createMarkdownComponents((src, alt) => setZoomed({ src, alt }), locale),
-    [locale]
+    () =>
+      createMarkdownComponents(
+        (src, alt) => setZoomed({ src, alt }),
+        locale,
+        onReference,
+        onTerminalCommand,
+        bareForgeReferences,
+        ciLogReferences
+      ),
+    [locale, onReference, onTerminalCommand, bareForgeReferences, ciLogReferences]
   )
 
   if (!content.trim()) {
@@ -451,7 +516,7 @@ export const MarkdownBody = React.memo(function MarkdownBody({
     <>
       <div
         className={cn(
-          'selectable text-xs leading-relaxed text-fg-primary space-y-2.5 break-words',
+          'selectable min-w-0 text-xs leading-relaxed text-fg-primary space-y-2.5 [overflow-wrap:anywhere]',
           className
         )}
       >

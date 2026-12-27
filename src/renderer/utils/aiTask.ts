@@ -6,6 +6,7 @@ export interface AiTaskResult {
   error?: FriendlyGitError
   /** The text came from the local summary cache */
   cached?: boolean
+  durationMs?: number
 }
 
 export interface RunningAiTask {
@@ -52,7 +53,7 @@ export function startAiTask(
       }
       finish(
         event.kind === 'done'
-          ? { ok: true, cached: event.cached }
+          ? { ok: true, cached: event.cached, durationMs: event.durationMs }
           : { ok: false, error: event.error }
       )
     })

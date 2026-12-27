@@ -1,3 +1,4 @@
+import { AssistantMenuItem, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -70,6 +71,7 @@ function VirtualFileList({
   onOpenFileHistory
 }: VirtualFileListProps) {
   const { t, fmt } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const pushToast = useAppStore((s) => s.pushToast)
   const openWorkingFile = useAppStore((s) => s.openWorkingFile)
   const parentRef = useRef<HTMLDivElement>(null)
@@ -319,6 +321,19 @@ function VirtualFileList({
                 <FileClock className="h-3.5 w-3.5 text-fg-muted" />
                 {t.changes.fileHistory}
               </button>
+            )}
+
+            {assistantAvailable && (
+              <>
+                <div className="my-1 h-px bg-border-subtle" />
+                <AssistantMenuItem
+                  context={{ kind: 'change', path: menuFile.path, staged }}
+                  prompt={menuIsConflicted ? t.ai.assistantConflict : undefined}
+                  onDone={() => setCtxMenu(null)}
+                >
+                  {menuIsConflicted ? t.ai.assistantConflict : t.ai.attachContext}
+                </AssistantMenuItem>
+              </>
             )}
 
             {!staged && (

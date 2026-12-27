@@ -1,8 +1,10 @@
+import { attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import hljs from 'highlight.js'
 import { diffWordsWithSpace } from 'diff'
 import {
+  Bot,
   Check,
   Columns2,
   FileWarning,
@@ -168,6 +170,7 @@ export const DiffViewer = React.memo(function DiffViewer({
   onLinesAction
 }: DiffViewerProps) {
   const { t, fmt } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
   const diffViewMode = useAppStore((s) => s.settings.diffViewMode)
   const ignoreWhitespace = useAppStore((s) => s.settings.ignoreWhitespace)
   const collapseUnchanged = useAppStore((s) => s.settings.collapseUnchanged)
@@ -424,9 +427,27 @@ export const DiffViewer = React.memo(function DiffViewer({
         )}
       </div>
 
-      {canPatch && onHunkAction && (
+      {( (interactive && diff && assistantAvailable) || (canPatch && onHunkAction) ) && (
         <div className="flex items-center gap-1 shrink-0 font-sans">
-          {staged ? (
+          {interactive && diff && assistantAvailable && (
+            <button
+              type="button"
+              title={t.ai.attachContext}
+              onClick={() =>
+                attachAssistantContext(
+                  { kind: 'diffSelection', path: diff.path, staged, range: hunk.header },
+                  hunk.lines
+                    .map((line) => `${line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}${line.content}`)
+                    .join('\n')
+                )
+              }
+              className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover"
+            >
+              <Bot className="h-3 w-3 shrink-0 text-accent" />
+              <span className="diff-hunk-btn-label">{t.ai.askAi}</span>
+            </button>
+          )}
+          {canPatch && onHunkAction && (staged ? (
             <button
               type="button"
               title={t.diff.unstageHunk}
@@ -457,7 +478,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                 <span className="diff-hunk-btn-label">{t.diff.discardHunk}</span>
               </button>
             </>
-          )}
+          ))}
         </div>
       )}
     </div>
@@ -581,6 +602,34 @@ export const DiffViewer = React.memo(function DiffViewer({
             )}
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
+            {diff && assistantAvailable && (
+              <Button
+                size="xs"
+                title={t.ai.attachContext}
+                onClick={() =>
+                  attachAssistantContext(
+                    { kind: 'diffSelection', path: diff.path, staged, range: `${selectedLineIds.length} lines` },
+                    diff.hunks
+                      .flatMap((hunk) => {
+                        const lines = hunk.lines.filter((line) => selectedSet.has(line.id))
+                        return lines.length
+                          ? [
+                              hunk.header,
+                              ...lines.map(
+                                (line) =>
+                                  `${line.oldLineNumber ?? ''}:${line.newLineNumber ?? ''} ${line.type === 'add' ? '+' : '-'}${line.content}`
+                              )
+                            ]
+                          : []
+                      })
+                      .join('\n')
+                  )
+                }
+              >
+                <Bot className="h-3 w-3 text-accent" />
+                {t.ai.askAi}
+              </Button>
+            )}
             {staged ? (
               <Button
                 size="xs"

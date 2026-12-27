@@ -7,7 +7,8 @@ export function responseEvents(
   request: AiChatRequest,
   input: OpenAI.Responses.ResponseInput,
   signal: AbortSignal,
-  tools?: OpenAI.Responses.FunctionTool[]
+  tools?: OpenAI.Responses.FunctionTool[],
+  toolChoice?: OpenAI.Responses.ToolChoiceOptions
 ) {
   type Reasoning = NonNullable<OpenAI.Responses.ResponseCreateParamsStreaming['reasoning']>
   const effort = config.reasoningEffort as Reasoning['effort']
@@ -16,6 +17,7 @@ export function responseEvents(
     instructions: request.system,
     input,
     tools,
+    tool_choice: toolChoice,
     include: tools?.length ? ['reasoning.encrypted_content'] : undefined,
     reasoning: effort ? { effort } : undefined,
     max_output_tokens: request.maxTokens,

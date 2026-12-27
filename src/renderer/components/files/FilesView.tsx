@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ASSISTANT_MENU_ITEM_CLS, AssistantMenuItem, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import * as ContextMenu from '@radix-ui/react-context-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import hljs from 'highlight.js'
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -136,6 +139,9 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
   findQuery,
   findCaseSensitive,
   activeMatchIdx,
+  filePath,
+  jump,
+  attachTriggerRef,
   onChange,
   onSave,
   onMatchesChange
@@ -148,12 +154,55 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
   findQuery: string
   findCaseSensitive: boolean
   activeMatchIdx: number
+  filePath: string
+  jump?: { path: string; line: number; endLine?: number }
+  attachTriggerRef?: React.MutableRefObject<(() => void) | null>
   onChange: (next: string) => void
   onSave: () => void
   onMatchesChange: (count: number) => void
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const assistantAvailable = useAssistantAvailable()
+  const { t } = useI18n()
+  const [hasSelection, setHasSelection] = useState(false)
+  useEffect(() => {
+    const textarea = textareaRef.current
+    if (!textarea || jump?.path !== filePath) return
+    const lines = textarea.value.split('\n')
+    const startIndex = Math.min(Math.max(1, jump.line), lines.length) - 1
+    const endIndex = jump.endLine
+      ? Math.min(Math.max(startIndex + 1, jump.endLine), lines.length) - 1
+      : startIndex
+    const startOffset = lines.slice(0, startIndex).reduce((sum, line) => sum + line.length + 1, 0)
+    const endOffset = lines.slice(0, endIndex).reduce((sum, line) => sum + line.length + 1, 0) + lines[endIndex].length
+    textarea.focus()
+    textarea.setSelectionRange(startOffset, endOffset)
+    setCursorLine(startIndex)
+    if (scrollRef.current) {
+      const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 18
+      scrollRef.current.scrollTop = Math.max(0, startIndex * lineHeight - scrollRef.current.clientHeight / 3)
+    }
+  }, [filePath, jump])
+  const attachSelection = () => {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    const { selectionStart, selectionEnd } = textarea
+    if (selectionStart === selectionEnd) {
+      attachAssistantContext({ kind: 'file', path: filePath })
+      return
+    }
+    const startLine = textarea.value.slice(0, selectionStart).split('\n').length
+    const endLine = textarea.value.slice(0, selectionEnd - 1).split('\n').length
+    attachAssistantContext({ kind: 'file', path: filePath, startLine, endLine }, textarea.value.slice(selectionStart, selectionEnd))
+  }
+  useEffect(() => {
+    if (!attachTriggerRef) return
+    attachTriggerRef.current = attachSelection
+    return () => {
+      attachTriggerRef.current = null
+    }
+  })
   const [cursorLine, setCursorLine] = useState(0)
 
   const lines = useMemo(() => value.split('\n'), [value])
@@ -344,6 +393,8 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
             )}
             dangerouslySetInnerHTML={{ __html: highlightedHtml }}
           />
+          <ContextMenu.Root>
+          <ContextMenu.Trigger asChild disabled={!assistantAvailable || !hasSelection}>
           <textarea
             ref={textareaRef}
             value={value}
@@ -354,7 +405,10 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
             onKeyDown={handleKeyDown}
             onKeyUp={syncCursorLine}
             onClick={syncCursorLine}
-            onSelect={syncCursorLine}
+            onSelect={(event) => {
+              syncCursorLine()
+              setHasSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)
+            }}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -364,6 +418,16 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
               wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
             )}
           />
+          </ContextMenu.Trigger>
+          <ContextMenu.Portal>
+            <ContextMenu.Content className="ui-context-anim z-[70] min-w-[180px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
+              <ContextMenu.Item className={ASSISTANT_MENU_ITEM_CLS} onSelect={attachSelection}>
+                <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
+                <span>{t.ai.attachContext}</span>
+              </ContextMenu.Item>
+            </ContextMenu.Content>
+          </ContextMenu.Portal>
+          </ContextMenu.Root>
         </div>
       </div>
     </div>
@@ -372,9 +436,12 @@ const InlineCodeEditor = React.memo(function InlineCodeEditor({
 
 export function FilesView() {
   const { t, fmt } = useI18n()
+  const assistantAvailable = useAssistantAvailable()
+  const editorAttachRef = useRef<(() => void) | null>(null)
   const fileTreePane = usePanelMinSize(FILE_TREE_MIN_PX, 18, 100 - FILE_EDITOR_MIN_PERCENT)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const fileToOpen = useAppStore((s) => s.fileToOpen)
+  const [assistantLineJump, setAssistantLineJump] = useState<{ path: string; line: number; endLine?: number }>()
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const defaultWordWrap = useAppStore((s) => s.settings.wordWrap)
   const tabSize = useAppStore((s) => s.settings.tabSize)
@@ -732,7 +799,10 @@ export function FilesView() {
 
   useEffect(() => {
     if (!fileToOpen || useAppStore.getState().fileToOpen !== fileToOpen) return
-    useAppStore.setState({ fileToOpen: null })
+    const line = useAppStore.getState().assistantFileLine
+    const endLine = useAppStore.getState().assistantFileEndLine
+    setAssistantLineJump(line ? { path: fileToOpen.relPath, line, endLine } : undefined)
+    useAppStore.setState({ fileToOpen: null, assistantFileLine: undefined, assistantFileEndLine: undefined })
     openFileTab(fileToOpen.relPath, fileToOpen)
   }, [fileToOpen, openFileTab])
 
@@ -866,6 +936,16 @@ export function FilesView() {
   }, [openTabs])
 
   const currentFile = activeFile ? fileCache[activeFile] ?? null : null
+  useEffect(() => {
+    if (!repoPath) return
+    const current = useAppStore.getState().assistantCurrentContext
+    if (activeFile) useAppStore.setState({
+      assistantCurrentContext: { repoPath, view: 'files', context: { kind: 'file', path: activeFile } }
+    })
+    else if (current?.repoPath === repoPath && current.view === 'files') {
+      useAppStore.setState({ assistantCurrentContext: undefined })
+    }
+  }, [activeFile, repoPath])
   const currentDraft =
     activeFile && draftCache[activeFile] !== undefined
       ? draftCache[activeFile]
@@ -1495,6 +1575,26 @@ export function FilesView() {
                       </>
                     )}
 
+                  {assistantAvailable && currentFile.content !== undefined && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        if (supportsPreviewToggle && previewMode === 'preview') {
+                          attachAssistantContext({ kind: 'file', path: currentFile.relPath })
+                        } else if (editorAttachRef.current) {
+                          editorAttachRef.current()
+                        } else {
+                          attachAssistantContext({ kind: 'file', path: currentFile.relPath })
+                        }
+                      }}
+                      title={t.ai.attachContext}
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-accent"
+                    >
+                      <Bot className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => void openFileHistory(currentFile.relPath)}
@@ -1725,6 +1825,9 @@ export function FilesView() {
               ) : (
                 <InlineCodeEditor
                   value={currentDraft}
+                  filePath={currentFile.relPath}
+                  jump={assistantLineJump}
+                  attachTriggerRef={editorAttachRef}
                   language={currentFile.language}
                   wordWrap={wordWrap}
                   tabSize={tabSize}
@@ -1956,6 +2059,15 @@ export function FilesView() {
                 <ExternalLink className="h-3.5 w-3.5 text-fg-muted" />
                 {t.changes.openFile}
               </button>
+              {assistantAvailable && (
+                <>
+                  <div className="my-1 h-px bg-border-subtle" />
+                  <AssistantMenuItem
+                    context={{ kind: 'file', path: treeCtxMenu.entry.relPath }}
+                    onDone={() => setTreeCtxMenu(null)}
+                  />
+                </>
+              )}
               <div className="my-1 h-px bg-border-subtle" />
             </>
           )}

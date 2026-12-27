@@ -89,7 +89,7 @@ function formatComment(c: ForgeComment): string {
 }
 
 /** All comments when they fit; otherwise the first few and as many of the latest as the budget allows */
-function selectComments(comments: ForgeComment[]): string {
+export function selectComments(comments: ForgeComment[]): string {
   const formatted = comments.map(formatComment)
   const total = formatted.reduce((sum, s) => sum + s.length, 0)
   if (total <= COMMENTS_TOTAL_BUDGET) return formatted.join('\n\n')

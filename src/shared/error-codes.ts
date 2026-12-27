@@ -13,6 +13,7 @@ export type GitErrorCode =
   | 'PATCH_FAILED'
   | 'NOTHING_TO_COMMIT'
   | 'FS_CONFLICT'
+  | 'FS_NOT_FOUND'
   | 'UNKNOWN'
 
 export interface FriendlyGitError {
@@ -112,6 +113,12 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
     titleEn: 'The model returned nothing',
     hintZh: '可以重试一次，或换一个模型。',
     hintEn: 'Try again or switch to another model.'
+  },
+  EMPTY_AFTER_TOOLS: {
+    titleZh: '模型未能输出最终总结',
+    titleEn: 'The model did not produce a final summary',
+    hintZh: '已完成多轮仓库检查，但模型未能生成回复，请重试或换一个模型。',
+    hintEn: 'Multiple inspection rounds finished, but the model returned no answer. Try again or switch models.'
   },
   TIMEOUT: {
     titleZh: 'AI 生成超时',
@@ -376,6 +383,19 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
       titleEn: `${fileName} was deleted on disk`,
       hintZh: '你可以选择强制覆盖以重新创建该文件，或放弃当前修改。',
       hintEn: 'Force save to recreate the file, or discard your local draft.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_NOT_FOUND:')) {
+    const fileName = rawMessage.slice('FS_NOT_FOUND:'.length)
+    return {
+      code: 'FS_NOT_FOUND',
+      titleZh: `当前工作区中找不到文件 ${fileName}`,
+      titleEn: `File not found: ${fileName}`,
+      hintZh: '该文件可能已在当前版本中删除或重命名，或仅存在于历史提交中。',
+      hintEn: 'It may have been deleted or renamed in the current version, or only exist in commit history.',
       rawMessage,
       command
     }
