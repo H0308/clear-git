@@ -5,6 +5,7 @@ import type { AppSettings } from '@shared/settings-types'
 import { resolveWindowBaseColor } from '@shared/themes'
 import { GitService } from './git/service'
 import { RepoWatcher } from './git/watcher'
+import { GitExecutor } from './git/executor'
 import { SettingsStore } from './store/settings'
 import { IntegratedTerminalManager } from './terminal/manager'
 import { AvatarService } from './avatar/service'
@@ -249,10 +250,11 @@ function createMainWindow(): void {
 if (!singleInstanceLock) {
   app.quit()
 } else {
-  const gitService = new GitService(undefined, undefined, {
+  const gitExecutor = new GitExecutor()
+  const gitService = new GitService(gitExecutor, undefined, {
     trashItem: (targetPath) => shell.trashItem(targetPath)
   })
-  const repoWatcher = new RepoWatcher()
+  const repoWatcher = new RepoWatcher(gitExecutor)
   const terminalManager = new IntegratedTerminalManager()
   const avatarService = new AvatarService()
   const forgeService = new ForgeService()

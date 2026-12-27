@@ -12,6 +12,7 @@ import type {
   ForgeCheckoutPrResult,
   LastCommitMessage,
   PatchActionRequest,
+  PushOptions,
   ReflogEntry,
   RemoteInfo,
   RepoAddResolution,
@@ -190,7 +191,8 @@ export interface GitDesktopAPI {
     options: { subject: string; body?: string; amend?: boolean; pushAfter?: boolean }
   ) => Promise<IpcResult<CommitResult>>
   undoCommit: (repoPath: string, req: UndoCommitRequest) => Promise<IpcResult>
-  addToGitignore: (repoPath: string, pattern: string) => Promise<IpcResult>
+  isCommitInUpstream: (repoPath: string, hash: string) => Promise<IpcResult<boolean>>
+  addToGitignore: (repoPath: string, pattern: string, exactPath?: boolean) => Promise<IpcResult>
   resolveConflict: (
     repoPath: string,
     filePath: string,
@@ -199,7 +201,7 @@ export interface GitDesktopAPI {
   workflowControl: (repoPath: string, action: WorkflowControlAction) => Promise<IpcResult>
 
   // Branch / Tag / History operations
-  checkout: (repoPath: string, target: string, isRemoteBranch?: boolean) => Promise<IpcResult>
+  checkout: (repoPath: string, target: string, isRemoteBranch?: boolean, detach?: boolean) => Promise<IpcResult>
   createBranch: (
     repoPath: string,
     name: string,
@@ -276,12 +278,7 @@ export interface GitDesktopAPI {
   pull: (repoPath: string) => Promise<IpcResult>
   push: (
     repoPath: string,
-    options?: {
-      forceWithLease?: boolean
-      setUpstream?: boolean
-      remote?: string
-      expectedRemoteOid?: string
-    }
+    options?: PushOptions
   ) => Promise<IpcResult>
 
   // Repository file explorer

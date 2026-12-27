@@ -4,6 +4,7 @@ import { basename, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { GitService } from '../src/main/git/service'
 import { redactSecrets } from '../src/main/git/executor'
+import { RepoWatcher } from '../src/main/git/watcher'
 import { IntegratedTerminalManager } from '../src/main/terminal/manager'
 
 const SANDBOX_ROOT = resolve(process.cwd(), '.sandbox')
@@ -285,9 +286,15 @@ async function run(): Promise<void> {
     assert.equal((await git.getRefs(TEST_WORK)).stashes.length, 0)
 
     // 10. .gitignore helper
+    await git.addToGitignore(TEST_WORK, '', true)
+    await git.addToGitignore(TEST_WORK, '///', true)
+    assert.equal(existsSync(join(TEST_WORK, '.gitignore')), false)
+    await git.addToGitignore(TEST_WORK, '//folder/a[1].txt', true)
+    await git.addToGitignore(TEST_WORK, 'folder/a[1].txt', true)
     await git.addToGitignore(TEST_WORK, '*.local-log')
     await git.addToGitignore(TEST_WORK, '*.local-log') // idempotent
     const gi = readFileSync(join(TEST_WORK, '.gitignore'), 'utf-8')
+    assert.deepEqual(gi.split(/\r?\n/).filter(Boolean), ['/folder/a\\[1\\].txt', '*.local-log'])
     assert.equal(gi.split('*.local-log').length - 1, 1)
     await git.discardFiles(TEST_WORK, [{ path: '.gitignore', untracked: true }])
 
@@ -312,6 +319,11 @@ async function run(): Promise<void> {
     const conflictStatus = await git.getStatus(TEST_WORK)
     assert.equal(conflictStatus.isMerging, true)
     assert.ok(conflictStatus.conflicted.some((f) => f.path === 'README.md'))
+    writeFileSync(join(TEST_WORK, 'stage-all-ordinary.txt'), 'ordinary change\n', 'utf-8')
+    await git.stageAll(TEST_WORK)
+    const afterStageAll = await git.getStatus(TEST_WORK)
+    assert.ok(afterStageAll.conflicted.some((f) => f.path === 'README.md'))
+    assert.ok(afterStageAll.staged.some((f) => f.path === 'stage-all-ordinary.txt'))
     await git.resolveConflict(TEST_WORK, 'README.md', 'ours')
     assert.equal((await git.getStatus(TEST_WORK)).conflicted.length, 0)
     await git.workflowControl(TEST_WORK, 'merge-abort')
@@ -326,12 +338,22 @@ async function run(): Promise<void> {
     const fileHistory = await git.getFileHistory(TEST_WORK, 'src/theme.ts', 50)
     assert.ok(fileHistory.length >= 1)
 
-    // 13. Worktree add / list / remove
+    // 13. Worktree add / list / remove / prune
     const wtPath = join(TEST_EXTRA, 'wt-branch')
     await git.addWorktree(TEST_WORK, wtPath, 'verify/wt-branch', true)
     const refsWithWt = await git.getRefs(TEST_WORK)
     assert.ok(refsWithWt.worktrees.length >= 2)
     await git.removeWorktree(TEST_WORK, wtPath, true)
+
+    const staleWtPath = join(TEST_EXTRA, 'wt-stale')
+    await git.addWorktree(TEST_WORK, staleWtPath, 'verify/wt-stale', true)
+    rmSync(staleWtPath, { recursive: true, force: true })
+    await git.pruneWorktrees(TEST_WORK)
+    const refsAfterPrune = await git.getRefs(TEST_WORK)
+    assert.ok(
+      !refsAfterPrune.worktrees.some((wt) => resolve(wt.path) === resolve(staleWtPath)),
+      'Pruned stale worktree must disappear from worktree list'
+    )
 
     // 14. Clone & Init new repo
     const cloned = await git.cloneRepo(TEST_REMOTE, TEST_EXTRA, 'cloned-demo')
@@ -519,6 +541,28 @@ async function run(): Promise<void> {
     await assert.rejects(() => git.unstageAll(mergeRepo), /WORKFLOW_IN_PROGRESS/)
     assert.equal((await git.getStatus(mergeRepo)).isMerging, true, 'MERGE_HEAD must remain intact')
     await git.workflowControl(mergeRepo, 'merge-abort')
+    const sideOid = (await git.getRefs(mergeRepo)).localBranches.find((branch) => branch.name === 'side')!.fullCommitHash!
+    const mainOid = (await git.getStatus(mergeRepo)).headOid!
+    execFileSync('git', ['merge', '--no-ff', '--no-edit', 'side'], { cwd: mergeRepo })
+    const mergeOid = (await git.getStatus(mergeRepo)).headOid!
+    // Merge commits require explicit mainline parent for cherry-pick and revert
+    await assert.rejects(() => git.cherryPick(mergeRepo, mergeOid), /MERGE_COMMIT_NEEDS_MAINLINE/)
+    await assert.rejects(() => git.revertCommit(mergeRepo, mergeOid), /MERGE_COMMIT_NEEDS_MAINLINE/)
+    await git.revertCommit(mergeRepo, mergeOid, { mainline: 1 })
+    assert.equal(existsSync(join(mergeRepo, 'side.txt')), false, 'Reverting merge with -m 1 must remove merged file')
+    await git.resetToCommit(mergeRepo, mergeOid, 'hard')
+    await assert.rejects(
+      () => git.undoCommit(mergeRepo, { targetCommitHash: sideOid, expectedHeadOid: mergeOid }),
+      /NOT_ANCESTOR/
+    )
+    await git.undoCommit(mergeRepo, { targetCommitHash: mergeOid, expectedHeadOid: mergeOid })
+    assert.equal((await git.getStatus(mergeRepo)).headOid, mainOid)
+    // Detached HEAD undo must be rejected with UNDO_DETACHED
+    await git.checkout(mergeRepo, mainOid, false, true)
+    await assert.rejects(
+      () => git.undoCommit(mergeRepo, { targetCommitHash: mainOid, expectedHeadOid: mainOid }),
+      /UNDO_DETACHED/
+    )
 
     // 16i. PR checkout conflict guard (CG-02)
     const prRepo = join(TEST_EXTRA, 'pr-guard')
@@ -573,10 +617,229 @@ async function run(): Promise<void> {
       () => git.cloneRepo(TEST_REMOTE, TEST_EXTRA, '../escape-clone'),
       /PATH_ESCAPE/
     )
+    await git.checkout(prRepo, 'main')
+    const upstreamOid = (await git.getRefs(prRepo)).remoteBranches
+      .find((branch) => branch.fullName === 'refs/remotes/origin/main')!.fullCommitHash!
+    const staleOid = (await git.getCommitDetail(prRepo, upstreamOid)).parents[0]
+    const lease = { localRef: 'refs/heads/main', remote: 'origin', remoteRef: 'refs/heads/main' }
     await assert.rejects(
-      () => git.push(prRepo, { forceWithLease: true, expectedRemoteOid: 'abc1234' }),
-      /INVALID_REF_NAME/
+      () => git.push(prRepo, { forceWithLease: true, lease: { ...lease, expectedOid: 'abc1234' } }),
+      /reviewed remote commit/
     )
+    writeFileSync(join(prRepo, 'verify-force-push.txt'), 'lease verification\n', 'utf-8')
+    await git.stageFiles(prRepo, ['verify-force-push.txt'])
+    await git.commit(prRepo, { subject: 'verify force push lease' })
+    const localOnlyOid = (await git.getStatus(prRepo)).headOid!
+    assert.equal(await git.isCommitInUpstream(prRepo, localOnlyOid), false)
+    assert.equal(await git.isCommitInUpstream(prRepo, upstreamOid), true)
+    await assert.rejects(
+      () => git.push(prRepo, { forceWithLease: true, lease: { ...lease, expectedOid: staleOid } }),
+      /stale info/
+    )
+    await git.push(prRepo, { forceWithLease: true, lease: { ...lease, expectedOid: upstreamOid } })
+
+    // Deleted files use a creation patch in reverse and a deletion patch for full staging.
+    renameSync(mhFile, join(TEST_EXTRA, 'deleted-multi-hunk.txt'))
+    const deletion = await git.getFileDiff(wildRepo, 'multi-hunk.txt', { staged: false })
+    // Full hunk discard of an unstaged deleted file (Issue #1)
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: 'multi-hunk.txt',
+      staged: false,
+      action: 'discard',
+      hunkIndex: 0,
+      expectedDiffHash: deletion.rawDiffHash
+    })
+    assert.equal(readFileSync(mhFile, 'utf-8').replace(/\r\n/g, '\n'), mhBase)
+    assert.equal((await git.getStatus(wildRepo)).staged.length, 0)
+
+    // Single-line discard of an unstaged deleted file
+    rmSync(mhFile, { force: true })
+    const deletion2 = await git.getFileDiff(wildRepo, 'multi-hunk.txt', { staged: false })
+    const firstDeletedLine = deletion2.hunks[0].lines[0].id
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: 'multi-hunk.txt',
+      staged: false,
+      action: 'discard',
+      hunkIndex: 0,
+      lineIds: [firstDeletedLine],
+      expectedDiffHash: deletion2.rawDiffHash
+    })
+    assert.equal(readFileSync(mhFile, 'utf-8').replace(/\r\n/g, '\n'), 'row-1\n')
+    assert.equal((await git.getStatus(wildRepo)).staged.length, 0)
+    renameSync(mhFile, join(TEST_EXTRA, 'partially-restored.txt'))
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: 'multi-hunk.txt',
+      staged: false,
+      action: 'stage',
+      hunkIndex: 0
+    })
+    assert.ok((await git.getStatus(wildRepo)).staged.some((file) =>
+      file.path === 'multi-hunk.txt' && file.status === 'deleted'
+    ))
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: 'multi-hunk.txt',
+      staged: true,
+      action: 'unstage',
+      hunkIndex: 0
+    })
+    assert.equal(existsSync(mhFile), false)
+    assert.equal((await git.getStatus(wildRepo)).staged.length, 0)
+    await git.discardFiles(wildRepo, [{ path: 'multi-hunk.txt', untracked: false }])
+
+    // Partial & full unstage of a staged new file
+    const addedPath = 'unstage-new.txt'
+    const addedFile = join(wildRepo, addedPath)
+    const addedContent = 'line-one\nline-two\n'
+    writeFileSync(addedFile, addedContent, 'utf-8')
+    await git.stageFiles(wildRepo, [addedPath])
+    const addedDiff = await git.getFileDiff(wildRepo, addedPath, { staged: true })
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: addedPath,
+      staged: true,
+      action: 'unstage',
+      hunkIndex: 0,
+      lineIds: [addedDiff.hunks[0].lines[0].id],
+      expectedDiffHash: addedDiff.rawDiffHash
+    })
+    const addedPartialDiff = await git.getFileDiff(wildRepo, addedPath, { staged: true })
+    assert.equal(addedPartialDiff.additions, 1, 'Partial unstage of new file should leave remaining staged line')
+    await git.applyPatchAction({
+      repoPath: wildRepo,
+      filePath: addedPath,
+      staged: true,
+      action: 'unstage',
+      hunkIndex: 0
+    })
+    const addedAfterUnstage = await git.getStatus(wildRepo)
+    assert.equal(addedAfterUnstage.staged.length, 0)
+    assert.ok(addedAfterUnstage.untracked.some((file) => file.path === addedPath))
+    assert.equal(readFileSync(addedFile, 'utf-8'), addedContent)
+    await git.discardFiles(wildRepo, [{ path: addedPath, untracked: true }])
+
+    // 16l. Rename numstat (-z) in commit detail and stash detail
+    const renameSrc = 'rename-numstat-old.txt'
+    const renameDst = 'rename-numstat-new.txt'
+    const renameBase = 'alpha\nbeta\ngamma\ndelta\nunchanged context for rename detection\n'
+    const renameEdited = renameBase.replace('beta\n', 'beta-edited\n') + 'epsilon\n'
+    writeFileSync(join(wildRepo, renameSrc), renameBase, 'utf-8')
+    await git.stageFiles(wildRepo, [renameSrc])
+    await git.commit(wildRepo, { subject: 'add file for rename numstat' })
+    execFileSync('git', ['mv', renameSrc, renameDst], { cwd: wildRepo })
+    writeFileSync(join(wildRepo, renameDst), renameEdited, 'utf-8')
+    await git.stageFiles(wildRepo, [renameDst])
+    await git.commit(wildRepo, { subject: 'rename with edits' })
+    const renameHead = (await git.getStatus(wildRepo)).headOid!
+    const renameCommitDetail = await git.getCommitDetail(wildRepo, renameHead)
+    const renamedCommitEntry = renameCommitDetail.files.find((f) => f.path === renameDst)
+    assert.ok(renamedCommitEntry, 'Expected renamed file in commit detail')
+    assert.equal(renamedCommitEntry.status, 'renamed')
+    assert.equal(renamedCommitEntry.oldPath, renameSrc)
+    assert.ok(renamedCommitEntry.additions >= 2 && renamedCommitEntry.deletions >= 1)
+
+    const renameStashDst = 'rename-numstat-stash.txt'
+    execFileSync('git', ['mv', renameDst, renameStashDst], { cwd: wildRepo })
+    writeFileSync(join(wildRepo, renameStashDst), renameEdited + 'zeta\n', 'utf-8')
+    await git.stageFiles(wildRepo, [renameStashDst])
+    await git.stashPush(wildRepo, { message: 'stash renamed with edit' })
+    const renameStashDetail = await git.getStashDetail(wildRepo, 'stash@{0}')
+    const renamedStashEntry = renameStashDetail.files.find((f) => f.path === renameStashDst)
+    assert.ok(renamedStashEntry, 'Expected renamed file in stash detail')
+    assert.equal(renamedStashEntry.status, 'renamed')
+    assert.equal(renamedStashEntry.oldPath, renameDst)
+    assert.ok(renamedStashEntry.additions >= 1)
+    await git.stashDrop(wildRepo, 'stash@{0}')
+
+    // 16m. Same-named branch and tag disambiguation (detached tag checkout & full-ref merge)
+    const tagTargetOid = (await git.getStatus(wildRepo)).headOid!
+    await git.createTag(wildRepo, 'dup-ref', tagTargetOid, 'tag pointing to older commit')
+    await git.createBranch(wildRepo, 'dup-ref', tagTargetOid, true)
+    writeFileSync(join(wildRepo, 'dup-branch-only.txt'), 'branch commit\n', 'utf-8')
+    await git.stageFiles(wildRepo, ['dup-branch-only.txt'])
+    await git.commit(wildRepo, { subject: 'advance dup-ref branch' })
+    const dupBranchOid = (await git.getStatus(wildRepo)).headOid!
+    assert.notEqual(dupBranchOid, tagTargetOid)
+    await git.checkout(wildRepo, 'main')
+    const dupTag = (await git.getRefs(wildRepo)).tags.find((t) => t.name === 'dup-ref')!
+    assert.equal(dupTag.targetHash, tagTargetOid)
+    await git.checkout(wildRepo, dupTag.targetHash, false, true)
+    const detachedStatus = await git.getStatus(wildRepo)
+    assert.equal(detachedStatus.detached, true, 'Tag checkout must enter detached HEAD')
+    assert.equal(detachedStatus.headOid, tagTargetOid)
+    await git.checkout(wildRepo, 'main')
+    await git.merge(wildRepo, 'refs/heads/dup-ref')
+    assert.equal((await git.getStatus(wildRepo)).headOid, dupBranchOid, 'Full ref merge must target branch, not tag')
+
+    // 16n. Batch discard validates untracked state before restoring tracked files
+    writeFileSync(join(wildRepo, 'dup-branch-only.txt'), 'keep tracked edit on precheck fail\n', 'utf-8')
+    writeFileSync(join(wildRepo, 'became-staged.txt'), 'staged before discard\n', 'utf-8')
+    await git.stageFiles(wildRepo, ['became-staged.txt'])
+    await assert.rejects(
+      () =>
+        git.discardFiles(wildRepo, [
+          { path: 'dup-branch-only.txt', untracked: false },
+          { path: 'became-staged.txt', untracked: true }
+        ]),
+      /UNTRACKED_STATE_CHANGED/
+    )
+    assert.equal(
+      readFileSync(join(wildRepo, 'dup-branch-only.txt'), 'utf-8'),
+      'keep tracked edit on precheck fail\n',
+      'Tracked file must remain untouched when untracked precheck fails'
+    )
+    await git.unstageFiles(wildRepo, ['became-staged.txt'])
+    await git.discardFiles(wildRepo, [
+      { path: 'dup-branch-only.txt', untracked: false },
+      { path: 'became-staged.txt', untracked: true }
+    ])
+
+    // 16o. RepoWatcher resolves linked worktree metadata via git rev-parse --git-path
+    const wtWatchPath = join(TEST_EXTRA, 'wt-watch')
+    await git.addWorktree(wildRepo, wtWatchPath, 'verify/wt-watch', true)
+    const watcher = new RepoWatcher(git.executor)
+    const seenScopes = new Set<string>()
+    const unsubscribe = watcher.subscribe((event) => {
+      if (resolve(event.repoPath) === resolve(wtWatchPath)) {
+        for (const scope of event.scopes) seenScopes.add(scope)
+      }
+    })
+    try {
+      await watcher.watch(wtWatchPath)
+      // Wait for REBUILD_DELAY_MS (400ms) + async git rev-parse + chokidar startup
+      await new Promise((r) => setTimeout(r, 1000))
+
+      const waitForScope = async (scope: string, timeoutMs = 4000): Promise<boolean> => {
+        const deadline = Date.now() + timeoutMs
+        while (Date.now() < deadline) {
+          if (seenScopes.has(scope)) return true
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        return seenScopes.has(scope)
+      }
+
+      writeFileSync(join(wtWatchPath, 'watch-probe.txt'), 'trigger worktree change\n', 'utf-8')
+      assert.equal(await waitForScope('status'), true, 'RepoWatcher must emit status for linked worktree file change')
+
+      // Clear and stage to verify linked worktree `.git` index metadata path triggers `status`
+      await new Promise((r) => setTimeout(r, 450))
+      seenScopes.clear()
+      await git.stageFiles(wtWatchPath, ['watch-probe.txt'])
+      assert.equal(await waitForScope('status'), true, 'RepoWatcher must emit status for linked worktree index change')
+
+      await new Promise((r) => setTimeout(r, 450))
+      seenScopes.clear()
+      await git.stashPush(wtWatchPath, { message: 'trigger shared stash ref/log', includeUntracked: true })
+      assert.equal(await waitForScope('stashes'), true, 'RepoWatcher must emit stashes for linked worktree stash change')
+      await git.stashDrop(wtWatchPath, 'stash@{0}')
+    } finally {
+      unsubscribe()
+      await watcher.close()
+      await git.removeWorktree(wildRepo, wtWatchPath, true)
+    }
 
     console.log('ALL GIT ENGINE VERIFICATION CHECKS PASSED!')
   } finally {

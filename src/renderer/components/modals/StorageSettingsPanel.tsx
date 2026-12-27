@@ -20,7 +20,10 @@ type ClearAction = StorageCategoryId | 'all'
 export function StorageSettingsPanel() {
   const { t: { settings: text }, fmt } = useI18n()
   const api = window.gitDesktop
-  const bridgeReady = Boolean(api?.storageGetSummary && api.storageClear && api.storageOpenDataDir)
+  const bridgeReady =
+    typeof api?.storageGetSummary === 'function' &&
+    typeof api.storageClear === 'function' &&
+    typeof api.storageOpenDataDir === 'function'
   const pushToast = useAppStore((state) => state.pushToast)
   const openConfirm = useAppStore((state) => state.openConfirm)
   const updaterStatus = useAppStore((state) => state.updateState?.status)

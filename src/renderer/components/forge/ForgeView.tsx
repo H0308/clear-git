@@ -2162,6 +2162,9 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                 {/* Detail Body */}
                 {kind === 'pr' && prTab === 'files' && prDetail ? (
                   <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                    {prDetail.filesMayBeTruncated && (
+                      <p className="text-xs text-fg-muted">{t.modals.truncatedItems}</p>
+                    )}
                     {prDetail.files.map((f) => (
                       <div key={f.filename} ref={(element) => {
                         if (element && assistantFile.current?.number === prDetail.number && assistantFile.current.path === f.filename) {
@@ -2229,6 +2232,9 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                       </div>
 
                       {/* Comment Timeline */}
+                      {activeDetail.commentsMayBeTruncated && (
+                        <p className="text-xs text-fg-muted">{t.modals.truncatedItems}</p>
+                      )}
                       {activeDetail.comments.length === 0 ? (
                         <div className="rounded-lg border border-dashed border-border-subtle py-5 text-center text-2xs text-fg-subtle">
                           {t.forge.noComments}

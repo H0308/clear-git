@@ -261,7 +261,7 @@ export type AiPlanStep = { reason: string } & (
   | { kind: 'createTag'; name: string; target: string; message?: string }
   | {
       kind: 'workflow'
-      action: 'merge-abort' | 'rebase-abort' | 'rebase-continue' | 'cherry-pick-abort' | 'revert-abort'
+      action: 'merge-abort' | 'rebase-abort' | 'rebase-continue' | 'rebase-skip' | 'cherry-pick-abort' | 'revert-abort'
     }
 )
 
@@ -278,6 +278,8 @@ export function isDangerousPlanStep(step: AiPlanStep): boolean {
       return Boolean(step.forceWithLease)
     case 'stashDrop':
       return true
+    case 'workflow':
+      return step.action === 'rebase-skip' || step.action.endsWith('-abort')
     default:
       return false
   }

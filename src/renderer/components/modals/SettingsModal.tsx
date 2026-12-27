@@ -1583,7 +1583,7 @@ export function SettingsModal() {
                       <Button
                         variant="primary"
                         size="xs"
-                        disabled={identitySaving || (!gitName.trim() && !gitEmail.trim())}
+                        disabled={identitySaving}
                         onClick={() => void saveIdentity()}
                       >
                         <Check className="h-3 w-3" />

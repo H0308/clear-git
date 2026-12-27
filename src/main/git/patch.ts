@@ -3,8 +3,7 @@ import type { DiffHunk, DiffLine } from '@shared/git-types'
 export type PatchApplyMode = 'stage' | 'unstage' | 'discard'
 
 function formatPatchPath(prefix: 'a/' | 'b/', rawPath: string): string {
-  const normalized = rawPath.replace(/\\/g, '/')
-  const full = `${prefix}${normalized}`
+  const full = `${prefix}${rawPath}`
   // Quote paths containing characters that git apply expects C-quoted (tabs, quotes, backslashes, newlines).
   if (/["\\\t\r\n]/.test(full)) {
     const escaped = full
@@ -147,6 +146,7 @@ export function buildPartialUnifiedPatch(params: {
 export function buildMultiHunkUnifiedPatch(params: {
   filePath: string
   oldPath?: string
+  fileChange?: { kind: 'added' | 'deleted'; fileMode: string; allChangesSelected: boolean }
   selections: Array<{ hunk: DiffHunk; selectedLineIds?: string[] }>
   mode: PatchApplyMode
 }): string {
@@ -159,11 +159,13 @@ export function buildMultiHunkUnifiedPatch(params: {
   const fromPath = formatPatchPath('a/', oldPath || filePath)
   const toPath = formatPatchPath('b/', filePath)
 
-  const headerLines = [
-    `diff --git ${fromPath} ${toPath}`,
-    `--- ${fromPath}`,
-    `+++ ${toPath}`
-  ]
+  const headerLines = [`diff --git ${fromPath} ${toPath}`]
+  const change = params.fileChange
+  const create = change?.kind === 'added' && (mode === 'stage' || change.allChangesSelected)
+  const remove = change?.kind === 'deleted' && (mode !== 'stage' || change.allChangesSelected)
+  if (create) headerLines.push(`new file mode ${change.fileMode}`)
+  if (remove) headerLines.push(`deleted file mode ${change.fileMode}`)
+  headerLines.push(`--- ${create ? '/dev/null' : fromPath}`, `+++ ${remove ? '/dev/null' : toPath}`)
 
   let runningDelta = 0
   const sections: string[] = []

@@ -46,7 +46,9 @@ export interface ConfirmDialogState {
   description: string
   confirmLabel?: string
   danger?: boolean
-  onConfirm: () => Promise<void> | void
+  choices?: string[]
+  onConfirm: (choice?: number) => Promise<void> | void
+  onCancel?: () => void
 }
 
 export interface ToastItem {
@@ -215,6 +217,7 @@ interface AppState {
   // Modal triggers
   openConfirm: (dialog: ConfirmDialogState) => void
   closeConfirm: () => void
+  acceptConfirm: (dialog: ConfirmDialogState, choice?: number) => Promise<void>
   openCreateBranch: (startPoint?: string) => void
   closeCreateBranch: () => void
   openRenameBranch: (branchName: string) => void
@@ -321,6 +324,8 @@ function saveRepoSnapshot(repoPath: string, entry: RepoSnapshotCacheEntry): void
 function isSameRepo(a: string | null | undefined, b: string | null | undefined): boolean {
   return Boolean(a && b && a.toLowerCase() === b.toLowerCase())
 }
+
+const acceptedDialogs = new WeakSet<ConfirmDialogState>()
 
 export const useAppStore = create<AppState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
@@ -1409,8 +1414,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     return false
   },
 
-  openConfirm: (confirmDialog) => set({ confirmDialog }),
-  closeConfirm: () => set({ confirmDialog: null }),
+  openConfirm: (confirmDialog) => {
+    const previous = get().confirmDialog
+    if (previous === confirmDialog) return
+    set({ confirmDialog })
+    if (previous && !acceptedDialogs.has(previous)) previous.onCancel?.()
+  },
+  closeConfirm: () => {
+    const previous = get().confirmDialog
+    if (!previous || acceptedDialogs.has(previous)) return
+    set({ confirmDialog: null })
+    previous.onCancel?.()
+  },
+  acceptConfirm: async (dialog, choice) => {
+    if (get().confirmDialog !== dialog || acceptedDialogs.has(dialog)) return
+    acceptedDialogs.add(dialog)
+    try {
+      await dialog.onConfirm(choice)
+    } finally {
+      if (get().confirmDialog === dialog) set({ confirmDialog: null })
+      acceptedDialogs.delete(dialog)
+    }
+  },
   openCreateBranch: (startPoint) => set({ createBranchModal: { open: true, startPoint } }),
   closeCreateBranch: () => set({ createBranchModal: { open: false } }),
   openRenameBranch: (branchName) => set({ renameBranchModal: { open: true, branchName } }),

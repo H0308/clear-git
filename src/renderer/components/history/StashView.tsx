@@ -55,10 +55,8 @@ export function StashView() {
       action === 'apply'
         ? fmt(t.toast.stashApplied, { ref: selectedStashRef })
         : fmt(t.toast.stashPopped, { ref: selectedStashRef })
-    if (handleGitResult(res, msg)) {
-      if (action === 'pop') setActiveView('changes')
-      await refreshActiveRepo(['status', 'refs', 'stashes'])
-    }
+    if (handleGitResult(res, msg) && action === 'pop') setActiveView('changes')
+    await refreshActiveRepo(['status', 'refs', 'stashes'])
   }
 
   return (

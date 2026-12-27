@@ -34,6 +34,7 @@ import { AuthorAvatar } from '@renderer/components/ui/AuthorAvatar'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, getGraphColor, splitFilePath } from '@renderer/utils/cn'
+import { chooseMainline, requestRebase, undoCommit } from '@renderer/utils/gitActions'
 
 const ROW_HEIGHT = 32
 const FOOTER_HEIGHT = 40
@@ -405,7 +406,6 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   const openCreateBranch = useAppStore((s) => s.openCreateBranch)
   const openCreateTag = useAppStore((s) => s.openCreateTag)
   const pushToast = useAppStore((s) => s.pushToast)
-  const setCommitDraft = useAppStore((s) => s.setCommitDraft)
 
   const listRef = useRef<HTMLDivElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -635,17 +635,21 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
     }
   }
 
-  const doRebase = async (target: string) => {
-    const res = await window.gitDesktop.rebase(repoPath, target)
-    if (handleGitResult(res, fmt(t.toast.rebaseSuccess, { target }))) {
-      await refreshActiveRepo(['status', 'refs', 'history'])
-    } else {
-      await refreshActiveRepo(['status'])
-    }
+  const doRebase = (target: string) => {
+    requestRebase(target, async () => {
+      const res = await window.gitDesktop.rebase(repoPath, target)
+      if (handleGitResult(res, fmt(t.toast.rebaseSuccess, { target }))) {
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      } else {
+        await refreshActiveRepo(['status'])
+      }
+    })
   }
 
   const doCherryPick = async (node: CommitNode) => {
-    const res = await window.gitDesktop.cherryPick(repoPath, node.hash)
+    const selection = await chooseMainline(repoPath, node.hash, 'cherryPick', node.parents)
+    if (!selection) return
+    const res = await window.gitDesktop.cherryPick(repoPath, selection.hash, { mainline: selection.mainline })
     if (handleGitResult(res, fmt(t.toast.cherryPickSuccess, { hash: node.shortHash }))) {
       await refreshActiveRepo(['status', 'refs', 'history'])
     } else {
@@ -653,67 +657,30 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
     }
   }
 
-  const doUndoCommit = (node: CommitNode) => {
-    const run = async () => {
-      const expectedHeadOid = status?.headOid
-      if (!expectedHeadOid) return
-      let subject = node.subject
-      let body = node.body
-      if (node.isHead) {
-        const msgRes = await window.gitDesktop.getLastCommitMessage(repoPath)
-        if (msgRes.ok && msgRes.data) {
-          subject = msgRes.data.subject || subject
-          body = msgRes.data.body || body
-        }
-      } else {
-        const detailRes = await window.gitDesktop.getCommitDetail(repoPath, node.hash)
-        if (detailRes.ok && detailRes.data) {
-          subject = detailRes.data.subject || subject
-          body = detailRes.data.body || body
-        }
-      }
-
-      const res = await window.gitDesktop.undoCommit(repoPath, {
-        targetCommitHash: node.hash,
-        expectedHeadOid
-      })
-      if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
-        const curDraft = useAppStore.getState().commitDrafts[repoPath.toLowerCase()]
-        setCommitDraft(repoPath, {
-          subject: curDraft?.subject.trim() ? curDraft.subject : subject,
-          body: curDraft?.body.trim() ? curDraft.body : body
-        })
-        await refreshActiveRepo(['status', 'refs', 'history'])
-      }
-    }
-
-    if (node.isHead) {
-      if (status?.upstream && status.ahead === 0) {
-        openConfirm({
-          title: t.modals.undoPushedCommitTitle,
-          description: t.modals.undoPushedCommitDesc,
-          danger: false,
-          onConfirm: run
-        })
-        return
-      }
-      void run()
-      return
-    }
-
+  const doUndoCommit = async (node: CommitNode) => {
+    if (!status?.headOid || status.detached) return
+    const expectedHeadOid = status.headOid
+    const parent = node.parents[0]
+    const upstream = status.upstream
+      ? await window.gitDesktop.isCommitInUpstream(repoPath, node.hash)
+      : undefined
+    if (useAppStore.getState().settings.activeRepoPath !== repoPath) return
+    const published = upstream && (!upstream.ok || upstream.data === true)
     openConfirm({
       title: t.modals.undoCommitRangeTitle,
       description: fmt(t.modals.undoCommitRangeDesc, {
         hash: node.shortHash,
-        subject: node.subject
-      }),
-      danger: false,
-      onConfirm: run
+        subject: node.subject,
+        destination: parent ? parent.slice(0, 7) : t.modals.undoRootDestination
+      }) + (published ? '\n' + t.modals.publishedHistoryHint : ''),
+      onConfirm: async () => { await undoCommit(repoPath, node.hash, expectedHeadOid) }
     })
   }
 
   const doRevert = async (node: CommitNode) => {
-    const res = await window.gitDesktop.revertCommit(repoPath, node.hash)
+    const selection = await chooseMainline(repoPath, node.hash, 'revert', node.parents)
+    if (!selection) return
+    const res = await window.gitDesktop.revertCommit(repoPath, selection.hash, { mainline: selection.mainline })
     if (handleGitResult(res, t.toast.revertSuccess)) {
       await refreshActiveRepo(['status', 'refs', 'history'])
     } else {
@@ -975,7 +942,7 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
               type="button"
               onClick={() => {
                 setCtxMenu(null)
-                void doMerge(localRefOnMenuNode ? localRefOnMenuNode.name : menuNode.hash)
+                void doMerge(localRefOnMenuNode ? `refs/heads/${localRefOnMenuNode.name}` : menuNode.hash)
               }}
               className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
             >
@@ -986,24 +953,26 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
               type="button"
               onClick={() => {
                 setCtxMenu(null)
-                void doRebase(localRefOnMenuNode ? localRefOnMenuNode.name : menuNode.hash)
+                void doRebase(localRefOnMenuNode ? `refs/heads/${localRefOnMenuNode.name}` : menuNode.hash)
               }}
               className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
             >
               <GitPullRequestDraft className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.rebaseOnto}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCtxMenu(null)
-                doUndoCommit(menuNode)
-              }}
-              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-            >
-              <Undo2 className="h-3.5 w-3.5 text-accent" />
-              {menuNode.isHead ? t.context.undoThisCommit : t.context.undoFromCommit}
-            </button>
+            {status?.headOid && !status.detached && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCtxMenu(null)
+                  void doUndoCommit(menuNode)
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+              >
+                <Undo2 className="h-3.5 w-3.5 text-accent" />
+                {menuNode.isHead ? t.context.undoThisCommit : t.context.undoFromCommit}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

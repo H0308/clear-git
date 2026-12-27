@@ -44,12 +44,28 @@ export interface BranchInfo {
   current: boolean
   upstream?: string
   upstreamRef?: string
+  upstreamRemote?: string
+  upstreamDestination?: string
   ahead: number
   behind: number
   commitHash: string
   fullCommitHash?: string
   subject: string
   committerDate: string
+}
+
+export interface ForcePushLease {
+  localRef: string
+  remote: string
+  remoteRef: string
+  expectedOid: string
+}
+
+export interface PushOptions {
+  forceWithLease?: boolean
+  setUpstream?: boolean
+  remote?: string
+  lease?: ForcePushLease
 }
 
 export interface TagInfo {

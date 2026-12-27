@@ -324,6 +324,12 @@ const ThreadSwitcher = React.memo(function ThreadSwitcher({
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => searchRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+
   const activeTitle =
     threads.find((thread) => thread.id === activeThreadId)?.title || t.ai.assistantUntitled
   const trimmed = query.trim().toLowerCase()
@@ -357,10 +363,6 @@ const ThreadSwitcher = React.memo(function ThreadSwitcher({
             align="start"
             sideOffset={4}
             collisionPadding={8}
-            onOpenAutoFocus={(e) => {
-              e.preventDefault()
-              searchRef.current?.focus()
-            }}
             className="ui-popover-anim flex w-[var(--radix-dropdown-menu-trigger-width)] min-w-[220px] max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[min(19rem,var(--radix-dropdown-menu-content-available-height))] flex-col rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
           >
             <div className="mb-1 flex shrink-0 items-center gap-1.5 border-b border-border-subtle px-1.5 pb-1.5 pt-1">
@@ -527,9 +529,10 @@ const AssistantComposer = React.memo(function AssistantComposer({
     }, 150)
     return () => { live = false; clearTimeout(timer) }
   }, [query, repoPath])
+  const branches = [...(refs?.localBranches ?? []), ...(refs?.remoteBranches ?? [])]
   const options: AiAssistantContext[] = query === undefined ? [] : [
     ...fileMatches,
-    [...(refs?.localBranches ?? []), ...(refs?.remoteBranches ?? [])]
+    ...branches
       .filter((ref) => ref.name.toLowerCase().includes(query.toLowerCase())).slice(0, 3)
       .map((ref): AiAssistantContext => ({ kind: 'ref', name: ref.fullName })),
     ...commits.filter((commit) => commit.hash.startsWith(query) || commit.subject.toLowerCase().includes(query.toLowerCase())).slice(0, 3)
@@ -716,6 +719,11 @@ const PlanCard = React.memo(function PlanCard({
                 >
                   {describeStep(step)}
                 </code>
+                {((step.kind === 'commit' && step.body) || (step.kind === 'createTag' && step.message)) && (
+                  <pre className="selectable mt-1 whitespace-pre-wrap break-words font-code text-xs text-fg-primary">
+                    {step.kind === 'commit' ? step.body : step.kind === 'createTag' ? step.message : null}
+                  </pre>
+                )}
                 {step.reason && <div className="text-2xs leading-relaxed text-fg-muted">{step.reason}</div>}
               </div>
             </li>

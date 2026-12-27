@@ -52,6 +52,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppTooltip } from '@renderer/components/ui/primitives'
 import { cn, splitFilePath } from '@renderer/utils/cn'
+import { confirmPushAllTags, getTagRemote, requestRebase } from '@renderer/utils/gitActions'
 import { BranchProtectionLock } from './BranchProtection'
 
 function SectionHeader({
@@ -177,6 +178,7 @@ type RefTreeAction =
   | { type: 'openStashModal' }
   | { type: 'openRemotesModal' }
   | { type: 'openAddWorktree' }
+  | { type: 'pruneWorktrees' }
 
 /** Rows carry `data-ref-ctx="<kind>:<id>"`; the sidebar resolves it on right-click. */
 const CTX_ATTR = 'data-ref-ctx'
@@ -422,7 +424,7 @@ const RefTree = memo(function RefTree({
                       <ArrowUpFromLine className="h-3 w-3" />
                     </button>
                   )}
-                  <span className="font-mono text-[10px] text-fg-subtle">{tag.targetHash}</span>
+                  <span className="font-mono text-[10px] text-fg-subtle">{tag.targetHash.slice(0, 7)}</span>
                 </div>
                 )}
               />
@@ -543,15 +545,27 @@ const RefTree = memo(function RefTree({
           open={sections.worktrees}
           onToggle={() => onToggleSection('worktrees')}
           actions={
-            <AppTooltip content={t.modals.addWorktreeTitle}>
-              <button
-                type="button"
-                onClick={() => act({ type: 'openAddWorktree' })}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </AppTooltip>
+            <>
+              <AppTooltip content={t.context.pruneWorktrees}>
+                <button
+                  type="button"
+                  aria-label={t.context.pruneWorktrees}
+                  onClick={() => act({ type: 'pruneWorktrees' })}
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+              <AppTooltip content={t.modals.addWorktreeTitle}>
+                <button
+                  type="button"
+                  onClick={() => act({ type: 'openAddWorktree' })}
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </AppTooltip>
+            </>
           }
         />
         {sections.worktrees && (
@@ -641,9 +655,9 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
 
   const [ctxTarget, setCtxTarget] = useState<RefCtxTarget | null>(null)
 
-  const doCheckout = async (target: string, isRemote = false) => {
+  const doCheckout = async (target: string, isRemote = false, detach = false) => {
     if (!repoPath) return
-    const res = await window.gitDesktop.checkout(repoPath, target, isRemote)
+    const res = await window.gitDesktop.checkout(repoPath, target, isRemote, detach)
     if (handleGitResult(res, fmt(t.toast.checkoutSuccess, { target }))) {
       await refreshActiveRepo(['status', 'refs', 'history'])
     }
@@ -659,14 +673,16 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
     }
   }
 
-  const doRebase = async (targetRef: string) => {
+  const doRebase = (targetRef: string) => {
     if (!repoPath) return
-    const res = await window.gitDesktop.rebase(repoPath, targetRef)
-    if (handleGitResult(res, fmt(t.toast.rebaseSuccess, { target: targetRef }))) {
-      await refreshActiveRepo(['status', 'refs', 'history'])
-    } else {
-      await refreshActiveRepo(['status'])
-    }
+    requestRebase(targetRef, async () => {
+      const res = await window.gitDesktop.rebase(repoPath, targetRef)
+      if (handleGitResult(res, fmt(t.toast.rebaseSuccess, { target: targetRef }))) {
+        await refreshActiveRepo(['status', 'refs', 'history'])
+      } else {
+        await refreshActiveRepo(['status'])
+      }
+    })
   }
 
   const doDeleteBranch = (branch: BranchInfo, force = false) => {
@@ -717,10 +733,8 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
     handleGitResult(res, fmt(t.toast.tagPushed, { name: tagName }))
   }
 
-  const doPushAllTags = async (remote?: string) => {
-    if (!repoPath) return
-    const res = await window.gitDesktop.pushAllTags(repoPath, remote)
-    handleGitResult(res, t.toast.allTagsPushed)
+  const doPushAllTags = (remote = getTagRemote(refs)) => {
+    if (repoPath) confirmPushAllTags(repoPath, remote)
   }
 
   const doDeleteTag = (tag: TagInfo) => {
@@ -739,13 +753,14 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
   }
 
   const doDeleteRemoteTag = (tag: TagInfo) => {
-    if (!repoPath) return
+    const remote = getTagRemote(refs)
+    if (!repoPath || !remote) return
     openConfirm({
       title: t.modals.deleteRemoteTagTitle,
-      description: fmt(t.modals.deleteRemoteTagDesc, { name: tag.name }),
+      description: fmt(t.modals.deleteRemoteTagDesc, { name: tag.name, remote }),
       danger: true,
       onConfirm: async () => {
-        const res = await window.gitDesktop.deleteRemoteTag(repoPath, tag.name)
+        const res = await window.gitDesktop.deleteRemoteTag(repoPath, tag.name, remote)
         handleGitResult(res, fmt(t.toast.remoteTagDeleted, { name: tag.name }))
       }
     })
@@ -776,10 +791,10 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
       action === 'apply'
         ? fmt(t.toast.stashApplied, { ref: stash.ref })
         : fmt(t.toast.stashPopped, { ref: stash.ref })
-    if (handleGitResult(res, msg)) {
-      if (action === 'pop' && selectedStashRef === stash.ref) setActiveView('changes')
-      await refreshActiveRepo(['status', 'refs', 'stashes'])
+    if (handleGitResult(res, msg) && action === 'pop' && selectedStashRef === stash.ref) {
+      setActiveView('changes')
     }
+    await refreshActiveRepo(['status', 'refs', 'stashes'])
   }
 
   const doClearAllStashes = () => {
@@ -830,6 +845,18 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
   const actionsRef = useRef<(action: RefTreeAction) => void>(() => {})
   actionsRef.current = (action) => {
     switch (action.type) {
+      case 'pruneWorktrees':
+        if (repoPath) {
+          openConfirm({
+            title: t.context.pruneWorktrees,
+            description: t.modals.pruneWorktreesDesc,
+            onConfirm: async () => {
+              const res = await window.gitDesktop.pruneWorktrees(repoPath)
+              if (handleGitResult(res)) await refreshActiveRepo(['refs'])
+            }
+          })
+        }
+        break
       case 'checkout':
         void doCheckout(action.target, action.isRemote)
         break
@@ -911,11 +938,11 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
             {!b.current && (
               <>
                 <ContextMenu.Separator className="my-1 h-px bg-border-subtle" />
-                <ContextMenu.Item onSelect={() => void doMerge(b.name)} className={ctxItemCls}>
+                <ContextMenu.Item onSelect={() => void doMerge(b.fullName)} className={ctxItemCls}>
                   <GitMerge className="h-3.5 w-3.5 text-fg-muted" />
                   {t.context.mergeIntoCurrent}
                 </ContextMenu.Item>
-                <ContextMenu.Item onSelect={() => void doRebase(b.name)} className={ctxItemCls}>
+                <ContextMenu.Item onSelect={() => void doRebase(b.fullName)} className={ctxItemCls}>
                   <GitPullRequestDraft className="h-3.5 w-3.5 text-fg-muted" />
                   {t.context.rebaseOnto}
                 </ContextMenu.Item>
@@ -961,11 +988,11 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
               <Crosshair className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.jumpToCommit}
             </ContextMenu.Item>
-            <ContextMenu.Item onSelect={() => void doMerge(b.name)} className={ctxItemCls}>
+            <ContextMenu.Item onSelect={() => void doMerge(b.fullName)} className={ctxItemCls}>
               <GitMerge className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.mergeIntoCurrent}
             </ContextMenu.Item>
-            <ContextMenu.Item onSelect={() => void doRebase(b.name)} className={ctxItemCls}>
+            <ContextMenu.Item onSelect={() => void doRebase(b.fullName)} className={ctxItemCls}>
               <GitPullRequestDraft className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.rebaseOnto}
             </ContextMenu.Item>
@@ -1007,11 +1034,11 @@ export function RepoSidebar({ protectedBranches }: { protectedBranches?: Readonl
                 {t.context.pushTag}
               </ContextMenu.Item>
             )}
-            <ContextMenu.Item onSelect={() => openCreateBranch(tag.name)} className={ctxItemCls}>
+            <ContextMenu.Item onSelect={() => openCreateBranch(tag.targetHash)} className={ctxItemCls}>
               <Plus className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.createBranchHere}
             </ContextMenu.Item>
-            <ContextMenu.Item onSelect={() => void doCheckout(tag.name)} className={ctxItemCls}>
+            <ContextMenu.Item onSelect={() => void doCheckout(tag.targetHash, false, true)} className={ctxItemCls}>
               <GitCommitHorizontal className="h-3.5 w-3.5 text-fg-muted" />
               {t.context.checkoutCommit}
             </ContextMenu.Item>

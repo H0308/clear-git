@@ -38,6 +38,7 @@ import { AppCheckbox, Button, StatusBadge } from '@renderer/components/ui/primit
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, splitFilePath } from '@renderer/utils/cn'
+import { MAX_COMMIT_BODY_LEN, MAX_COMMIT_SUMMARY_LEN, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
 import { parseCommitMessage, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
 import { aiRepoKey } from '@shared/ai-types'
 
@@ -52,7 +53,7 @@ interface VirtualFileListProps {
   onDiscard: (file: FileChange) => void
   onResolveConflict: (file: FileChange, strategy: ConflictResolutionStrategy) => void
   onStashFile: (file: FileChange) => void
-  onAddToGitignore: (pattern: string) => void
+  onAddToGitignore: (pattern: string, exactPath?: boolean) => void
   onOpenFileHistory: (filePath: string) => void
 }
 
@@ -238,7 +239,9 @@ function VirtualFileList({
                   className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-status-added hover:bg-status-addedBg"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  {isRebasing ? t.changes.useOursRebase : t.changes.useOurs}
+                  {menuFile.indexCode === 'D' || (menuFile.worktreeCode === 'A' && menuFile.indexCode === 'U')
+                    ? fmt(t.modals.resolveByDeleting, { side: isRebasing ? t.changes.useOursRebase : t.changes.useOurs })
+                    : isRebasing ? t.changes.useOursRebase : t.changes.useOurs}
                 </button>
                 <button
                   type="button"
@@ -249,7 +252,9 @@ function VirtualFileList({
                   className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-status-renamed hover:bg-status-renamedBg"
                 >
                   <ShieldAlert className="h-3.5 w-3.5" />
-                  {isRebasing ? t.changes.useTheirsRebase : t.changes.useTheirs}
+                  {menuFile.worktreeCode === 'D' || (menuFile.indexCode === 'A' && menuFile.worktreeCode === 'U')
+                    ? fmt(t.modals.resolveByDeleting, { side: isRebasing ? t.changes.useTheirsRebase : t.changes.useTheirs })
+                    : isRebasing ? t.changes.useTheirsRebase : t.changes.useTheirs}
                 </button>
                 <button
                   type="button"
@@ -343,7 +348,7 @@ function VirtualFileList({
                   type="button"
                   onClick={() => {
                     setCtxMenu(null)
-                    onAddToGitignore(menuFile.path)
+                    onAddToGitignore(menuFile.path, true)
                   }}
                   className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
                 >
@@ -436,9 +441,6 @@ function VirtualFileList({
   )
 }
 
-const MAX_COMMIT_SUMMARY_LEN = 500
-const MAX_COMMIT_BODY_LEN = 20000
-
 const CommitFormPanel = memo(function CommitFormPanel({
   repoPath,
   stagedCount
@@ -450,7 +452,6 @@ const CommitFormPanel = memo(function CommitFormPanel({
   const commitSummaryLimit = useAppStore((s) => s.settings.commitSummaryLimit)
   const defaultCommitAction = useAppStore((s) => s.settings.defaultCommitAction ?? 'commit')
   const status = useAppStore((s) => s.status)
-  const commits = useAppStore((s) => s.commits)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const pushToast = useAppStore((s) => s.pushToast)
@@ -554,10 +555,7 @@ const CommitFormPanel = memo(function CommitFormPanel({
   const canCommit =
     summary.trim().length > 0 && (stagedCount > 0 || amend) && !submitting && !generating
 
-  const headCommit = commits.find((c) => c.isHead)
-  const isDetachedRoot =
-    Boolean(status?.detached) && (!headCommit || headCommit.parents.length === 0)
-  const canUndoLastCommit = Boolean(status?.headOid) && !isDetachedRoot && !submitting
+  const canUndoLastCommit = Boolean(status?.headOid) && !status?.detached && !submitting
 
   const handleCommit = async (overrideMode?: CommitActionMode) => {
     const mode = overrideMode ?? commitMode
@@ -601,51 +599,16 @@ const CommitFormPanel = memo(function CommitFormPanel({
     }
   }
 
-  const executeUndoLastCommit = async () => {
-    if (!status?.headOid) return
-    setSubmitting(true)
-    try {
-      const msgRes = await window.gitDesktop.getLastCommitMessage(repoPath)
-      const fallbackSubject = headCommit?.subject ?? ''
-      const fallbackBody = headCommit?.body ?? ''
-      const res = await window.gitDesktop.undoCommit(repoPath, {
-        targetCommitHash: status.headOid,
-        expectedHeadOid: status.headOid
-      })
-      if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
-        const nextSubject = ((msgRes.ok && msgRes.data?.subject) || fallbackSubject).slice(
-          0,
-          MAX_COMMIT_SUMMARY_LEN
-        )
-        const nextBody = ((msgRes.ok && msgRes.data?.body) || fallbackBody).slice(
-          0,
-          MAX_COMMIT_BODY_LEN
-        )
-        const curDraft = useAppStore.getState().commitDrafts[repoPath.toLowerCase()]
-        setCommitDraft(repoPath, {
-          subject: curDraft?.subject.trim() ? curDraft.subject : nextSubject,
-          body: curDraft?.body.trim() ? curDraft.body : nextBody
-        })
-        setAmend(false)
-        await refreshActiveRepo(['status', 'refs', 'history'])
-      }
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
   const handleUndoLastCommit = () => {
     if (!canUndoLastCommit) return
-    if (status?.upstream && status.ahead === 0) {
-      openConfirm({
-        title: t.modals.undoPushedCommitTitle,
-        description: t.modals.undoPushedCommitDesc,
-        danger: false,
-        onConfirm: executeUndoLastCommit
-      })
-      return
-    }
-    void executeUndoLastCommit()
+    requestUndoHead(repoPath, async (headOid) => {
+      setSubmitting(true)
+      try {
+        if (await undoCommit(repoPath, headOid, headOid)) setAmend(false)
+      } finally {
+        setSubmitting(false)
+      }
+    })
   }
 
   return (
@@ -741,6 +704,10 @@ const CommitFormPanel = memo(function CommitFormPanel({
           <span className="changes-undo-label">{t.changes.undoLastCommit}</span>
         </button>
       </div>
+
+      {amend && status?.upstream && status.ahead === 0 && (
+        <p className="text-2xs text-status-modified">{t.modals.publishedHistoryHint}</p>
+      )}
 
       {/* VS Code-style Split Commit Button + Action Mode Dropdown */}
       <div className="flex w-full items-stretch min-w-0">
@@ -941,8 +908,8 @@ export function ChangesView() {
     }
   }
 
-  const handleAddToGitignore = async (pattern: string) => {
-    const res = await window.gitDesktop.addToGitignore(repoPath, pattern)
+  const handleAddToGitignore = async (pattern: string, exactPath?: boolean) => {
+    const res = await window.gitDesktop.addToGitignore(repoPath, pattern, exactPath)
     if (handleGitResult(res, fmt(t.toast.gitignoreAdded, { pattern }))) {
       await refreshActiveRepo(['status'])
     }
@@ -962,8 +929,10 @@ export function ChangesView() {
       return
     }
     openConfirm({
-      title: t.modals.abortWorkflowTitle,
-      description: fmt(t.modals.abortWorkflowDesc, { action: label }),
+      title: action === 'rebase-skip' ? t.modals.skipRebaseTitle : t.modals.abortWorkflowTitle,
+      description: action === 'rebase-skip'
+        ? t.modals.skipRebaseDesc
+        : fmt(t.modals.abortWorkflowDesc, { action: label }),
       danger: true,
       onConfirm: run
     })
@@ -1098,7 +1067,7 @@ export function ChangesView() {
                   <Button
                     size="xs"
                     variant="default"
-                    onClick={() => handleWorkflowControl('rebase-skip', t.changes.skipRebase, false)}
+                    onClick={() => handleWorkflowControl('rebase-skip', t.changes.skipRebase)}
                   >
                     <SkipForward className="h-3 w-3" />
                     {t.changes.skipRebase}
@@ -1199,8 +1168,9 @@ export function ChangesView() {
                     <button
                       type="button"
                       title={t.changes.stageAll}
+                      disabled={status.unstaged.length === 0 && status.untracked.length === 0}
                       onClick={() => void handleStageAll()}
-                      className="ui-press inline-flex h-6 shrink-0 whitespace-nowrap items-center gap-1 rounded-md px-1.5 text-2xs font-medium text-accent hover:bg-accent-soft"
+                      className="ui-press inline-flex h-6 shrink-0 whitespace-nowrap items-center gap-1 rounded-md px-1.5 text-2xs font-medium text-accent hover:bg-accent-soft disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5 shrink-0" />
                       <span className="changes-bulk-label">{t.changes.stageAll}</span>
@@ -1225,7 +1195,7 @@ export function ChangesView() {
                     onDiscard={handleDiscardFile}
                     onResolveConflict={(file, strategy) => void handleResolveConflict(file, strategy)}
                     onStashFile={(file) => void handleStashSingleFile(file)}
-                    onAddToGitignore={(pattern) => void handleAddToGitignore(pattern)}
+                    onAddToGitignore={handleAddToGitignore}
                     onOpenFileHistory={(filePath) => void openFileHistory(filePath)}
                   />
                 </div>
@@ -1274,7 +1244,7 @@ export function ChangesView() {
                     onDiscard={handleDiscardFile}
                     onResolveConflict={(file, strategy) => void handleResolveConflict(file, strategy)}
                     onStashFile={(file) => void handleStashSingleFile(file)}
-                    onAddToGitignore={(pattern) => void handleAddToGitignore(pattern)}
+                    onAddToGitignore={handleAddToGitignore}
                     onOpenFileHistory={(filePath) => void openFileHistory(filePath)}
                   />
                 </div>

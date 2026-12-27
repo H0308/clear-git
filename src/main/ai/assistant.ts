@@ -33,7 +33,7 @@ const PLAN_KINDS: readonly AiPlanStepKind[] = [
   'createTag',
   'workflow'
 ]
-const WORKFLOW_ACTIONS = ['merge-abort', 'rebase-abort', 'rebase-continue', 'cherry-pick-abort', 'revert-abort'] as const
+const WORKFLOW_ACTIONS = ['merge-abort', 'rebase-abort', 'rebase-continue', 'rebase-skip', 'cherry-pick-abort', 'revert-abort'] as const
 
 const optionalString = (description: string) => ({ type: 'string', description })
 

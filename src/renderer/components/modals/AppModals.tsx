@@ -39,6 +39,7 @@ import type { ForgeCloneRepository, ForgeCloneSource } from '@shared/forge-types
 import type { FriendlyGitError } from '@shared/error-codes'
 import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
 import { cn } from '@renderer/utils/cn'
+import { confirmPushAllTags, getTagRemote, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
 
 const overlayCls = 'fixed inset-0 z-50 bg-black/48 ui-overlay-anim'
 const contentCls =
@@ -126,19 +127,23 @@ function ConfirmModal() {
   const { t } = useI18n()
   const confirmDialog = useAppStore((s) => s.confirmDialog)
   const closeConfirm = useAppStore((s) => s.closeConfirm)
+  const acceptConfirm = useAppStore((s) => s.acceptConfirm)
   const [busy, setBusy] = useState(false)
   const [lastDialog, setLastDialog] = useState(confirmDialog)
-  if (confirmDialog && confirmDialog !== lastDialog) setLastDialog(confirmDialog)
+  const [choice, setChoice] = useState<number>()
+  if (confirmDialog && confirmDialog !== lastDialog) {
+    setLastDialog(confirmDialog)
+    setChoice(undefined)
+  }
   const dialog = confirmDialog ?? lastDialog
 
   if (!dialog) return null
 
   const handleConfirm = async () => {
-    if (busy || !confirmDialog) return
+    if (busy || !confirmDialog || (confirmDialog.choices && choice === undefined)) return
     setBusy(true)
     try {
-      await confirmDialog.onConfirm()
-      closeConfirm()
+      await acceptConfirm(confirmDialog, choice)
     } finally {
       setBusy(false)
     }
@@ -164,13 +169,29 @@ function ConfirmModal() {
               <Dialog.Title className="text-sm font-semibold text-fg-primary">
                 {dialog.title}
               </Dialog.Title>
-              <Dialog.Description className="mt-2 text-xs text-fg-secondary leading-relaxed">
+              <Dialog.Description className="mt-2 whitespace-pre-line break-words text-xs text-fg-secondary leading-relaxed">
                 {dialog.description}
               </Dialog.Description>
             </div>
             <DialogCloseButton disabled={busy || !confirmDialog} />
           </div>
 
+          {dialog.choices && (
+            <fieldset aria-label={dialog.title} disabled={busy} className="mt-3 max-h-48 space-y-1 overflow-y-auto">
+              {dialog.choices.map((label, index) => (
+                <label key={index} className="flex items-start gap-2 rounded-md px-2 py-1.5 text-xs text-fg-primary">
+                  <input
+                    type="radio"
+                    name="confirm-choice"
+                    checked={choice === index}
+                    onChange={() => setChoice(index)}
+                    className="shrink-0 accent-accent"
+                  />
+                  <span className="min-w-0 break-words">{label}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className={footerCls}>
             {busy && <BusyHint text={t.modals.busyWait} />}
             <Button variant="default" disabled={busy || !confirmDialog} onClick={closeConfirm}>
@@ -178,7 +199,7 @@ function ConfirmModal() {
             </Button>
             <Button
               variant={dialog.danger ? 'danger' : 'primary'}
-              disabled={!confirmDialog}
+              disabled={!confirmDialog || (Boolean(dialog.choices) && choice === undefined)}
               loading={busy}
               onClick={() => void handleConfirm()}
             >
@@ -387,16 +408,18 @@ function MergeBranchModal() {
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
 
   const candidates = useMemo(() => {
-    const locals = (refs?.localBranches ?? []).filter((b) => !b.current).map((b) => b.name)
-    const remotes = (refs?.remoteBranches ?? []).map((b) => b.name)
-    return [...locals, ...remotes]
+    const locals = (refs?.localBranches ?? []).filter((branch) => !branch.current)
+    return [...locals, ...(refs?.remoteBranches ?? [])].map((branch) => ({
+      value: branch.fullName,
+      label: branch.name
+    }))
   }, [refs])
 
   const [source, setSource] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (open) setSource(candidates[0] ?? '')
+    if (open) setSource(candidates[0]?.value ?? '')
   }, [open, candidates])
 
   const submit = async () => {
@@ -404,7 +427,8 @@ function MergeBranchModal() {
     setBusy(true)
     try {
       const res = await window.gitDesktop.merge(repoPath, source)
-      if (handleGitResult(res, fmt(t.toast.mergeSuccess, { source }))) {
+      const sourceLabel = candidates.find((branch) => branch.value === source)?.label ?? source
+      if (handleGitResult(res, fmt(t.toast.mergeSuccess, { source: sourceLabel }))) {
         setOpen(false)
         await refreshActiveRepo(['status', 'refs', 'history'])
       } else {
@@ -436,7 +460,7 @@ function MergeBranchModal() {
             <AppSelect
               value={source}
               placeholder={t.modals.selectBranchPlaceholder}
-              options={candidates.map((branch) => ({ value: branch, label: branch }))}
+              options={candidates}
               onChange={(val) => setSource(val)}
             />
           </fieldset>
@@ -475,41 +499,40 @@ function CreateTagModal() {
   const [message, setMessage] = useState('')
   const [pushAfterCreate, setPushAfterCreate] = useState(false)
   const [targetRemote, setTargetRemote] = useState('')
+  const [localTagCreated, setLocalTagCreated] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (open) {
+      setLocalTagCreated(false)
       setName('')
       setMessage('')
       setPushAfterCreate(false)
-      setTargetRemote(remotes.includes('origin') ? 'origin' : (remotes[0] ?? ''))
+      setTargetRemote('')
     }
-  }, [open, remotes.join(',')])
+  }, [open, repoPath, targetHash])
 
   const submit = async () => {
     if (busy || !repoPath || !name.trim()) return
     const tagName = name.trim()
     setBusy(true)
     try {
-      const res = await window.gitDesktop.createTag(
-        repoPath,
-        tagName,
-        targetHash || 'HEAD',
-        message.trim() || undefined
-      )
-      if (!handleGitResult(res)) return
-
-      if (pushAfterCreate && hasRemote) {
-        const pushRes = await window.gitDesktop.pushTag(
+      if (!localTagCreated) {
+        const res = await window.gitDesktop.createTag(
           repoPath,
           tagName,
-          targetRemote || undefined
+          targetHash || 'HEAD',
+          message.trim() || undefined
         )
-        if (handleGitResult(pushRes, fmt(t.toast.tagCreatedAndPushed, { name: tagName }))) {
-          closeCreateTag()
-        }
+        if (!handleGitResult(res, pushAfterCreate ? undefined : fmt(t.toast.tagCreated, { name: tagName }))) return
+        setLocalTagCreated(true)
+      }
+
+      const remote = targetRemote || getTagRemote(refs)
+      if (pushAfterCreate && remote) {
+        const pushRes = await window.gitDesktop.pushTag(repoPath, tagName, remote)
+        if (handleGitResult(pushRes, fmt(t.toast.tagCreatedAndPushed, { name: tagName }))) closeCreateTag()
       } else {
-        handleGitResult(res, fmt(t.toast.tagCreated, { name: tagName }))
         closeCreateTag()
       }
       await refreshActiveRepo(['refs', 'history'])
@@ -540,6 +563,7 @@ function CreateTagModal() {
                 autoFocus
                 type="text"
                 value={name}
+                disabled={localTagCreated}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void submit()}
                 placeholder={t.modals.tagNamePlaceholder}
@@ -554,6 +578,7 @@ function CreateTagModal() {
               <textarea
                 rows={2}
                 value={message}
+                disabled={localTagCreated}
                 onChange={(e) => setMessage(e.target.value)}
                 className="w-full resize-none rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
               />
@@ -561,7 +586,7 @@ function CreateTagModal() {
 
             <div className="space-y-2 pt-0.5">
               <AppCheckbox
-                disabled={!hasRemote}
+                disabled={!hasRemote || localTagCreated}
                 checked={hasRemote && pushAfterCreate}
                 onCheckedChange={setPushAfterCreate}
                 label={t.modals.tagPushAfterCreate}
@@ -580,7 +605,7 @@ function CreateTagModal() {
                   <div className="flex-1">
                     <AppSelect
                       mono
-                      value={targetRemote}
+                      value={targetRemote || getTagRemote(refs) || ''}
                       options={remotes.map((r) => ({ value: r, label: r }))}
                       onChange={(val) => setTargetRemote(val)}
                     />
@@ -590,16 +615,21 @@ function CreateTagModal() {
             </div>
           </fieldset>
 
+          {localTagCreated && (
+            <p className="mt-2 text-xs text-status-modified">
+              {fmt(t.modals.tagCreatedPushPending, { name: name.trim() })}
+            </p>
+          )}
           <div className={footerCls}>
             {busy && <BusyHint text={t.modals.busyWait} />}
             <Button disabled={busy} onClick={closeCreateTag}>{t.modals.cancel}</Button>
             <Button
               variant="primary"
-              disabled={!name.trim()}
+              disabled={!name.trim() || (localTagCreated && !hasRemote)}
               loading={busy}
               onClick={() => void submit()}
             >
-              {t.modals.confirm}
+              {localTagCreated ? t.modals.retryTagPush : t.modals.confirm}
             </Button>
           </div>
         </Dialog.Content>
@@ -1390,9 +1420,10 @@ function InitRepoModal() {
 }
 
 function RemotesModal() {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const open = useAppStore((s) => s.remotesModalOpen)
+  const openConfirm = useAppStore((s) => s.openConfirm)
   const setOpen = useAppStore((s) => s.setRemotesModalOpen)
   const refs = useAppStore((s) => s.refs)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
@@ -1441,17 +1472,22 @@ function RemotesModal() {
     }
   }
 
-  const handleRemove = async (name: string) => {
+  const handleRemove = (name: string, url: string) => {
     if (busy || !repoPath) return
-    setBusy(true)
-    try {
-      const res = await window.gitDesktop.removeRemote(repoPath, name)
-      if (handleGitResult(res, t.toast.remoteUpdated)) {
-        await refreshActiveRepo(['refs'])
+    openConfirm({
+      title: t.modals.removeRemoteTitle,
+      description: fmt(t.modals.removeRemoteDesc, { name, url }),
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true)
+        try {
+          const res = await window.gitDesktop.removeRemote(repoPath, name)
+          if (handleGitResult(res, t.toast.remoteUpdated)) await refreshActiveRepo(['refs'])
+        } finally {
+          setBusy(false)
+        }
       }
-    } finally {
-      setBusy(false)
-    }
+    })
   }
 
   const remotes = refs?.remoteDetails ?? []
@@ -1501,7 +1537,7 @@ function RemotesModal() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleRemove(rm.name)}
+                    onClick={() => handleRemove(rm.name, rm.fetchUrl)}
                     className="flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-status-deletedBg hover:text-status-deleted"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -1839,18 +1875,7 @@ function CommandPaletteModal() {
           label: t.changes.undoLastCommitFull,
           category: 'Git',
           icon: <Undo2 className="h-3.5 w-3.5 text-status-modified" />,
-          run: async () => {
-            const headOid = useAppStore.getState().status?.headOid
-            if (!headOid) return
-            const res = await window.gitDesktop.undoCommit(repoPath, {
-              targetCommitHash: headOid,
-              expectedHeadOid: headOid
-            })
-            if (handleGitResult(res, t.toast.undoLastCommitSuccess)) {
-              setActiveView('changes')
-              await refreshActiveRepo(['status', 'refs', 'history'])
-            }
-          }
+          run: () => requestUndoHead(repoPath, (headOid) => undoCommit(repoPath, headOid, headOid, true))
         },
         {
           id: 'git-new-branch',
@@ -1871,10 +1896,7 @@ function CommandPaletteModal() {
           label: t.toolbar.pushAllTags,
           category: 'Git',
           icon: <ArrowUpFromLine className="h-3.5 w-3.5 text-status-modified" />,
-          run: async () => {
-            const res = await window.gitDesktop.pushAllTags(repoPath)
-            handleGitResult(res, t.toast.allTagsPushed)
-          }
+          run: () => confirmPushAllTags(repoPath, getTagRemote(useAppStore.getState().refs))
         },
         {
           id: 'git-merge',

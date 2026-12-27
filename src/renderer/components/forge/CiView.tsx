@@ -469,7 +469,7 @@ export function CiView() {
         action === 'cancel'
           ? t.toast.ciCancelRequested
           : action === 'rerun-failed'
-            ? t.toast.ciRerunFailedRequested
+            ? forgeTarget.provider === 'gitlab' ? t.modals.retryCiJobsSuccess : t.toast.ciRerunFailedRequested
             : t.toast.ciRerunRequested
       if (handleGitResult(res, fmt(message, { number: detail.number }))) {
         // GitLab's rerun creates a new pipeline, so the list needs a refresh too
@@ -772,7 +772,9 @@ export function CiView() {
                               onClick={() => void handleAction('rerun-failed')}
                             >
                               <RotateCcw className="h-3.5 w-3.5 text-status-deleted" />
-                              {pendingAction === 'rerun-failed' ? t.ci.submittingAction : t.ci.rerunFailed}
+                              {pendingAction === 'rerun-failed'
+                                ? t.ci.submittingAction
+                                : forgeTarget.provider === 'gitlab' ? t.modals.retryCiJobs : t.ci.rerunFailed}
                             </Button>
                           )}
                           <Button
@@ -782,7 +784,9 @@ export function CiView() {
                             onClick={() => void handleAction('rerun')}
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
-                            {pendingAction === 'rerun' ? t.ci.submittingAction : t.ci.rerun}
+                            {pendingAction === 'rerun'
+                              ? t.ci.submittingAction
+                              : forgeTarget.provider === 'gitlab' ? t.modals.newCiRun : t.ci.rerun}
                           </Button>
                         </>
                       )}
@@ -833,6 +837,9 @@ export function CiView() {
                         {fmt(t.ci.jobsHeader, { count: detail.jobs.length })}
                       </div>
                       <div className="flex-1 overflow-y-auto px-2 pb-2">
+                        {detail.jobsMayBeTruncated && (
+                          <p className="px-2 py-1 text-xs text-fg-muted">{t.modals.truncatedItems}</p>
+                        )}
                         {detail.jobs.length === 0 ? (
                           <div className="px-2 py-3 text-xs text-fg-muted">{t.ci.noJobs}</div>
                         ) : (

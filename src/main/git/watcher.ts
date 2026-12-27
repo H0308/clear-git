@@ -1,7 +1,8 @@
 import { existsSync, watch as fsWatch } from 'node:fs'
-import { join } from 'node:path'
+import { resolve } from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { RefreshScope, RepoChangeEvent } from '@shared/git-types'
+import type { GitExecutor } from './executor'
 
 type RepoChangeListener = (event: RepoChangeEvent) => void
 
@@ -45,12 +46,15 @@ export class RepoWatcher {
   private timer: NodeJS.Timeout | null = null
   private listeners = new Set<RepoChangeListener>()
 
+  constructor(private readonly executor: GitExecutor) {}
+
   subscribe(listener: RepoChangeListener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
   }
 
   private scheduleEmit(repoPath: string, scopes: RefreshScope[]): void {
+    if (this.activeRepoPath !== repoPath) return
     for (const s of scopes) {
       this.pendingScopes.add(s)
     }
@@ -80,27 +84,21 @@ export class RepoWatcher {
   async watch(repoPath: string | null): Promise<void> {
     if (this.targetRepoPath === repoPath) return
     this.targetRepoPath = repoPath
-    const generation = ++this.generation
-    if (this.rebuildTimer) {
-      clearTimeout(this.rebuildTimer)
-      this.rebuildTimer = null
-    }
-
-    await this.close()
+    const closing = this.close()
+    const generation = this.generation
+    await closing
     if (generation !== this.generation || !repoPath) return
 
     this.rebuildTimer = setTimeout(() => {
       this.rebuildTimer = null
       if (generation !== this.generation) return
-      this.build(repoPath)
+      void this.build(repoPath, generation)
     }, REBUILD_DELAY_MS)
   }
 
-  private build(repoPath: string): void {
+  private async build(repoPath: string, generation: number): Promise<void> {
     this.activeRepoPath = repoPath
     if (!existsSync(repoPath)) return
-
-    const gitDir = join(repoPath, '.git')
 
     // 1. Watch working tree files (ignore .git and heavy dependency/build directories)
     const onWorktreeChange = (): void => {
@@ -141,30 +139,36 @@ export class RepoWatcher {
         })
     }
 
-    // 2. Watch key .git metadata paths for index, HEAD, refs, stash, and merge state
-    if (existsSync(gitDir)) {
-      const metaTargets = [
-        join(gitDir, 'HEAD'),
-        join(gitDir, 'index'),
-        join(gitDir, 'packed-refs'),
-        join(gitDir, 'MERGE_HEAD'),
-        join(gitDir, 'REBASE_HEAD'),
-        join(gitDir, 'CHERRY_PICK_HEAD'),
-        join(gitDir, 'refs'),
-        join(gitDir, 'logs', 'refs', 'stash')
-      ].filter((p) => existsSync(p) || p.endsWith('HEAD') || p.endsWith('index') || p.endsWith('refs'))
+    const metadata = [
+      'HEAD', 'index', 'packed-refs', 'MERGE_HEAD', 'REBASE_HEAD',
+      'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'refs', 'refs/stash', 'logs/refs/stash',
+      'rebase-merge', 'rebase-apply'
+    ]
+    const result = await this.executor.exec({
+      cwd: repoPath,
+      args: ['rev-parse', ...metadata.flatMap((entry) => ['--git-path', entry])],
+      isWrite: false,
+      skipLog: true
+    }).catch(() => null)
+    if (generation !== this.generation || !result) return
+    const metaTargets = result.stdout.replace(/\r?\n$/, '').split(/\r?\n/)
+    if (metaTargets.length === metadata.length) {
+      const paths = new Map(metadata.map((name, index) => [name, resolve(repoPath, metaTargets[index])]))
+      const indexPath = paths.get('index')
+      const stashRefPath = paths.get('refs/stash')
+      const stashLogPath = paths.get('logs/refs/stash')
 
-      this.gitMetaWatcher = chokidar.watch(metaTargets, {
+      this.gitMetaWatcher = chokidar.watch([...paths.values()], {
         ignoreInitial: true,
         persistent: true,
-        depth: 5
+        disableGlobbing: true
       })
 
       const onMetaChange = (changedPath: string): void => {
-        const normalized = changedPath.replace(/\\/g, '/')
-        if (normalized.endsWith('/index')) {
+        const absolutePath = resolve(changedPath)
+        if (absolutePath === indexPath) {
           this.scheduleEmit(repoPath, ['status'])
-        } else if (normalized.includes('/stash')) {
+        } else if (absolutePath === stashRefPath || absolutePath === stashLogPath) {
           this.scheduleEmit(repoPath, ['refs', 'stashes'])
         } else {
           this.scheduleEmit(repoPath, ['status', 'refs', 'history', 'stashes'])
@@ -173,8 +177,10 @@ export class RepoWatcher {
 
       this.gitMetaWatcher
         .on('add', onMetaChange)
+        .on('addDir', onMetaChange)
         .on('change', onMetaChange)
         .on('unlink', onMetaChange)
+        .on('unlinkDir', onMetaChange)
         .on('error', () => {
           // Ignore transient lock-file rename races inside .git
         })
@@ -182,6 +188,11 @@ export class RepoWatcher {
   }
 
   async close(): Promise<void> {
+    this.generation += 1
+    if (this.rebuildTimer) {
+      clearTimeout(this.rebuildTimer)
+      this.rebuildTimer = null
+    }
     if (this.timer) {
       clearTimeout(this.timer)
       this.timer = null

@@ -251,13 +251,25 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
     }
   }
 
+  if (rawMessage.startsWith('UNDO_DETACHED:')) {
+    return {
+      code: 'UNKNOWN',
+      titleZh: '分离 HEAD 状态下无法撤回提交',
+      titleEn: 'Undo requires an active branch',
+      hintZh: '请切换到要撤回提交的本地分支。',
+      hintEn: 'Switch to the local branch whose commits you want to undo.',
+      rawMessage,
+      command
+    }
+  }
+
   if (rawMessage.startsWith('NOT_ANCESTOR:')) {
     return {
       code: 'UNKNOWN',
-      titleZh: '目标提交不是当前分支的祖先',
-      titleEn: 'Selected commit is not an ancestor of HEAD',
-      hintZh: '“撤回提交”仅支持当前分支历史上的提交；如需切换到其他分支的提交，请使用“重置当前分支”。',
-      hintEn: 'Undo only supports commits reachable from HEAD. Use Reset to move to another branch commit.',
+      titleZh: '目标提交不在当前分支的第一父提交链上',
+      titleEn: 'Selected commit is outside the branch’s first-parent chain',
+      hintZh: '如需移动到其他历史提交，请使用“重置当前分支”。',
+      hintEn: 'Use Reset to move the branch to another commit.',
       rawMessage,
       command
     }

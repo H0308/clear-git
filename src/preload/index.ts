@@ -105,15 +105,16 @@ const api: GitDesktopAPI = {
   applyPatchAction: (req) => ipcRenderer.invoke('git:applyPatchAction', req),
   commit: (repoPath, options) => ipcRenderer.invoke('git:commit', repoPath, options),
   undoCommit: (repoPath, req) => ipcRenderer.invoke('git:undoCommit', repoPath, req),
-  addToGitignore: (repoPath, pattern) =>
-    ipcRenderer.invoke('git:addToGitignore', repoPath, pattern),
+  isCommitInUpstream: (repoPath, hash) => ipcRenderer.invoke('git:isCommitInUpstream', repoPath, hash),
+  addToGitignore: (repoPath, pattern, exactPath) =>
+    ipcRenderer.invoke('git:addToGitignore', repoPath, pattern, exactPath),
   resolveConflict: (repoPath, filePath, strategy) =>
     ipcRenderer.invoke('git:resolveConflict', repoPath, filePath, strategy),
   workflowControl: (repoPath, action) =>
     ipcRenderer.invoke('git:workflowControl', repoPath, action),
 
-  checkout: (repoPath, target, isRemoteBranch) =>
-    ipcRenderer.invoke('git:checkout', repoPath, target, isRemoteBranch),
+  checkout: (repoPath, target, isRemoteBranch, detach) =>
+    ipcRenderer.invoke('git:checkout', repoPath, target, isRemoteBranch, detach),
   createBranch: (repoPath, name, startPoint, checkoutAfter) =>
     ipcRenderer.invoke('git:createBranch', repoPath, name, startPoint, checkoutAfter),
   renameBranch: (repoPath, oldName, newName) =>

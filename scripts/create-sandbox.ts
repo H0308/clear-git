@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path'
 const SANDBOX_ROOT = resolve(process.cwd(), '.sandbox')
 const REMOTE_DEMO = join(SANDBOX_ROOT, 'remote-demo.git')
 const DEMO_APP = join(SANDBOX_ROOT, 'demo-app')
+const DEMO_WORKTREE = join(SANDBOX_ROOT, 'demo-worktree')
+const DEMO_WORKTREE_STALE = join(SANDBOX_ROOT, 'demo-worktree-stale')
 const DOCS_KIT = join(SANDBOX_ROOT, 'docs-kit')
 
 function git(cwd: string, args: string[], envExtra?: Record<string, string>): string {
@@ -114,6 +116,33 @@ function createSandbox(): void {
     'docs/使用指南.md',
     '# 使用指南\n\n- 支持中文路径和中文提交信息\n- 支持分块与单行精准暂存\n'
   )
+  write(
+    DEMO_APP,
+    'docs/legacy-notes.md',
+    [
+      '# 历史迁移记录',
+      '',
+      '- 第一行保留说明',
+      '- 第二行兼容性备注',
+      '- 第三行待归档条目',
+      '- 第四行旧版本链接',
+      ''
+    ].join('\n')
+  )
+  write(
+    DEMO_APP,
+    'src/old-utils.ts',
+    [
+      'export function clamp(value: number, min: number, max: number): number {',
+      '  return Math.min(max, Math.max(min, value))',
+      '}',
+      '',
+      'export function isBlank(input: string): boolean {',
+      '  return input.trim().length === 0',
+      '}',
+      ''
+    ].join('\n')
+  )
   write(DEMO_APP, 'assets/logo.png', BLUE_PNG)
 
   git(DEMO_APP, ['add', '.'])
@@ -123,6 +152,8 @@ function createSandbox(): void {
     { GIT_AUTHOR_DATE: '2026-12-18T10:00:00+08:00', GIT_COMMITTER_DATE: '2026-12-18T10:00:00+08:00' }
   )
   git(DEMO_APP, ['tag', '-a', 'v0.1.0', '-m', '首个里程碑测试标签'])
+  // Same-named branch `release` points to the initial commit, while tag `release` points to the merge commit below.
+  git(DEMO_APP, ['branch', 'release'])
 
   // Feature branch 1: feature/diff-engine (will be merged into main)
   git(DEMO_APP, ['checkout', '-b', 'feature/diff-engine'])
@@ -215,6 +246,61 @@ function createSandbox(): void {
     { GIT_AUTHOR_DATE: '2026-12-21T11:30:00+08:00', GIT_COMMITTER_DATE: '2026-12-21T11:30:00+08:00' }
   )
   git(DEMO_APP, ['tag', 'v0.2.0-beta'])
+  git(DEMO_APP, ['tag', '-a', 'release', '-m', '与本地分支 release 同名但指向不同提交的测试标签'])
+
+  // Branch prepared for one-click merge/rebase conflict + modify/delete conflict testing
+  git(DEMO_APP, ['checkout', '-b', 'conflict/modify-delete'])
+  write(
+    DEMO_APP,
+    'README.md',
+    '# Demo App 沙盒项目（冲突分支版本）\n\n合并或变基此分支将同时触发内容冲突与修改/删除冲突。\n'
+  )
+  git(DEMO_APP, ['rm', 'src/模块配置.ts'])
+  git(DEMO_APP, ['add', 'README.md'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'refactor: 移除旧模块配置并调整 README（冲突测试分支）'],
+    { GIT_AUTHOR_DATE: '2026-12-21T14:00:00+08:00', GIT_COMMITTER_DATE: '2026-12-21T14:00:00+08:00' }
+  )
+
+  // Back to main: rename with edits (for numstat verification) + touch README & 模块配置 for modify/delete conflict
+  git(DEMO_APP, ['checkout', 'main'])
+  git(DEMO_APP, ['mv', 'src/old-utils.ts', 'src/utils.ts'])
+  write(
+    DEMO_APP,
+    'src/utils.ts',
+    [
+      'export function clamp(value: number, min: number, max: number): number {',
+      '  if (Number.isNaN(value)) return min',
+      '  return Math.min(max, Math.max(min, value))',
+      '}',
+      '',
+      'export function isBlank(input: string): boolean {',
+      '  return input.trim().length === 0',
+      '}',
+      '',
+      'export function shortHash(hash: string): string {',
+      '  return hash.slice(0, 7)',
+      '}',
+      ''
+    ].join('\n')
+  )
+  write(
+    DEMO_APP,
+    'README.md',
+    '# Demo App 沙盒项目（主干版本）\n\n这是一个专门用于验收 ClearGit 客户端功能的本地沙盒仓库。\n'
+  )
+  write(
+    DEMO_APP,
+    'src/模块配置.ts',
+    'export const MODULE_NAMES = {\n  diff: "差异对比引擎",\n  graph: "提交历史图谱",\n  worktree: "工作树管理"\n}\n'
+  )
+  git(DEMO_APP, ['add', '-A'])
+  git(
+    DEMO_APP,
+    ['commit', '-m', 'refactor(utils): 重命名工具模块并更新主干配置'],
+    { GIT_AUTHOR_DATE: '2026-12-21T16:30:00+08:00', GIT_COMMITTER_DATE: '2026-12-21T16:30:00+08:00' }
+  )
 
   // Push main & feature/diff-engine to origin so tracking works
   git(DEMO_APP, ['push', '-u', 'origin', 'main', '--tags'])
@@ -318,11 +404,60 @@ function createSandbox(): void {
   ].join('\n'))
   git(DEMO_APP, ['stash', 'push', '-m', 'WIP: 给日志结构体补充 stderr 字段'])
 
-  write(DEMO_APP, 'README.md', '# Demo App 沙盒项目\n\n临时草稿：正在整理快捷键列表。\n')
-  git(DEMO_APP, ['stash', 'push', '-m', '临时保存 README 快捷键说明草稿'])
+  // Stash 2 conflicts with current unstaged src/engine.ts to test stash apply/pop failure refresh
+  write(
+    DEMO_APP,
+    'src/engine.ts',
+    [
+      'export interface EngineConfig {',
+      '  maxConcurrency: number',
+      '  timeoutMs: number',
+      '  enableCache: boolean',
+      '  retryCount: number',
+      '}',
+      '',
+      'export const defaultConfig: EngineConfig = {',
+      '  maxConcurrency: 2,',
+      '  timeoutMs: 8000,',
+      '  enableCache: false,',
+      '  retryCount: 3',
+      '}',
+      '',
+      'export function formatDuration(ms: number): string {',
+      '  if (ms < 1000) return `${ms}ms`',
+      '  return `${(ms / 1000).toFixed(2)}s`',
+      '}',
+      '',
+      'export function normalizePath(input: string): string {',
+      '  return input.replace(/\\\\/g, "/")',
+      '}',
+      '',
+      'export class TaskRunner {',
+      '  private queue: Array<() => Promise<void>> = []',
+      '  private running = false',
+      '',
+      '  enqueue(task: () => Promise<void>): void {',
+      '    this.queue.push(task)',
+      '    void this.flush()',
+      '  }',
+      '',
+      '  private async flush(): Promise<void> {',
+      '    if (this.running) return',
+      '    this.running = true',
+      '    while (this.queue.length > 0) {',
+      '      const job = this.queue.shift()',
+      '      if (job) await job()',
+      '    }',
+      '    this.running = false',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['stash', 'push', '-m', 'WIP: 调整并发配置（与当前 engine.ts 冲突）'])
 
   // Create realistic working tree state:
-  // (a) Staged modification in src/theme.ts
+  // (a) Staged modification in src/theme.ts + staged new file src/staged-new.ts (for partial unstage tests)
   write(
     DEMO_APP,
     'src/theme.ts',
@@ -345,7 +480,19 @@ function createSandbox(): void {
       ''
     ].join('\n')
   )
-  git(DEMO_APP, ['add', 'src/theme.ts'])
+  write(
+    DEMO_APP,
+    'src/staged-new.ts',
+    [
+      'export const SANDBOX_FEATURES = [',
+      '  "partial-unstage-new-file",',
+      '  "discard-deleted-hunk",',
+      '  "first-parent-undo"',
+      '] as const',
+      ''
+    ].join('\n')
+  )
+  git(DEMO_APP, ['add', 'src/theme.ts', 'src/staged-new.ts'])
 
   // (b) Multi-hunk unstaged modification in src/engine.ts (3 separate hunks!)
   write(
@@ -415,12 +562,22 @@ function createSandbox(): void {
   // (d) Image modified
   write(DEMO_APP, 'assets/logo.png', GREEN_PNG)
 
-  // (e) Untracked new Chinese file
+  // (e) Unstaged deleted file (for Issue #1 discard hunk/line & stage deletion tests)
+  rmSync(join(DEMO_APP, 'docs/legacy-notes.md'), { force: true })
+
+  // (f) Untracked files: Chinese filename + root/nested special-char pair (for anchored .gitignore test)
   write(
     DEMO_APP,
     'docs/版本规划草案.md',
     '# 第二阶段功能规划\n\n- 拖拽式交互变基\n- 三方合并冲突编辑器\n- Git Worktree 多工作树管理\n'
   )
+  write(DEMO_APP, 'note[1].txt', '根目录临时备注（右键“忽略此文件”应只忽略此文件，不忽略 docs/note[1].txt）。\n')
+  write(DEMO_APP, 'docs/note[1].txt', '子目录同名文件，用于验证根目录精确忽略规则。\n')
+
+  // Linked worktree (for live watcher testing) + missing-dir stale worktree (for pruneWorktrees button)
+  git(DEMO_APP, ['worktree', 'add', '-b', 'worktree/live-watch', DEMO_WORKTREE, 'main'])
+  git(DEMO_APP, ['worktree', 'add', '-b', 'worktree/stale', DEMO_WORKTREE_STALE, 'main'])
+  rmSync(DEMO_WORKTREE_STALE, { recursive: true, force: true })
 
   // 3. Second repository for multi-repo rail switching
   mkdirSync(DOCS_KIT, { recursive: true })
@@ -437,6 +594,7 @@ function createSandbox(): void {
   console.log('Sandbox repositories created successfully:')
   console.log(' - Remote:', REMOTE_DEMO)
   console.log(' - Demo App:', DEMO_APP)
+  console.log(' - Demo Worktree:', DEMO_WORKTREE)
   console.log(' - Docs Kit:', DOCS_KIT)
 }
 

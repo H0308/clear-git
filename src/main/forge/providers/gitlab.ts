@@ -440,6 +440,7 @@ export class GitLabForgeProvider implements ForgeProvider {
       ...mapMr(mrRaw),
       body: mrRaw.description || '',
       comments: notesRaw.filter((n) => !n.system).map(mapNote),
+      commentsMayBeTruncated: notesRaw.length >= 100,
       files,
       fetchRef: `merge-requests/${number}/head`
     }
@@ -494,7 +495,8 @@ export class GitLabForgeProvider implements ForgeProvider {
     return {
       ...mapIssue(issueRaw),
       body: issueRaw.description || '',
-      comments: notesRaw.filter((n) => !n.system).map(mapNote)
+      comments: notesRaw.filter((n) => !n.system).map(mapNote),
+      commentsMayBeTruncated: notesRaw.length >= 100
     }
   }
 
@@ -686,7 +688,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     }
     // The API lists jobs newest first; show them in pipeline order (stage, then creation)
     const jobs = [...jobsRaw].sort((a, b) => a.id - b.id).map(mapGlJob)
-    return { ...mapPipeline(pipelineRaw, commitTitle), jobs }
+    return { ...mapPipeline(pipelineRaw, commitTitle), jobs, jobsMayBeTruncated: jobs.length >= 100 }
   }
 
   async getCiJobLog(

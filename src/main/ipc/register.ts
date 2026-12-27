@@ -9,6 +9,7 @@ import type {
   ConflictResolutionStrategy,
   ForgeCheckoutPrOptions,
   PatchActionRequest,
+  PushOptions,
   RemoteInfo,
   ResetMode,
   TerminalProfileId,
@@ -503,9 +504,12 @@ export function registerIpcHandlers(
   ipcMain.handle('git:undoCommit', (_e, repoPath: string, req: UndoCommitRequest) =>
     wrapIpc(() => gitService.undoCommit(repoPath, req))
   )
+  ipcMain.handle('git:isCommitInUpstream', (_e, repoPath: string, hash: string) =>
+    wrapIpc(() => gitService.isCommitInUpstream(repoPath, hash))
+  )
 
-  ipcMain.handle('git:addToGitignore', (_e, repoPath: string, pattern: string) =>
-    wrapIpc(() => gitService.addToGitignore(repoPath, pattern))
+  ipcMain.handle('git:addToGitignore', (_e, repoPath: string, pattern: string, exactPath?: boolean) =>
+    wrapIpc(() => gitService.addToGitignore(repoPath, pattern, exactPath))
   )
 
   ipcMain.handle(
@@ -518,8 +522,8 @@ export function registerIpcHandlers(
     wrapIpc(() => gitService.workflowControl(repoPath, action))
   )
 
-  ipcMain.handle('git:checkout', (_e, repoPath: string, target: string, isRemoteBranch?: boolean) =>
-    wrapIpc(() => gitService.checkout(repoPath, target, isRemoteBranch))
+  ipcMain.handle('git:checkout', (_e, repoPath: string, target: string, isRemoteBranch?: boolean, detach?: boolean) =>
+    wrapIpc(() => gitService.checkout(repoPath, target, isRemoteBranch, detach))
   )
 
   ipcMain.handle(
@@ -665,12 +669,7 @@ export function registerIpcHandlers(
     (
       _e,
       repoPath: string,
-      options?: {
-        forceWithLease?: boolean
-        setUpstream?: boolean
-        remote?: string
-        expectedRemoteOid?: string
-      }
+      options?: PushOptions
     ) => wrapIpc(() => gitService.push(repoPath, options))
   )
 

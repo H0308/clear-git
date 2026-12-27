@@ -511,7 +511,9 @@ export class GitHubForgeProvider implements ForgeProvider {
       ...mapPr(prRaw),
       body: prRaw.body || '',
       comments: commentsRaw.map(mapComment),
+      commentsMayBeTruncated: commentsRaw.length >= 100,
       files,
+      filesMayBeTruncated: filesRaw.length >= 100,
       fetchRef: `pull/${number}/head`
     }
   }
@@ -733,7 +735,8 @@ export class GitHubForgeProvider implements ForgeProvider {
       forgeFetchJson<GhRunRaw>(base, options),
       forgeFetchJson<{ jobs: GhJobRaw[] }>(`${base}/jobs?filter=latest&per_page=100`, options)
     ])
-    return { ...mapRun(runRaw), jobs: (jobsRaw.jobs ?? []).map(mapJob) }
+    const jobs = (jobsRaw.jobs ?? []).map(mapJob)
+    return { ...mapRun(runRaw), jobs, jobsMayBeTruncated: jobs.length >= 100 }
   }
 
   async getCiJobLog(

@@ -28,6 +28,7 @@ import {
 import { DEFAULT_SETTINGS } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
+import { confirmForcePush, getForcePushLease } from '@renderer/utils/gitActions'
 import { AppTooltip } from '@renderer/components/ui/primitives'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { cn } from '@renderer/utils/cn'
@@ -56,7 +57,6 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
   const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
-  const openConfirm = useAppStore((s) => s.openConfirm)
   const assistantOpen = useAppStore((s) => s.assistantOpen)
   const setAssistantOpen = useAppStore((s) => s.setAssistantOpen)
 
@@ -97,30 +97,17 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
     }
   }
 
+  const lease = getForcePushLease(status, refs)
   const doPush = async (forceWithLease = false) => {
     if (!repoPath) return
-    const upstreamBranchInfo =
-      forceWithLease && status?.upstream
-        ? refs?.remoteBranches.find((b) => b.name === status.upstream)
-        : undefined
-    const expectedRemoteOid = upstreamBranchInfo?.fullCommitHash || upstreamBranchInfo?.commitHash
     const execute = async () => {
-      const res = await window.gitDesktop.push(repoPath, {
-        forceWithLease,
-        setUpstream: true,
-        expectedRemoteOid
-      })
+      const res = await window.gitDesktop.push(repoPath, { forceWithLease, setUpstream: true, lease })
       if (handleGitResult(res, t.toast.pushSuccess)) {
         await refreshActiveRepo(['status', 'refs', 'history'])
       }
     }
     if (forceWithLease) {
-      openConfirm({
-        title: t.modals.forcePushTitle,
-        description: t.modals.forcePushDesc,
-        danger: true,
-        onConfirm: execute
-      })
+      if (lease) confirmForcePush(lease, execute)
       return
     }
     await execute()
@@ -403,7 +390,8 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                           className="ui-popover-anim z-50 rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
                         >
                           <DropdownMenu.Item
-                            disabled={busy || !hasRemote}
+                            disabled={busy || !lease}
+                            title={!lease ? t.modals.forcePushUnavailable : undefined}
                             onSelect={() => void doPush(true)}
                             className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-status-deleted outline-none data-[highlighted]:bg-status-deletedBg data-[disabled]:opacity-40"
                           >

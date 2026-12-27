@@ -28,6 +28,7 @@ import type {
   ForgeCheckoutPrResult,
   LastCommitMessage,
   PatchActionRequest,
+  PushOptions,
   ReflogEntry,
   RemoteInfo,
   RepoAddResolution,
@@ -62,7 +63,7 @@ const MAX_TEXT_DIFF_BYTES = 2 * 1024 * 1024
 const NETWORK_GIT_TIMEOUT_MS = 5 * 60_000
 
 function isFullOid(value: string): boolean {
-  return /^[0-9a-f]{40,64}$/i.test(value)
+  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)
 }
 
 function sha256Hex(text: string): string {
@@ -104,6 +105,26 @@ function describeActiveWorkflow(status: RepoStatus): string | null {
 function extractReflogDate(gdFull: string): string {
   const match = gdFull.match(/@\{([^}]+)\}$/)
   return match ? match[1] : ''
+}
+
+function parseNumstat(raw: string): Map<string, { additions: number; deletions: number; isBinary: boolean }> {
+  const stats = new Map<string, { additions: number; deletions: number; isBinary: boolean }>()
+  const records = raw.split('\0')
+  for (let i = 0; i < records.length; i += 1) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(records[i])
+    if (!match) continue
+    const [, added, removed, path] = match
+    // Rename/copy records store the old and new paths in the next two NUL fields.
+    if (!path) i += 2
+    const filePath = path || records[i]
+    if (!filePath) continue
+    stats.set(filePath, {
+      additions: Number(added) || 0,
+      deletions: Number(removed) || 0,
+      isBinary: added === '-' && removed === '-'
+    })
+  }
+  return stats
 }
 
 function mapStatusLetter(letter: string): FileStatusKind {
@@ -377,9 +398,9 @@ export class GitService {
       // branches (vscode: 6.5k refs, 3.7s -> 0.5s). Stripping `refs/<kind>/` yields the same names
       // and is what branch/tag commands expect anyway (no `heads/` disambiguation prefix).
       const branchFormat =
-        '%(refname:lstrip=2)%1f%(refname)%1f%(HEAD)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1f%(objectname)%1f%(upstream)%1e'
+        '%(refname:lstrip=2)%1f%(refname)%1f%(HEAD)%1f%(upstream:lstrip=2)%1f%(upstream:track)%1f%(objectname:short)%1f%(subject)%1f%(committerdate:iso-strict)%1f%(objectname)%1f%(upstream)%1f%(upstream:remotename)%1f%(upstream:remoteref)%1e'
       const tagFormat =
-        '%(refname:lstrip=2)%1f%(objectname:short)%1f%(*objectname:short)%1f%(objecttype)%1f%(contents:subject)%1f%(creatordate:iso-strict)%1e'
+        '%(refname:lstrip=2)%1f%(objectname:short)%1f%(*objectname)%1f%(objecttype)%1f%(contents:subject)%1f%(creatordate:iso-strict)%1f%(objectname)%1e'
       const stashFormat = '%gd%x1f%H%x1f%gs%x1f%aI%x1e'
 
       const [localRes, remoteRes, tagRes, stashRes, remotesVerboseRes, worktreeRes] =
@@ -471,6 +492,8 @@ export class GitService {
             current: !isRemote && headFlag,
             upstream,
             upstreamRef: parts[9]?.trim() || undefined,
+            upstreamRemote: parts[10]?.trim() || undefined,
+            upstreamDestination: parts[11]?.trim() || undefined,
             ahead: aheadMatch ? Number(aheadMatch[1]) : 0,
             behind: behindMatch ? Number(behindMatch[1]) : 0,
             commitHash,
@@ -500,7 +523,7 @@ export class GitService {
         tags.push({
           name,
           hash,
-          targetHash: peeledHash || hash,
+          targetHash: peeledHash || parts[6]?.trim() || hash,
           message,
           date,
           isAnnotated: objType === 'tag'
@@ -782,7 +805,7 @@ export class GitService {
         }),
         this.executor.exec({
           cwd: repoPath,
-          args: ['show', '--numstat', '--format=', '--first-parent', hash],
+          args: ['show', '--numstat', '-z', '--format=', '--first-parent', hash],
           isWrite: false,
           skipLog: true
         }),
@@ -799,18 +822,7 @@ export class GitService {
       assertNotTruncated(statusRes, 'commit name-status')
 
       const fields = metaRes.stdout.split('\x1f')
-      const numstatMap = new Map<string, { additions: number; deletions: number; isBinary: boolean }>()
-
-      for (const line of numstatRes.stdout.split(/\r?\n/)) {
-        if (!line.trim()) continue
-        const parts = line.split('\t')
-        if (parts.length < 3) continue
-        const isBinary = parts[0] === '-' && parts[1] === '-'
-        const additions = isBinary ? 0 : Number(parts[0]) || 0
-        const deletions = isBinary ? 0 : Number(parts[1]) || 0
-        const filePath = parts.slice(2).join('\t').trim()
-        numstatMap.set(filePath, { additions, deletions, isBinary })
-      }
+      const numstatMap = parseNumstat(numstatRes.stdout)
 
       const files: CommitFileChange[] = []
       const tokens = statusRes.stdout.split('\0').filter((t) => t.length > 0)
@@ -917,14 +929,14 @@ export class GitService {
         this.executor
           .exec({
             cwd: repoPath,
-            args: ['stash', 'show', '--include-untracked', '--numstat', stashRef],
+            args: ['stash', 'show', '--include-untracked', '--numstat', '-z', stashRef],
             isWrite: false,
             skipLog: true
           })
           .catch(() =>
             this.executor.exec({
               cwd: repoPath,
-              args: ['stash', 'show', '--numstat', stashRef],
+              args: ['stash', 'show', '--numstat', '-z', stashRef],
               isWrite: false,
               skipLog: true
             })
@@ -951,18 +963,7 @@ export class GitService {
       assertNotTruncated(statusRes, 'commit name-status')
 
       const fields = metaRes.stdout.split('\x1f')
-      const numstatMap = new Map<string, { additions: number; deletions: number; isBinary: boolean }>()
-      for (const line of numstatRes.stdout.split(/\r?\n/)) {
-        if (!line.trim()) continue
-        const parts = line.split('\t')
-        if (parts.length < 3) continue
-        const isBinary = parts[0] === '-' && parts[1] === '-'
-        numstatMap.set(parts.slice(2).join('\t').trim(), {
-          additions: isBinary ? 0 : Number(parts[0]) || 0,
-          deletions: isBinary ? 0 : Number(parts[1]) || 0,
-          isBinary
-        })
-      }
+      const numstatMap = parseNumstat(numstatRes.stdout)
 
       const files: CommitFileChange[] = []
       const tokens = statusRes.stdout.split('\0').filter((t) => t.length > 0)
@@ -1188,9 +1189,23 @@ export class GitService {
 
   async stageAll(repoPath: string): Promise<void> {
     await this.scheduler.runWrite(repoPath, '全部暂存', async () => {
+      const status = await this.readStatusDirect(repoPath)
+      const conflicts = new Set(status.conflicted.map((file) => file.path))
+      const paths = new Set(
+        [...status.unstaged, ...status.untracked]
+          .flatMap((file) => file.status === 'renamed' && file.oldPath ? [file.path, file.oldPath] : [file.path])
+          .filter((path) => !conflicts.has(path))
+      )
+      if (paths.size === 0) return
+      // Literal pathspecs can still match descendants when a file is replaced by a directory.
+      const pathspecs = [
+        ...Array.from(paths, (path) => `:(top,literal)${path}`),
+        ...Array.from(conflicts, (path) => `:(top,literal,exclude)${path}`)
+      ]
       await this.executor.exec({
         cwd: repoPath,
-        args: ['add', '-A'],
+        args: ['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        stdin: pathspecs.join('\0') + '\0',
         isWrite: true
       })
     })
@@ -1232,18 +1247,11 @@ export class GitService {
       const tracked = files.filter((f) => !f.untracked).map((f) => f.path)
       const untracked = files.filter((f) => f.untracked).map((f) => f.path)
 
-      if (tracked.length > 0) {
-        await this.executor.exec({
-          cwd: repoPath,
-          args: withLiteralPathspecs(['restore', '--worktree', '--', ...tracked]),
-          isWrite: true
-        })
-      }
-
+      let resolvedTargets: Array<{ relPath: string; canonicalRel: string; abs: string }> = []
       if (untracked.length > 0) {
         const realRoot = existsSync(resolve(repoPath)) ? realpathSync(resolve(repoPath)) : resolve(repoPath)
         // First validate every path against the real repository boundary without following the final symlink.
-        const resolvedTargets = untracked.map((relPath) => {
+        resolvedTargets = untracked.map((relPath) => {
           const abs = resolveSafeRepoPath(repoPath, relPath, {
             allowRoot: false,
             allowGitDir: false,
@@ -1304,41 +1312,49 @@ export class GitService {
             throw new Error(`UNTRACKED_STATE_CHANGED:${relPath}`)
           }
         }
+      }
 
-        for (const { relPath, abs } of resolvedTargets) {
-          let lst
-          try {
-            lst = lstatSync(abs)
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException)?.code
-            if (code === 'ENOENT') continue
-            throw err
-          }
+      if (tracked.length > 0) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['restore', '--worktree', '--', ...tracked]),
+          isWrite: true
+        })
+      }
 
-          // Always unlink symlinks directly so we remove only the link itself without touching its target.
-          if (lst.isSymbolicLink()) {
+      for (const { relPath, abs } of resolvedTargets) {
+        let lst
+        try {
+          lst = lstatSync(abs)
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code
+          if (code === 'ENOENT') continue
+          throw err
+        }
+
+        // Always unlink symlinks directly so we remove only the link itself without touching its target.
+        if (lst.isSymbolicLink()) {
+          unlinkSync(abs)
+          continue
+        }
+
+        if (options?.permanent) {
+          if (!lst.isDirectory()) {
             unlinkSync(abs)
-            continue
+          } else {
+            rmSync(abs, { recursive: true, force: false })
           }
+          continue
+        }
 
-          if (options?.permanent) {
-            if (!lst.isDirectory()) {
-              unlinkSync(abs)
-            } else {
-              rmSync(abs, { recursive: true, force: false })
-            }
-            continue
-          }
-
-          if (!this.trashItem) {
-            throw new Error(`TRASH_FAILED: 系统回收站接口不可用 (${relPath})`)
-          }
-          try {
-            await this.trashItem(abs)
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err)
-            throw new Error(`TRASH_FAILED:${msg}`)
-          }
+        if (!this.trashItem) {
+          throw new Error(`TRASH_FAILED: 系统回收站接口不可用 (${relPath})`)
+        }
+        try {
+          await this.trashItem(abs)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          throw new Error(`TRASH_FAILED:${msg}`)
         }
       }
     })
@@ -1422,9 +1438,24 @@ export class GitService {
         return { hunk, selectedLineIds: sel.lineIds }
       })
 
+      const fileMode = /^(?:new|deleted) file mode ([0-7]{6})$/m.exec(diffRes.stdout)?.[1]
+      const fileChange = fileMode && (parsed.status === 'added' || parsed.status === 'deleted')
+        ? {
+            kind: parsed.status,
+            fileMode,
+            allChangesSelected: parsed.hunks.every((hunk) => {
+              const selection = hunkSelections.find((item) => item.hunk === hunk)
+              if (!selection) return false
+              const selected = new Set(selection.selectedLineIds)
+              return !selection.selectedLineIds ||
+                hunk.lines.every((line) => line.type === 'context' || selected.has(line.id))
+            })
+          } as const
+        : undefined
       const patchText = buildMultiHunkUnifiedPatch({
         filePath: req.filePath,
         oldPath: parsed.oldPath,
+        fileChange,
         selections: hunkSelections,
         mode: req.action
       })
@@ -1504,7 +1535,7 @@ export class GitService {
     return { commitSucceeded: true, commitOid }
   }
 
-  async checkout(repoPath: string, target: string, isRemoteBranch = false): Promise<void> {
+  async checkout(repoPath: string, target: string, isRemoteBranch = false, detach = false): Promise<void> {
     const cleanTarget = assertValidRefToken(target, 'branch/commit')
     await this.scheduler.runWrite(repoPath, `切换到 ${cleanTarget}`, async () => {
       const status = await this.readStatusDirect(repoPath)
@@ -1513,6 +1544,15 @@ export class GitService {
         throw new Error(
           `WORKFLOW_IN_PROGRESS: 当前处于${activeFlow}流程中，请先完成或中止后再切换分支。`
         )
+      }
+
+      if (detach) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: ['switch', '--detach', '--', cleanTarget],
+          isWrite: true
+        })
+        return
       }
 
       if (isRemoteBranch) {
@@ -1716,8 +1756,25 @@ export class GitService {
     })
   }
 
+  async isCommitInUpstream(repoPath: string, hash: string): Promise<boolean> {
+    const target = assertValidRefToken(hash, 'commit hash')
+    return this.scheduler.runRead(repoPath, async () => {
+      const result = await this.executor.exec({
+        cwd: repoPath,
+        args: ['merge-base', '--is-ancestor', target, '@{upstream}'],
+        isWrite: false,
+        allowNonZeroExit: true,
+        skipLog: true
+      })
+      if (result.exitCode !== 0 && result.exitCode !== 1) {
+        throw new Error(result.stderr || 'Unable to check the upstream commit')
+      }
+      return result.exitCode === 0
+    })
+  }
+
   async undoCommit(repoPath: string, req: UndoCommitRequest): Promise<void> {
-    const targetHash = assertValidRefToken(req.targetCommitHash, 'commit hash')
+    const target = assertValidRefToken(req.targetCommitHash, 'commit hash')
     const expectedHead = assertValidRefToken(req.expectedHeadOid, 'expected HEAD OID')
 
     await this.scheduler.runWrite(repoPath, '撤回提交', async () => {
@@ -1733,16 +1790,36 @@ export class GitService {
         throw new Error('HEAD_CHANGED: HEAD moved before undo could run')
       }
 
-      // Verify target is an ancestor of current HEAD
-      const ancestorRes = await this.executor.exec({
+      if (status.detached) {
+        throw new Error('UNDO_DETACHED: undo requires an active branch')
+      }
+
+      // Resolve abbreviated hashes and refs once before comparing them with the first-parent chain.
+      const targetHash = isFullOid(target)
+        ? target.toLowerCase()
+        : (await this.executor.exec({
+            cwd: repoPath,
+            args: ['rev-parse', '--verify', '--end-of-options', `${target}^{commit}`],
+            isWrite: false,
+            skipLog: true
+          })).stdout.trim()
+
+      // Count the first-parent commits before the chain intersects the target's ancestry.
+      const distance = await this.executor.exec({
         cwd: repoPath,
-        args: ['merge-base', '--is-ancestor', targetHash, 'HEAD'],
+        args: ['rev-list', '--first-parent', '--count', `${targetHash}..${expectedHead}`],
+        isWrite: false,
+        skipLog: true
+      })
+      const chainTarget = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--verify', `${expectedHead}~${distance.stdout.trim()}`],
         isWrite: false,
         allowNonZeroExit: true,
         skipLog: true
       })
-      if (ancestorRes.exitCode !== 0) {
-        throw new Error('NOT_ANCESTOR: target commit is not reachable from HEAD')
+      if (chainTarget.exitCode !== 0 || chainTarget.stdout.trim() !== targetHash) {
+        throw new Error('NOT_ANCESTOR: target commit is not on the current branch first-parent chain')
       }
 
       const parentCount = await this.getCommitParentCount(repoPath, targetHash)
@@ -2026,17 +2103,21 @@ export class GitService {
     })
   }
 
-  async addToGitignore(repoPath: string, pattern: string): Promise<void> {
+  async addToGitignore(repoPath: string, pattern: string, exactPath = false): Promise<void> {
     await this.scheduler.runWrite(repoPath, `写入 .gitignore`, async () => {
-      const cleanPattern = pattern.trim().replace(/\\/g, '/')
-      if (!cleanPattern) return
+      if (/[\r\n]/.test(pattern)) throw new Error('A gitignore rule cannot contain a newline')
+      const rule = exactPath
+        ? (sep === '\\' ? pattern.replace(/\\/g, '/') : pattern).replace(/^\/+/, '')
+        : pattern.trim()
+      if (!rule) return
+      const cleanPattern = exactPath ? `/${rule.replace(/[\\*?\[\]#! ]/g, '\\$&')}` : rule
       const ignorePath = resolveSafeRepoPath(repoPath, '.gitignore', {
         allowRoot: false,
         allowGitDir: false,
         followFinalSymlink: true
       })
       let content = existsSync(ignorePath) ? readFileSync(ignorePath, 'utf-8') : ''
-      const existingLines = content.split(/\r?\n/).map((l) => l.trim())
+      const existingLines = content.split(/\r?\n/)
       if (existingLines.includes(cleanPattern)) return
       if (content.length > 0 && !content.endsWith('\n')) {
         content += '\n'
@@ -2269,34 +2350,31 @@ export class GitService {
 
   async push(
     repoPath: string,
-    options?: {
-      forceWithLease?: boolean
-      setUpstream?: boolean
-      remote?: string
-      expectedRemoteOid?: string
-    }
+    options?: PushOptions
   ): Promise<void> {
     await this.scheduler.runWrite(repoPath, '推送到远程 (Push)', async () => {
       const status = await this.readStatusDirect(repoPath)
       const args = ['push']
       if (options?.forceWithLease) {
-        if (options.expectedRemoteOid) {
-          const cleanOid = options.expectedRemoteOid.trim()
-          if (!isFullOid(cleanOid)) {
-            throw new Error('INVALID_REF_NAME: expected remote OID must be a full commit hash')
-          }
-          if (status.upstream) {
-            const slashIdx = status.upstream.indexOf('/')
-            const upstreamBranch = slashIdx > 0 ? status.upstream.slice(slashIdx + 1) : status.upstream
-            args.push(`--force-with-lease=refs/heads/${upstreamBranch}:${cleanOid}`)
-          } else {
-            args.push('--force-with-lease')
-          }
-        } else {
-          args.push('--force-with-lease')
+        const lease = options.lease
+        if (!lease || !isFullOid(lease.expectedOid) || !status.branch || status.detached ||
+            lease.localRef !== `refs/heads/${status.branch}`) {
+          throw new Error('Force push requires a reviewed remote commit and the same active branch')
         }
+        const upstream = await this.executor.exec({
+          cwd: repoPath,
+          args: ['for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', lease.localRef],
+          isWrite: false,
+          skipLog: true
+        })
+        const [localRef, remote, remoteRef] = upstream.stdout.trimEnd().split('\0')
+        if (localRef !== lease.localRef || !remote || remote === '.' || remote !== lease.remote ||
+            !remoteRef?.startsWith('refs/heads/') || remoteRef !== lease.remoteRef) {
+          throw new Error('The upstream changed after force push was reviewed')
+        }
+        args.push(`--force-with-lease=${remoteRef}:${lease.expectedOid}`, '--', remote, `${localRef}:${remoteRef}`)
       }
-      if (!status.upstream && status.branch && options?.setUpstream !== false) {
+      if (!options?.forceWithLease && !status.upstream && status.branch && options?.setUpstream !== false) {
         let targetRemote = options?.remote ? assertValidRefToken(options.remote, 'remote') : ''
         if (!targetRemote) {
           const remotesRes = await this.executor.exec({
@@ -2356,19 +2434,17 @@ export class GitService {
 
   async setGlobalGitIdentity(identity: { userName: string; userEmail: string }): Promise<void> {
     const cwd = process.cwd()
-    if (identity.userName.trim()) {
-      await this.executor.exec({
+    for (const [key, field] of [['user.name', identity.userName], ['user.email', identity.userEmail]]) {
+      const value = field.trim()
+      const result = await this.executor.exec({
         cwd,
-        args: ['config', '--global', 'user.name', identity.userName.trim()],
-        isWrite: true
+        args: value ? ['config', '--global', key, value] : ['config', '--global', '--unset-all', key],
+        isWrite: true,
+        allowNonZeroExit: !value
       })
-    }
-    if (identity.userEmail.trim()) {
-      await this.executor.exec({
-        cwd,
-        args: ['config', '--global', 'user.email', identity.userEmail.trim()],
-        isWrite: true
-      })
+      if (result.exitCode !== 0 && result.exitCode !== 5) {
+        throw new Error(result.stderr || `Unable to clear ${key}`)
+      }
     }
   }
 

@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantAttachment, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
+import type { ForcePushLease } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
+import { getDictionary } from '@renderer/i18n'
+import { chooseMainline, confirmForcePush, getForcePushLease } from '@renderer/utils/gitActions'
 import { friendlyAiErrorText, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
 
 export interface AssistantChat {
@@ -65,7 +68,11 @@ const tasks = new Map<string, RunningAiTask>()
 const loading = new Map<string, Promise<void>>()
 
 /** Runs one confirmed step through the existing IPC calls (the same paths the UI buttons use) */
-function runPlanStep(repoPath: string, step: AiPlanStep): Promise<IpcResult<unknown>> {
+function runPlanStep(
+  repoPath: string,
+  step: AiPlanStep,
+  options: { mainline?: number; lease?: ForcePushLease }
+): Promise<IpcResult<unknown>> {
   const api = window.gitDesktop
   switch (step.kind) {
     case 'checkout':
@@ -81,9 +88,9 @@ function runPlanStep(repoPath: string, step: AiPlanStep): Promise<IpcResult<unkn
     case 'rebase':
       return api.rebase(repoPath, step.ref)
     case 'cherryPick':
-      return api.cherryPick(repoPath, step.hash)
+      return api.cherryPick(repoPath, step.hash, { mainline: options.mainline })
     case 'revert':
-      return api.revertCommit(repoPath, step.hash)
+      return api.revertCommit(repoPath, step.hash, { mainline: options.mainline })
     case 'reset':
       return api.resetToCommit(repoPath, step.hash, step.mode)
     case 'stageAll':
@@ -105,7 +112,7 @@ function runPlanStep(repoPath: string, step: AiPlanStep): Promise<IpcResult<unkn
     case 'pull':
       return api.pull(repoPath)
     case 'push':
-      return api.push(repoPath, { forceWithLease: step.forceWithLease, setUpstream: step.setUpstream })
+      return api.push(repoPath, { forceWithLease: step.forceWithLease, setUpstream: step.setUpstream, lease: options.lease })
     case 'createTag':
       return api.createTag(repoPath, step.name, step.target, step.message)
     case 'workflow':
@@ -357,7 +364,37 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       let result: AiPlan = { ...plan, status: 'done' }
       try {
         for (let i = 0; i < plan.steps.length; i++) {
-          const res = await runPlanStep(repoPath, plan.steps[i])
+          let step = plan.steps[i]
+          const options: { mainline?: number; lease?: ForcePushLease } = {}
+          if (step.kind === 'cherryPick' || step.kind === 'revert') {
+            const selection = await chooseMainline(repoPath, step.hash, step.kind)
+            if (!selection) {
+              result = { ...plan, status: 'dismissed' }
+              break
+            }
+            step = { ...step, hash: selection.hash }
+            options.mainline = selection.mainline
+          }
+          if (step.kind === 'push' && step.forceWithLease) {
+            const [status, refs] = await Promise.all([
+              window.gitDesktop.getStatus(repoPath),
+              window.gitDesktop.getRefs(repoPath)
+            ])
+            const lease = getForcePushLease(status.data ?? null, refs.data ?? null)
+            if (!lease) {
+              result = { ...plan, status: 'failed', failedStep: i, error: getDictionary(locale).modals.forcePushUnavailable }
+              break
+            }
+            if (useAppStore.getState().settings.activeRepoPath !== repoPath ||
+                !await new Promise<boolean>((resolve) => {
+                  confirmForcePush(lease, () => resolve(true), () => resolve(false))
+                })) {
+              result = { ...plan, status: 'dismissed' }
+              break
+            }
+            options.lease = lease
+          }
+          const res = await runPlanStep(repoPath, step, options)
           if (!res.ok) {
             result = {
               ...plan,

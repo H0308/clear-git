@@ -73,7 +73,9 @@ export interface ForgePullRequest {
 export interface ForgePullRequestDetail extends ForgePullRequest {
   body: string
   comments: ForgeComment[]
+  commentsMayBeTruncated?: boolean
   files: ForgeChangedFile[]
+  filesMayBeTruncated?: boolean
   /** Refspec source for local checkout, e.g. `pull/12/head` or `merge-requests/12/head` */
   fetchRef: string
 }
@@ -93,6 +95,7 @@ export interface ForgeIssue {
 export interface ForgeIssueDetail extends ForgeIssue {
   body: string
   comments: ForgeComment[]
+  commentsMayBeTruncated?: boolean
 }
 
 export interface ForgeAuthTestResult {
@@ -202,6 +205,7 @@ export interface ForgeCiJob {
 
 export interface ForgeCiRunDetail extends ForgeCiRun {
   jobs: ForgeCiJob[]
+  jobsMayBeTruncated?: boolean
 }
 
 export interface ForgeCiJobLog {
