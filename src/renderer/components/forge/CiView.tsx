@@ -954,14 +954,16 @@ export function CiView() {
                       )}
                       <div className="flex-1 min-h-0">
                         {!selectedJob ? null : logPending ? (
-                          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                            <CiStatusIcon status={selectedJob.status} className="h-6 w-6" />
-                            <p className="text-xs text-fg-secondary leading-relaxed">
-                              {fmt(
-                                selectedJob.status === 'queued' ? t.ci.logQueued : t.ci.logAfterFinish,
-                                { seconds: CI_POLL_SECONDS }
-                              )}
-                            </p>
+                          <div className="h-full overflow-y-auto">
+                            <div className="flex min-h-full items-center justify-center gap-2 px-3 py-2">
+                              <CiStatusIcon status={selectedJob.status} className="h-4 w-4" />
+                              <p className="min-w-0 break-words text-xs leading-relaxed text-fg-secondary">
+                                {fmt(
+                                  selectedJob.status === 'queued' ? t.ci.logQueued : t.ci.logAfterFinish,
+                                  { seconds: CI_POLL_SECONDS }
+                                )}
+                              </p>
+                            </div>
                           </div>
                         ) : logLoading && !log ? (
                           <div className="flex h-full items-center justify-center gap-2 text-xs text-fg-muted">
