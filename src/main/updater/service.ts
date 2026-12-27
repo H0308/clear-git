@@ -1,5 +1,9 @@
 import { app, net, shell } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { autoUpdater, type UpdateCheckResult } from 'electron-updater'
+import type { StorageBusyReason } from '@shared/storage-types'
 import {
   UPDATE_CHECK_TIMEOUT,
   UPDATE_DOWNLOAD_TIMEOUT,
@@ -107,6 +111,7 @@ export class UpdaterService {
   private downloadPromise: Promise<void> | null = null
   private downloadToken: UpdateCheckResult['cancellationToken']
   private nativeUpdaterSettled = Promise.resolve()
+  private cacheClear: Promise<void> | null = null
 
   constructor(options?: { onBeforeInstall?: () => void }) {
     this.onBeforeInstall = options?.onBeforeInstall
@@ -145,6 +150,51 @@ export class UpdaterService {
 
   getState(): UpdateStateSnapshot {
     return this.state
+  }
+
+  async getCacheDirPath(): Promise<string> {
+    const home = homedir()
+    const base = process.platform === 'win32'
+      ? process.env.LOCALAPPDATA || join(home, 'AppData', 'Local')
+      : process.platform === 'darwin'
+        ? join(home, 'Library', 'Caches')
+        : process.env.XDG_CACHE_HOME || join(home, '.cache')
+    if (!isAbsolute(base)) throw new Error('Invalid updater cache base directory')
+
+    let name = 'cleargit-updater'
+    if (app.isPackaged) {
+      const config = await readFile(join(process.resourcesPath, 'app-update.yml'), 'utf8')
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return ''
+          throw error
+        })
+      // electron-builder emits this field as a top-level scalar.
+      const scalar = /^updaterCacheDirName:[ \t]*([^\r\n]*)/m.exec(config)?.[1]
+        ?.replace(/\s+#.*$/, '').trim()
+      const value = scalar?.replace(/^(["'])(.*)\1$/, '$2')
+      if (value && /^[\w.-]+$/.test(value) && !value.includes('..') &&
+          !value.startsWith('.') && !value.endsWith('.')) name = value
+    }
+    return join(base, name)
+  }
+
+  getStorageBusyReason(): Extract<StorageBusyReason, `updater-${string}`> | undefined {
+    if (this.state.status === 'downloading') return 'updater-downloading'
+    if (this.state.status === 'downloaded') return 'updater-downloaded'
+    return undefined
+  }
+
+  async clearStorageCache(removeFiles: () => Promise<void>): Promise<StorageBusyReason | undefined> {
+    const blocked = this.getStorageBusyReason()
+    if (blocked) return blocked
+    const pending = this.nativeUpdaterSettled.then(removeFiles)
+    this.cacheClear = pending
+    try {
+      await pending
+    } finally {
+      this.cacheClear = null
+    }
+    return undefined
   }
 
   getAppInfo(): AppRuntimeInfo {
@@ -263,7 +313,7 @@ export class UpdaterService {
   }
 
   async checkForUpdates(options?: { silent?: boolean }): Promise<UpdateStateSnapshot> {
-    if (this.downloadPromise) return this.state
+    if (this.downloadPromise || this.state.status === 'downloaded') return this.state
     if (!options?.silent) this.showCheckError = true
     if (this.checkingPromise) return this.checkingPromise
     const timeoutError = new Error(UPDATE_CHECK_TIMEOUT)
@@ -376,6 +426,7 @@ export class UpdaterService {
       await shell.openExternal(targetUrl)
       return
     }
+    while (this.cacheClear) await this.cacheClear.catch(() => undefined)
     if (this.downloadPromise) return this.downloadPromise
 
     const token = this.downloadToken

@@ -42,6 +42,7 @@ import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
 import type { AiAssistantThreads } from '@shared/ai-types'
 import type { AiService } from '../ai/service'
+import type { StorageService } from '../storage/service'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
   try {
@@ -187,6 +188,7 @@ export function registerIpcHandlers(
   updaterService: UpdaterService,
   settingsStore: SettingsStore,
   aiService: AiService,
+  storageService: StorageService,
   getMainWindow: () => BrowserWindow | null,
   onAppearanceUpdated?: (settings: AppSettings) => void
 ): void {
@@ -227,6 +229,11 @@ export function registerIpcHandlers(
   ipcMain.handle('updater:install', () => {
     updaterService.installUpdate()
   })
+  ipcMain.handle('storage:getSummary', () => wrapIpc(() => storageService.getSummary()))
+  ipcMain.handle('storage:clear', (_e, categories: unknown) =>
+    wrapIpc(() => storageService.clear(categories))
+  )
+  ipcMain.handle('storage:openDataDir', () => wrapIpc(() => storageService.openDataDir()))
 
   // Settings & repo management
   ipcMain.handle('app:getSettings', () => settingsStore.get())

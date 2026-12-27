@@ -34,6 +34,12 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 `src/renderer/i18n/zh-CN.ts` 定义 `TranslationSchema`（schema 唯一来源）。`src/renderer/i18n/en-US.ts` 必须与 `zh-CN.ts` 保持精确的键一致。CI 会通过 `pnpm run typecheck` 校验两份词典（本地执行仍须遵守根 `AGENTS.md` 中的用户授权规则）。
 
+## 图标与文字的视觉对齐
+
+- 按钮、徽章等单行控件中的图标与标签使用同一行容器垂直居中，图标固定尺寸且不随文字收缩。
+- 列表条目、卡片标题和提示文案中的前置图标与对应文字的首行垂直居中。图标槽与首行共用字号和行高，使用 `flex h-[1lh] shrink-0 items-center` 等方式随行高变化。文字换行、追加说明或计数时，图标仍跟随首行。避免使用固定的顶部外边距凑齐位置。
+- 检查中英文文案、应用缩放和窄窗换行下的对齐。同一组条目使用一致的图标尺寸和间距。
+
 ## 最小窗口尺寸（1140×680）
 
 所有工具栏、分栏面板、徽章与表单在 `zh-CN` 与 `en-US` 下都必须借助容器查询（`container-type: inline-size`）、`min-w-0` 和 `truncate` 优雅适配窄宽度。避免在小写文本上同时使用 `leading-none` 与 `overflow-hidden` / `truncate`，以免裁切 `g`、`y`、`p` 等下伸字母。

@@ -37,6 +37,8 @@ export const EMPTY_ASSISTANT_CHAT: AssistantChat = {
 interface AssistantState {
   /** Conversations keyed by `aiRepoKey`; they live here so closing the panel does not end them */
   chats: Record<string, AssistantChat>
+  hasBusyChat: () => boolean
+  resetAllChats: () => void
   load: (repoPath: string) => Promise<void>
   send: (repoPath: string, content: string, locale: LocaleCode, messageId?: string) => void
   attach: (repoPath: string, attachment: AiAssistantAttachment, prompt?: string) => void
@@ -154,6 +156,11 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
 
   return {
     chats: {},
+    hasBusyChat: () => Object.values(get().chats).some((chat) => chat.busy || chat.runningPlan),
+    resetAllChats: () => {
+      loading.clear()
+      set({ chats: {} })
+    },
 
     setSelection: (repoKey, selection) => patchChat(repoKey, () => ({ selection })),
 
@@ -162,9 +169,10 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       if (chatOf(key).loaded) return Promise.resolve()
       const inflight = loading.get(key)
       if (inflight) return inflight
-      const promise = window.gitDesktop
+      const promise: Promise<void> = window.gitDesktop
         .aiLoadChat(repoPath)
         .then((loaded) => {
+          if (loading.get(key) !== promise) return
           // A plan left "running" by a closed window never finished
           const threads = loaded.threads.map((thread) => ({
             ...thread,
@@ -175,10 +183,14 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
           const active = threads.find((thread) => thread.id === loaded.activeThreadId) ?? threads[0]
           patchChat(key, () => ({ threads, activeThreadId: active?.id ?? null, messages: active?.messages ?? [], loaded: true }))
         })
-        .catch((error: unknown) => patchChat(key, () => ({
-          error: error instanceof Error ? error.message : String(error)
-        })))
-        .finally(() => loading.delete(key))
+        .catch((error: unknown) => {
+          if (loading.get(key) === promise) {
+            patchChat(key, () => ({ error: error instanceof Error ? error.message : String(error) }))
+          }
+        })
+        .finally(() => {
+          if (loading.get(key) === promise) loading.delete(key)
+        })
       loading.set(key, promise)
       return promise
     },

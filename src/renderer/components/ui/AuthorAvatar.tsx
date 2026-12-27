@@ -21,6 +21,18 @@ const pendingQueue = new Map<string, AvatarLookupRequest>()
 const inflightKeys = new Set<string>()
 const listeners = new Set<() => void>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
+let cacheGeneration = 0
+const EMPTY_AVATAR: ClientAvatarEntry = { dataUrl: null, source: 'none', triedRemotes: new Set() }
+
+export function clearClientAvatarCache(): void {
+  cacheGeneration++
+  avatarCache.clear()
+  pendingQueue.clear()
+  inflightKeys.clear()
+  if (flushTimer) clearTimeout(flushTimer)
+  flushTimer = null
+  notifyListeners()
+}
 
 function notifyListeners(): void {
   for (const fn of listeners) fn()
@@ -44,6 +56,7 @@ function scheduleFlush(): void {
     flushTimer = null
     if (pendingQueue.size === 0) return
     const batch = Array.from(pendingQueue.values())
+    const generation = cacheGeneration
     pendingQueue.clear()
     const batchKeys = batch.map((b) => `${b.email}|${normalizeRemoteKey(b.remoteUrl)}`)
     for (const k of batchKeys) inflightKeys.add(k)
@@ -52,6 +65,7 @@ function scheduleFlush(): void {
     void window.gitDesktop
       .resolveAvatars(batch)
       .then((res) => {
+        if (generation !== cacheGeneration) return
         for (const [email, resolved] of Object.entries(res)) {
           const prev = avatarCache.get(email)
           const tried = new Set(prev?.triedRemotes ?? [])
@@ -63,9 +77,9 @@ function scheduleFlush(): void {
             triedRemotes: tried
           })
         }
-        notifyListeners()
       })
       .catch(() => {
+        if (generation !== cacheGeneration) return
         for (const item of batch) {
           const prev = avatarCache.get(item.email)
           const tried = new Set(prev?.triedRemotes ?? [])
@@ -77,7 +91,9 @@ function scheduleFlush(): void {
         }
       })
       .finally(() => {
+        if (generation !== cacheGeneration) return
         for (const k of batchKeys) inflightKeys.delete(k)
+        notifyListeners()
       })
   }, 20)
 }
@@ -149,30 +165,24 @@ export function AuthorAvatar({
   className
 }: AuthorAvatarProps) {
   const key = email.trim().toLowerCase()
-  const [entry, setEntry] = useState<ClientAvatarEntry>(() =>
-    key
-      ? (avatarCache.get(key) ?? { dataUrl: null, source: 'none', triedRemotes: new Set() })
-      : { dataUrl: null, source: 'none', triedRemotes: new Set() }
-  )
+  const [entry, setEntry] = useState<ClientAvatarEntry>(() => avatarCache.get(key) ?? EMPTY_AVATAR)
 
   useEffect(() => {
+    setEntry(avatarCache.get(key) ?? EMPTY_AVATAR)
     if (!key) {
-      setEntry({ dataUrl: null, source: 'none', triedRemotes: new Set() })
       return
     }
-    const cached = avatarCache.get(key)
-    if (isCacheSatisfied(cached, remoteUrl)) {
-      if (cached) setEntry(cached)
-      return
-    }
-    if (cached) setEntry(cached)
-
+    const request = { email: key, name, remoteUrl, commitHash, commitHashes }
+    let generation = cacheGeneration
     const onUpdate = () => {
-      const next = avatarCache.get(key)
-      if (next !== undefined) setEntry(next)
+      setEntry(avatarCache.get(key) ?? EMPTY_AVATAR)
+      if (generation !== cacheGeneration) {
+        generation = cacheGeneration
+        requestAvatar(request)
+      }
     }
     listeners.add(onUpdate)
-    requestAvatar({ email: key, name, remoteUrl, commitHash, commitHashes })
+    requestAvatar(request)
     return () => {
       listeners.delete(onUpdate)
     }

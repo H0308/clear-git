@@ -11,6 +11,7 @@ import { AvatarService } from './avatar/service'
 import { ForgeService } from './forge/service'
 import { RepoFsService } from './fs/service'
 import { UpdaterService } from './updater/service'
+import { StorageService } from './storage/service'
 import { registerIpcHandlers } from './ipc/register'
 import { AiSecretStore } from './ai/secrets'
 import { AiChatStore } from './ai/chat-store'
@@ -274,6 +275,10 @@ if (!singleInstanceLock) {
 
   app.whenReady().then(() => {
     settingsStore = new SettingsStore()
+    const aiService = new AiService(
+      gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore(), repoFsService
+    )
+    const storageService = new StorageService(avatarService, aiService, updaterService)
     registerIpcHandlers(
       gitService,
       repoWatcher,
@@ -283,7 +288,8 @@ if (!singleInstanceLock) {
       repoFsService,
       updaterService,
       settingsStore,
-      new AiService(gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore(), repoFsService),
+      aiService,
+      storageService,
       () => mainWindow,
       (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
     )

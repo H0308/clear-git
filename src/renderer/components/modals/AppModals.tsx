@@ -103,7 +103,6 @@ function BusyHint({
 export function AppModals() {
   return (
     <>
-      <ConfirmModal />
       <CreateBranchModal />
       <RenameBranchModal />
       <MergeBranchModal />
@@ -116,6 +115,7 @@ export function AppModals() {
       <RemotesModal />
       <AddWorktreeModal />
       <SettingsModal />
+      <ConfirmModal />
       <OnboardingModal />
       <CommandPaletteModal />
     </>
@@ -147,8 +147,8 @@ function ConfirmModal() {
   return (
     <Dialog.Root open={Boolean(confirmDialog)} onOpenChange={(open) => !open && !busy && closeConfirm()}>
       <Dialog.Portal>
-        <Dialog.Overlay className={overlayCls} />
-        <Dialog.Content className={contentCls}>
+        <Dialog.Overlay className={overlayCls} style={{ zIndex: 60 }} />
+        <Dialog.Content className={contentCls} style={{ zIndex: 60 }}>
           <div className="flex items-start gap-3">
             <div
               className={cn(

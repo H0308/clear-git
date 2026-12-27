@@ -135,11 +135,36 @@ export class AvatarService {
   private repoAtomCache = new Map<string, RepoAtomCache>()
   private repoAtomInflight = new Map<string, Promise<Map<string, string>>>()
   private cacheDir: string | null = null
+  private cacheGeneration = 0
+  private cacheClear: Promise<void> | null = null
+
+  getCacheDirPath(): string {
+    return join(app.getPath('userData'), 'avatar-cache')
+  }
+
+  clearMemoryCache(): void {
+    this.cacheGeneration++
+    this.memoryCache.clear()
+    this.repoAtomCache.clear()
+    this.inflight.clear()
+    this.repoAtomInflight.clear()
+  }
+
+  async clearCache(removeFiles: () => Promise<void>): Promise<void> {
+    this.clearMemoryCache()
+    const pending = removeFiles()
+    this.cacheClear = pending
+    try {
+      await pending
+    } finally {
+      this.cacheClear = null
+    }
+  }
 
   private getCacheDir(): string | null {
     if (this.cacheDir) return this.cacheDir
     try {
-      const dir = join(app.getPath('userData'), 'avatar-cache')
+      const dir = this.getCacheDirPath()
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
       this.cacheDir = dir
       return dir
@@ -208,14 +233,14 @@ export class AvatarService {
     const existing = this.repoAtomInflight.get(repoKey)
     if (existing) return existing
 
+    const generation = this.cacheGeneration
     const task = (async (): Promise<Map<string, string>> => {
       const bySha = await this.fetchAtomMap(
         `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits.atom`
       )
-      this.repoAtomCache.set(repoKey, {
-        bySha,
-        expiresAt: Date.now() + REPO_ATOM_TTL_MS
-      })
+      if (generation === this.cacheGeneration) {
+        this.repoAtomCache.set(repoKey, { bySha, expiresAt: Date.now() + REPO_ATOM_TTL_MS })
+      }
       return bySha
     })()
 
@@ -223,7 +248,7 @@ export class AvatarService {
     try {
       return await task
     } finally {
-      this.repoAtomInflight.delete(repoKey)
+      if (this.repoAtomInflight.get(repoKey) === task) this.repoAtomInflight.delete(repoKey)
     }
   }
 
@@ -237,6 +262,7 @@ export class AvatarService {
     candidateHashes: string[]
   ): Promise<string | null> {
     if (candidateHashes.length === 0) return null
+    const generation = this.cacheGeneration
     const repoMap = await this.getGitHubRepoAtomMap(owner, repo)
     for (const h of candidateHashes) {
       const hit = repoMap.get(h)
@@ -255,7 +281,7 @@ export class AvatarService {
       )
       // Merge discovered SHAs into repo cache to benefit other authors too
       const cachedRepo = this.repoAtomCache.get(`${owner.toLowerCase()}/${repo.toLowerCase()}`)
-      if (cachedRepo) {
+      if (cachedRepo && generation === this.cacheGeneration) {
         for (const [k, v] of shaMap.entries()) {
           if (!cachedRepo.bySha.has(k)) cachedRepo.bySha.set(k, v)
         }
@@ -270,6 +296,7 @@ export class AvatarService {
   }
 
   private async resolveSingle(req: AvatarLookupRequest): Promise<AvatarResolveResult> {
+    while (this.cacheClear) await this.cacheClear.catch(() => undefined)
     const email = req.email.trim().toLowerCase()
     if (!email) return { dataUrl: null, source: 'none' }
     const now = Date.now()
@@ -312,6 +339,7 @@ export class AvatarService {
     if (existing) return existing
 
     const prevRecord = mem ?? disk
+    const generation = this.cacheGeneration
     const task = (async (): Promise<AvatarResolveResult> => {
       let dataUrl: string | null = null
       let source: AvatarSource = 'none'
@@ -324,7 +352,7 @@ export class AvatarService {
       }
 
       // 2. GitHub repo commits Atom feed (zero api.github.com 403 rate limit, cryptographically matched by commit SHA)
-      if (!dataUrl && ghRemote && candidateHashes.length > 0) {
+      if (!dataUrl && ghRemote && candidateHashes.length > 0 && generation === this.cacheGeneration) {
         const ghAvatarUrl = await this.resolveFromGitHubAtom(
           ghRemote.owner,
           ghRemote.repo,
@@ -362,8 +390,10 @@ export class AvatarService {
         triedGitHubRepos: Array.from(triedGitHubRepos),
         expiresAt: Date.now() + (dataUrl ? HIT_TTL_MS : MISS_TTL_MS)
       }
-      this.memoryCache.set(email, record)
-      this.writeDiskCache(keyHash, record)
+      if (generation === this.cacheGeneration) {
+        this.memoryCache.set(email, record)
+        this.writeDiskCache(keyHash, record)
+      }
       return { dataUrl, source }
     })()
 
@@ -371,7 +401,7 @@ export class AvatarService {
     try {
       return await task
     } finally {
-      this.inflight.delete(inflightKey)
+      if (this.inflight.get(inflightKey) === task) this.inflight.delete(inflightKey)
     }
   }
 

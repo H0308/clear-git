@@ -156,6 +156,8 @@ function toFriendlyAiError(err: unknown): FriendlyGitError {
 
 export class AiService {
   private readonly tasks = new Map<string, AbortController>()
+  private readonly assistantTasks = new Set<string>()
+  private summaryGeneration = 0
   private readonly modelLists = new Map<
     string,
     { endpoint: string; expiresAt: number; models: Promise<AiModelInfo[]> }
@@ -171,6 +173,28 @@ export class AiService {
     readonly chats: AiChatStore,
     private readonly repoFs: RepoFsService
   ) {}
+
+  getSummaryCacheStats() {
+    return { filePath: this.summaries.getFilePath(), itemCount: this.summaries.getCount() }
+  }
+
+  clearSummaryCache(): void {
+    this.summaries.clear()
+    this.summaryGeneration++
+    this.modelLists.clear()
+  }
+
+  getChatStorageStats() {
+    return { filePath: this.chats.getFilePath(), ...this.chats.getStats() }
+  }
+
+  hasActiveAssistantTasks(): boolean {
+    return this.assistantTasks.size > 0
+  }
+
+  clearAllChats(): void {
+    this.chats.clearAll()
+  }
 
   subscribe(listener: AiEventListener): () => void {
     this.listeners.add(listener)
@@ -317,6 +341,8 @@ export class AiService {
     // Claimed before any await so a duplicate id is refused; context building can take seconds
     const controller = new AbortController()
     this.tasks.set(taskId, controller)
+    if (request.feature === 'assistant') this.assistantTasks.add(taskId)
+    const summaryGeneration = this.summaryGeneration
     try {
       if (request.feature === 'itemSummary' && !request.refresh) {
         const cached = this.summaries.get(request)
@@ -352,7 +378,9 @@ export class AiService {
           break
         case 'itemSummary':
           chat = await buildItemSummaryChat(this.forge, tokens, request, { redact })
-          onComplete = (text) => this.summaries.set(request, text)
+          onComplete = (text) => {
+            if (summaryGeneration === this.summaryGeneration) this.summaries.set(request, text)
+          }
           break
         case 'terminalExplain':
           chat = buildTerminalExplainChat(request, { redact })
@@ -364,6 +392,7 @@ export class AiService {
       void this.run(taskId, model, apiKey, chat, controller, onComplete)
     } catch (err) {
       this.tasks.delete(taskId)
+      this.assistantTasks.delete(taskId)
       throw err
     }
   }
@@ -565,6 +594,7 @@ export class AiService {
       else this.emit({ taskId, kind: 'error', error: toFriendlyAiError(err) })
     } finally {
       this.tasks.delete(taskId)
+      this.assistantTasks.delete(taskId)
     }
   }
 

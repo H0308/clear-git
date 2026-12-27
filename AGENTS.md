@@ -21,6 +21,7 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 - Git 命令执行：所有 Git CLI 调用必须经 `GitExecutor`（`src/main/git/executor.ts`）以 `spawn` 参数数组执行；读操作带 `--no-optional-locks`，`RepoTaskScheduler` 按仓库串行化写操作。
 - 托管仓库选择复用 GitHub、Gitee 和 GitLab 的现有令牌配置，GitHub 还可使用本机 GitHub CLI 凭据。克隆所选仓库时，凭据仅用于该仓库的 HTTPS 请求，不写入远程地址或命令日志。
 - 文件系统安全：`RepoFsService`（`src/main/fs/service.ts`）必须强制仓库根目录路径包含校验、拒绝写入 `.git/`，并保留 `expectedMtimeMs` 乐观并发检查。
+- 应用存储清理：`StorageService` 仅清理应用数据目录与更新缓存目录下的白名单目标，跳过符号链接。AI 对话历史通过单独的危险确认入口清空，主进程在删除前检查助手任务与更新下载状态。
 - AI 助手边界：供应商凭据仅保留在主进程，使用 `src/main/ai/secrets.ts` 加密存储；Git 写操作须先提交用户审阅，确认后复用应用既有 IPC 操作。
 - AI 助手上下文：业务视图传递仓库实体引用，选区和日志片段仅随当轮请求发送。主进程验证仓库和托管目标并限制取数范围，统一裁剪和脱敏。聊天文件按仓库保存多条会话及引用元数据。
 

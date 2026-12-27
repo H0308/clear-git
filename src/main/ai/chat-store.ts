@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
@@ -35,6 +35,26 @@ export class AiChatStore {
   constructor() {
     this.filePath = join(app.getPath('userData'), 'cleargit-ai-chats.json')
     this.chats = this.load()
+  }
+
+  getFilePath(): string {
+    return this.filePath
+  }
+
+  getStats(): { repoCount: number; threadCount: number } {
+    const counts = Object.values(this.chats).map((repo) =>
+      Array.isArray(repo?.threads) ? repo.threads.length : 0
+    )
+    return {
+      repoCount: counts.filter(Boolean).length,
+      threadCount: counts.reduce((sum, count) => sum + count, 0)
+    }
+  }
+
+  clearAll(): void {
+    rmSync(this.filePath + '.tmp', { force: true })
+    rmSync(this.filePath, { force: true })
+    this.chats = {}
   }
 
   private load(): ChatRepos {

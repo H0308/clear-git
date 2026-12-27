@@ -13,6 +13,7 @@ import {
   FileDiff,
   GitBranch,
   Globe,
+  HardDrive,
   Info,
   Keyboard,
   Minus,
@@ -51,6 +52,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AiSettingsPanel } from '@renderer/components/modals/AiSettingsPanel'
+import { StorageSettingsPanel } from '@renderer/components/modals/StorageSettingsPanel'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import {
   AppSelect,
@@ -487,6 +489,7 @@ export function SettingsModal() {
     { id: 'forge', label: t.settings.tabForge, icon: <Globe className="h-4 w-4" /> },
     { id: 'ai', label: t.settings.tabAi, icon: <Sparkles className="h-4 w-4" /> },
     { id: 'general', label: t.settings.tabGeneral, icon: <Keyboard className="h-4 w-4" /> },
+    { id: 'storage', label: t.settings.tabStorage, icon: <HardDrive className="h-4 w-4" /> },
     {
       id: 'about',
       label: t.settings.tabAbout,
@@ -1805,6 +1808,7 @@ export function SettingsModal() {
               )}
 
               {tab === 'ai' && <AiSettingsPanel />}
+              {open && tab === 'storage' && <StorageSettingsPanel />}
 
               {/* TAB 5: GENERAL, WINDOW & SHORTCUTS */}
               {tab === 'general' && (

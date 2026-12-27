@@ -41,6 +41,7 @@ import type {
   AiTaskRequest
 } from './ai-types'
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
+import type { StorageCategoryId, StorageClearResult, StorageSummary } from './storage-types'
 import type {
   ForgeAuthTestResult,
   ForgeCiJobLog,
@@ -86,6 +87,9 @@ export interface GitDesktopAPI {
   updaterCheck: () => Promise<UpdateStateSnapshot>
   updaterDownload: () => Promise<IpcResult>
   updaterInstall: () => Promise<void>
+  storageGetSummary: () => Promise<IpcResult<StorageSummary>>
+  storageClear: (categories: StorageCategoryId[]) => Promise<IpcResult<StorageClearResult>>
+  storageOpenDataDir: () => Promise<IpcResult>
   getSettings: () => Promise<AppSettings>
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>
   getGlobalGitIdentity: () => Promise<IpcResult<GlobalGitIdentity>>

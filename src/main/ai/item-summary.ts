@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { AiItemSummaryRequest } from '@shared/ai-types'
@@ -35,6 +35,19 @@ export class AiSummaryCache {
   constructor() {
     this.filePath = join(app.getPath('userData'), 'cleargit-ai-summaries.json')
     this.entries = this.load()
+  }
+
+  getFilePath(): string {
+    return this.filePath
+  }
+
+  getCount(): number {
+    return Object.keys(this.entries).length
+  }
+
+  clear(): void {
+    rmSync(this.filePath, { force: true })
+    this.entries = {}
   }
 
   private load(): Record<string, CacheEntry> {

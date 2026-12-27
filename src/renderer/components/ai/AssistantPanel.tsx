@@ -1062,8 +1062,8 @@ export function AssistantPanel() {
   }, [])
 
   useEffect(() => {
-    if (repoPath) void useAiAssistantStore.getState().load(repoPath)
-  }, [repoPath])
+    if (repoPath && !chat.loaded) void useAiAssistantStore.getState().load(repoPath)
+  }, [repoPath, chat.loaded])
   useEffect(() => {
     setRename(null)
     setOutlineOpen(false)
