@@ -38,6 +38,10 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 所有工具栏、分栏面板、徽章与表单在 `zh-CN` 与 `en-US` 下都必须借助容器查询（`container-type: inline-size`）、`min-w-0` 和 `truncate` 优雅适配窄宽度。避免在小写文本上同时使用 `leading-none` 与 `overflow-hidden` / `truncate`，以免裁切 `g`、`y`、`p` 等下伸字母。
 
+可关闭的 Radix 对话框在标题栏右侧复用 `DialogCloseButton`，由现有的 `onOpenChange` 处理关闭。如果当前操作禁止关闭，关闭按钮与取消按钮应一起禁用。允许后台运行的操作关闭窗口后可以继续执行。
+
+同时使用 `ui-overlay-anim` 和 `ui-dialog-anim` 时，`Dialog.Overlay` 和 `Dialog.Content` 应直接放在 `Dialog.Portal` 内。关闭时保留 `Dialog.Root`，让 Radix 根据 `data-state` 播完退出动画再卸载。
+
 ### 工作区宽度分配
 
 - 新增或扩大工具栏、侧栏、分栏时，先确定主内容的可用宽度、空间不足时的布局，以及必须可见的操作。工作区页面复用 `src/renderer/App.tsx` 的宽度分配。页面内部按实际容器宽度选择布局，避免仅靠窗口宽度判断分栏是否放得下。

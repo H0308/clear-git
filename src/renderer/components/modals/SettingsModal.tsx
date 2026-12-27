@@ -26,8 +26,7 @@ import {
   RotateCw,
   Settings,
   Sparkles,
-  Sun,
-  X
+  Sun
 } from 'lucide-react'
 import {
   UPDATE_CHECK_TIMEOUT,
@@ -52,6 +51,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AiSettingsPanel } from '@renderer/components/modals/AiSettingsPanel'
+import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import {
   AppSelect,
   AppSwitch,
@@ -542,8 +542,7 @@ export function SettingsModal() {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/48 ui-overlay-anim" />
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
-          <Dialog.Content className="ui-dialog-anim pointer-events-auto flex h-[620px] max-h-[88vh] w-[780px] max-w-[92vw] overflow-hidden rounded-xl border border-border-default bg-bg-elevated shadow-modal focus:outline-none">
+        <Dialog.Content className="ui-dialog-anim pointer-events-auto flex h-[620px] max-h-[88vh] w-[780px] max-w-[92vw] overflow-hidden rounded-xl border border-border-default bg-bg-elevated shadow-modal focus:outline-none">
           {/* Left Settings Nav */}
           <div className="glass-pane-tint flex w-[204px] shrink-0 flex-col border-r border-border-subtle bg-bg-sidebar p-3">
             <div className="mb-3 flex items-center gap-2 px-2 py-1 text-sm font-semibold text-fg-primary">
@@ -584,13 +583,7 @@ export function SettingsModal() {
               <span className="text-sm font-semibold text-fg-primary">
                 {navItems.find((i) => i.id === tab)?.label}
               </span>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <DialogCloseButton />
             </div>
 
             <div
@@ -2282,8 +2275,7 @@ export function SettingsModal() {
               )}
             </div>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )

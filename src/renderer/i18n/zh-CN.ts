@@ -230,6 +230,7 @@ export const zhCN = {
   },
   modals: {
     cancel: '取消',
+    close: '关闭',
     confirm: '确认',
     execute: '确认执行',
     busyWait: '正在执行，请稍候…',

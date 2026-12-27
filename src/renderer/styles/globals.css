@@ -727,6 +727,19 @@ html[data-glass='on'] .glass-pane-tint {
   }
 }
 
+@keyframes uiFadeOut {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes uiDialogOut {
+  to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
 @keyframes uiPopoverIn {
   from {
     opacity: 0;
@@ -820,7 +833,30 @@ html[data-glass='on'] .glass-pane-tint {
 }
 
 .ui-dialog-anim {
+  position: fixed;
+  z-index: 50;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
   animation: uiDialogIn 170ms var(--ease-out) backwards;
+}
+
+.ui-dialog-anim.ui-dialog-top {
+  top: 16vh;
+  translate: -50% 0;
+}
+
+.ui-dialog-anim[data-state='closed'] {
+  animation: uiDialogOut 130ms var(--ease-out) forwards;
+}
+
+.ui-overlay-anim[data-state='closed'] {
+  animation: uiFadeOut 130ms var(--ease-out) forwards;
+}
+
+.ui-dialog-anim[data-state='closed'],
+.ui-overlay-anim[data-state='closed'] {
+  pointer-events: none !important;
 }
 
 .ui-popover-anim {

@@ -235,6 +235,7 @@ export const enUS: TranslationSchema = {
   },
   modals: {
     cancel: 'Cancel',
+    close: 'Close',
     confirm: 'Confirm',
     execute: 'Proceed',
     busyWait: 'Working, please wait…',

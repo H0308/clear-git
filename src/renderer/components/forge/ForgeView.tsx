@@ -45,6 +45,7 @@ import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSi
 import { CompactSearchBox } from '@renderer/components/ui/CompactSearchBox'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
+import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
@@ -864,104 +865,105 @@ const CreateIssueModal = React.memo(function CreateIssueModal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/48 ui-overlay-anim" />
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none">
-          <Dialog.Content className="ui-dialog-anim pointer-events-auto w-full max-w-[560px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none">
-            <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-              <CircleDot className="h-4 w-4 text-status-added" />
-              {t.forge.createIssueTitle} · {forgeTarget.fullPath}
+        <Dialog.Content className="ui-dialog-anim pointer-events-auto w-[calc(100%_-_2rem)] max-w-[560px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none">
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <CircleDot className="h-4 w-4 shrink-0 text-status-added" />
+              <span className="min-w-0 break-words">{t.forge.createIssueTitle} · {forgeTarget.fullPath}</span>
             </Dialog.Title>
+            <DialogCloseButton disabled={creating} />
+          </div>
 
-            <div className="mt-4 space-y-3">
-              <div>
-                <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                  {t.forge.issueTitleLabel}
-                </label>
-                <input
-                  autoFocus
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={t.forge.issueTitlePlaceholder}
-                  className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                  {t.forge.issueBodyLabel}
-                </label>
-                <MentionTextarea
-                  value={body}
-                  onChange={setBody}
-                  onSubmitShortcut={() => void submit()}
-                  placeholder={t.forge.issueBodyPlaceholder}
-                  users={mentionUsers}
-                  refs={mentionRefs}
-                  provider={forgeTarget.provider}
-                  rows={6}
-                  minHeightClass="min-h-[144px]"
-                  maxHeightClass="max-h-[420px]"
-                />
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-sidebar/55 px-2.5 py-1.5 text-2xs text-fg-muted">
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <Paperclip className="h-3 w-3 shrink-0 text-fg-subtle" />
-                    <span>{t.forge.uploadAttachmentHint}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void window.gitDesktop.openExternalUrl(
-                        buildCreateIssueWebUrl(forgeTarget, title, body)
-                      )
-                    }
-                    className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 font-medium text-accent hover:underline"
-                  >
-                    <span>{t.forge.createIssueOnWeb}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                  {t.forge.issueLabelsLabel}
-                </label>
-                <input
-                  type="text"
-                  value={labels}
-                  onChange={(e) => setLabels(e.target.value)}
-                  placeholder={t.forge.issueLabelsPlaceholder}
-                  className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.forge.issueTitleLabel}
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t.forge.issueTitlePlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
             </div>
 
-            <div className="mt-5 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenChange(false)
-                  onOpenSettings()
-                }}
-                className="text-2xs text-fg-muted hover:text-accent"
-              >
-                {t.forge.goToForgeSettings}
-              </button>
-              <div className="flex items-center gap-2">
-                <Button disabled={creating} onClick={() => onOpenChange(false)}>
-                  {t.modals.cancel}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!title.trim() || creating}
-                  onClick={() => void submit()}
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.forge.issueBodyLabel}
+              </label>
+              <MentionTextarea
+                value={body}
+                onChange={setBody}
+                onSubmitShortcut={() => void submit()}
+                placeholder={t.forge.issueBodyPlaceholder}
+                users={mentionUsers}
+                refs={mentionRefs}
+                provider={forgeTarget.provider}
+                rows={6}
+                minHeightClass="min-h-[144px]"
+                maxHeightClass="max-h-[420px]"
+              />
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-subtle bg-bg-sidebar/55 px-2.5 py-1.5 text-2xs text-fg-muted">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Paperclip className="h-3 w-3 shrink-0 text-fg-subtle" />
+                  <span>{t.forge.uploadAttachmentHint}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void window.gitDesktop.openExternalUrl(
+                      buildCreateIssueWebUrl(forgeTarget, title, body)
+                    )
+                  }
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 font-medium text-accent hover:underline"
                 >
-                  {creating ? t.forge.creatingIssue : t.forge.createIssueSubmit}
-                </Button>
+                  <span>{t.forge.createIssueOnWeb}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </button>
               </div>
             </div>
-          </Dialog.Content>
-        </div>
+
+            <div>
+              <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                {t.forge.issueLabelsLabel}
+              </label>
+              <input
+                type="text"
+                value={labels}
+                onChange={(e) => setLabels(e.target.value)}
+                placeholder={t.forge.issueLabelsPlaceholder}
+                className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false)
+                onOpenSettings()
+              }}
+              className="text-2xs text-fg-muted hover:text-accent"
+            >
+              {t.forge.goToForgeSettings}
+            </button>
+            <div className="flex items-center gap-2">
+              <Button disabled={creating} onClick={() => onOpenChange(false)}>
+                {t.modals.cancel}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!title.trim() || creating}
+                onClick={() => void submit()}
+              >
+                {creating ? t.forge.creatingIssue : t.forge.createIssueSubmit}
+              </Button>
+            </div>
+          </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )

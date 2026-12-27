@@ -33,6 +33,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppCheckbox, AppSelect, Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { SettingsModal } from '@renderer/components/modals/SettingsModal'
+import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import { ForgeRepositoryPicker } from '@renderer/components/modals/ForgeRepositoryPicker'
 import type { ForgeCloneRepository, ForgeCloneSource } from '@shared/forge-types'
 import type { FriendlyGitError } from '@shared/error-codes'
@@ -40,10 +41,8 @@ import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
 import { cn } from '@renderer/utils/cn'
 
 const overlayCls = 'fixed inset-0 z-50 bg-black/48 ui-overlay-anim'
-const dialogFrameCls =
-  'fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none'
 const contentCls =
-  'ui-dialog-anim pointer-events-auto w-full max-w-[460px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none'
+  'ui-dialog-anim pointer-events-auto w-[calc(100%_-_2rem)] max-w-[460px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none'
 const footerCls = 'mt-5 flex items-center justify-end gap-2'
 /** 执行中锁定表单：fieldset 的 disabled 会一并禁用内部所有原生控件。 */
 const formFieldsetCls = 'min-w-0 transition-opacity disabled:opacity-70'
@@ -128,11 +127,14 @@ function ConfirmModal() {
   const confirmDialog = useAppStore((s) => s.confirmDialog)
   const closeConfirm = useAppStore((s) => s.closeConfirm)
   const [busy, setBusy] = useState(false)
+  const [lastDialog, setLastDialog] = useState(confirmDialog)
+  if (confirmDialog && confirmDialog !== lastDialog) setLastDialog(confirmDialog)
+  const dialog = confirmDialog ?? lastDialog
 
-  if (!confirmDialog) return null
+  if (!dialog) return null
 
   const handleConfirm = async () => {
-    if (busy) return
+    if (busy || !confirmDialog) return
     setBusy(true)
     try {
       await confirmDialog.onConfirm()
@@ -143,16 +145,15 @@ function ConfirmModal() {
   }
 
   return (
-    <Dialog.Root open={true} onOpenChange={(open) => !open && !busy && closeConfirm()}>
+    <Dialog.Root open={Boolean(confirmDialog)} onOpenChange={(open) => !open && !busy && closeConfirm()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
+        <Dialog.Content className={contentCls}>
           <div className="flex items-start gap-3">
             <div
               className={cn(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                confirmDialog.danger
+                dialog.danger
                   ? 'bg-status-deletedBg text-status-deleted'
                   : 'bg-status-modifiedBg text-status-modified'
               )}
@@ -161,29 +162,30 @@ function ConfirmModal() {
             </div>
             <div className="min-w-0 flex-1">
               <Dialog.Title className="text-sm font-semibold text-fg-primary">
-                {confirmDialog.title}
+                {dialog.title}
               </Dialog.Title>
               <Dialog.Description className="mt-2 text-xs text-fg-secondary leading-relaxed">
-                {confirmDialog.description}
+                {dialog.description}
               </Dialog.Description>
             </div>
+            <DialogCloseButton disabled={busy || !confirmDialog} />
           </div>
 
           <div className={footerCls}>
             {busy && <BusyHint text={t.modals.busyWait} />}
-            <Button variant="default" disabled={busy} onClick={closeConfirm}>
+            <Button variant="default" disabled={busy || !confirmDialog} onClick={closeConfirm}>
               {t.modals.cancel}
             </Button>
             <Button
-              variant={confirmDialog.danger ? 'danger' : 'primary'}
+              variant={dialog.danger ? 'danger' : 'primary'}
+              disabled={!confirmDialog}
               loading={busy}
               onClick={() => void handleConfirm()}
             >
-              {confirmDialog.confirmLabel || t.modals.execute}
+              {dialog.confirmLabel || t.modals.execute}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -234,12 +236,14 @@ function CreateBranchModal() {
     <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && closeCreateBranch()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <GitBranch className="h-4 w-4 text-accent" />
-            {t.modals.createBranchTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <GitBranch className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.createBranchTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
           <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
@@ -289,8 +293,7 @@ function CreateBranchModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -329,12 +332,14 @@ function RenameBranchModal() {
     <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <Pencil className="h-4 w-4 text-accent" />
-            {t.modals.renameBranchTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Pencil className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.renameBranchTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
           <Dialog.Description className="mt-1.5 text-2xs text-fg-muted">
             {fmt(t.modals.renameBranchOld, { name: branchName || '' })}
           </Dialog.Description>
@@ -365,8 +370,7 @@ function RenameBranchModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -416,12 +420,14 @@ function MergeBranchModal() {
     <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <GitMerge className="h-4 w-4 text-accent" />
-            {t.modals.mergeTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <GitMerge className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.mergeTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
           <Dialog.Description className="mt-2 text-xs text-fg-secondary">
             {fmt(t.modals.mergeTargetDesc, { current: status?.branch || 'HEAD' })}
           </Dialog.Description>
@@ -447,8 +453,7 @@ function MergeBranchModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -517,12 +522,14 @@ function CreateTagModal() {
     <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && closeCreateTag()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <Tag className="h-4 w-4 text-status-modified" />
-            {t.modals.createTagTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Tag className="h-4 w-4 text-status-modified" />
+              {t.modals.createTagTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
           <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
@@ -595,8 +602,7 @@ function CreateTagModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -625,7 +631,7 @@ function DiscardModal() {
     setSelectedKeys(initial)
   }, [open])
 
-  if (!open || !repoPath) return null
+  if (!repoPath) return null
 
   const trackedFiles = status?.unstaged ?? []
   const untrackedFiles = status?.untracked ?? []
@@ -741,157 +747,156 @@ function DiscardModal() {
     <Dialog.Root open={open} onOpenChange={(v) => !busy && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={cn(contentCls, 'max-w-[480px]')}>
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-status-deletedBg text-status-deleted">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <Dialog.Title className="text-sm font-semibold text-fg-primary">
-                  {t.modals.discardModalTitle}
-                </Dialog.Title>
-                <Dialog.Description className="mt-1 text-xs text-fg-secondary leading-relaxed">
-                  {t.modals.discardModalDesc}
-                </Dialog.Description>
-              </div>
+        <Dialog.Content className={cn(contentCls, 'max-w-[480px]')}>
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-status-deletedBg text-status-deleted">
+              <AlertTriangle className="h-5 w-5" />
             </div>
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-sm font-semibold text-fg-primary">
+                {t.modals.discardModalTitle}
+              </Dialog.Title>
+              <Dialog.Description className="mt-1 text-xs text-fg-secondary leading-relaxed">
+                {t.modals.discardModalDesc}
+              </Dialog.Description>
+            </div>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
-            <fieldset disabled={busy} className="mt-4 space-y-3 border-0 p-0 min-w-0 disabled:opacity-60">
-              <div className="space-y-2 rounded-lg border border-border-subtle bg-bg-app p-3">
-                {trackedFiles.length > 0 && (
-                  <AppCheckbox
-                    checked={allTrackedSelected}
-                    onCheckedChange={() => toggleCategory(false)}
-                    label={
-                      <span className="flex flex-col gap-0.5">
-                        <span className="text-xs font-medium text-fg-primary">
-                          {fmt(t.modals.discardTrackedLabel, {
-                            selected: selectedTracked.length,
-                            count: trackedFiles.length
-                          })}
-                        </span>
-                        <span className="text-2xs text-fg-muted">
-                          {t.modals.discardModalTrackedDesc}
-                        </span>
+          <fieldset disabled={busy} className="mt-4 space-y-3 border-0 p-0 min-w-0 disabled:opacity-60">
+            <div className="space-y-2 rounded-lg border border-border-subtle bg-bg-app p-3">
+              {trackedFiles.length > 0 && (
+                <AppCheckbox
+                  checked={allTrackedSelected}
+                  onCheckedChange={() => toggleCategory(false)}
+                  label={
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-xs font-medium text-fg-primary">
+                        {fmt(t.modals.discardTrackedLabel, {
+                          selected: selectedTracked.length,
+                          count: trackedFiles.length
+                        })}
                       </span>
-                    }
-                  />
-                )}
-                {untrackedFiles.length > 0 && (
-                  <AppCheckbox
-                    checked={allUntrackedSelected}
-                    onCheckedChange={() => toggleCategory(true)}
-                    className={trackedFiles.length > 0 ? 'pt-2 border-t border-border-subtle w-full' : undefined}
-                    label={
-                      <span className="flex flex-col gap-0.5">
-                        <span className="text-xs font-medium text-fg-primary">
-                          {fmt(t.modals.discardUntrackedLabel, {
-                            selected: selectedUntracked.length,
-                            count: untrackedFiles.length
-                          })}
-                        </span>
-                        <span className="text-2xs text-fg-muted">
-                          {t.modals.discardModalUntrackedDesc}
-                        </span>
+                      <span className="text-2xs text-fg-muted">
+                        {t.modals.discardModalTrackedDesc}
                       </span>
-                    }
-                  />
-                )}
-              </div>
-
-              {keptHints.length > 0 && (
-                <p className="text-2xs text-fg-muted px-0.5">
-                  {keptHints.join('；')}
-                </p>
+                    </span>
+                  }
+                />
               )}
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-2xs font-medium text-fg-secondary px-0.5">
-                  <span>
-                    {fmt(t.modals.discardPreviewTitle, {
-                      selected: totalSelected,
-                      total: allFiles.length
-                    })}
-                  </span>
-                  {allFiles.length > 0 && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={totalSelected === allFiles.length}
-                        onClick={selectAllFiles}
-                        className="rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent-soft disabled:opacity-40 disabled:hover:bg-transparent"
-                      >
-                        {t.modals.discardSelectAll}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={totalSelected === 0}
-                        onClick={clearSelection}
-                        className="rounded px-1.5 py-0.5 text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
-                      >
-                        {t.modals.discardClearSelection}
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="max-h-[220px] overflow-y-auto rounded-lg border border-border-subtle bg-bg-sidebar p-1 space-y-0.5">
-                  {allFiles.length === 0 ? (
-                    <div className="px-2.5 py-5 text-center text-2xs text-fg-muted">
-                      {t.modals.discardSelectHint}
-                    </div>
-                  ) : (
-                    allFiles.map((file) => {
-                      const isUntracked = file.status === 'untracked'
-                      const key = fileKey(file.path, isUntracked)
-                      const checked = selectedKeys.has(key)
-                      return (
-                        <AppCheckbox
-                          key={key}
-                          checked={checked}
-                          onCheckedChange={() => toggleFile(key)}
-                          className={cn(
-                            'flex w-full items-center rounded-md px-2 py-1 text-2xs hover:bg-bg-hover [&>span:last-child]:flex-1 [&>span:last-child]:min-w-0',
-                            !checked && 'opacity-70'
-                          )}
-                          label={
-                            <span
-                              title={file.path}
-                              className="flex min-w-0 items-center gap-2"
-                            >
-                              <StatusBadge status={file.status} />
-                              <span className="font-mono text-fg-primary truncate flex-1 min-w-0">
-                                {file.path}
-                              </span>
-                              {isUntracked && (
-                                <Trash2 className="h-3 w-3 shrink-0 text-fg-subtle" />
-                              )}
-                            </span>
-                          }
-                        />
-                      )
-                    })
-                  )}
-                </div>
-              </div>
-            </fieldset>
-
-            <div className={footerCls}>
-              {busy && <BusyHint text={t.modals.busyWait} />}
-              <Button variant="default" disabled={busy} onClick={() => setOpen(false)}>
-                {t.modals.cancel}
-              </Button>
-              <Button
-                variant="danger"
-                loading={busy}
-                disabled={totalSelected === 0}
-                onClick={() => void submit()}
-              >
-                {fmt(t.modals.discardConfirmBtn, { count: totalSelected })}
-              </Button>
+              {untrackedFiles.length > 0 && (
+                <AppCheckbox
+                  checked={allUntrackedSelected}
+                  onCheckedChange={() => toggleCategory(true)}
+                  className={trackedFiles.length > 0 ? 'pt-2 border-t border-border-subtle w-full' : undefined}
+                  label={
+                    <span className="flex flex-col gap-0.5">
+                      <span className="text-xs font-medium text-fg-primary">
+                        {fmt(t.modals.discardUntrackedLabel, {
+                          selected: selectedUntracked.length,
+                          count: untrackedFiles.length
+                        })}
+                      </span>
+                      <span className="text-2xs text-fg-muted">
+                        {t.modals.discardModalUntrackedDesc}
+                      </span>
+                    </span>
+                  }
+                />
+              )}
             </div>
-          </Dialog.Content>
-        </div>
+
+            {keptHints.length > 0 && (
+              <p className="text-2xs text-fg-muted px-0.5">
+                {keptHints.join('；')}
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-2xs font-medium text-fg-secondary px-0.5">
+                <span>
+                  {fmt(t.modals.discardPreviewTitle, {
+                    selected: totalSelected,
+                    total: allFiles.length
+                  })}
+                </span>
+                {allFiles.length > 0 && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={totalSelected === allFiles.length}
+                      onClick={selectAllFiles}
+                      className="rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent-soft disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      {t.modals.discardSelectAll}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={totalSelected === 0}
+                      onClick={clearSelection}
+                      className="rounded px-1.5 py-0.5 text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-fg-muted"
+                    >
+                      {t.modals.discardClearSelection}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="max-h-[220px] overflow-y-auto rounded-lg border border-border-subtle bg-bg-sidebar p-1 space-y-0.5">
+                {allFiles.length === 0 ? (
+                  <div className="px-2.5 py-5 text-center text-2xs text-fg-muted">
+                    {t.modals.discardSelectHint}
+                  </div>
+                ) : (
+                  allFiles.map((file) => {
+                    const isUntracked = file.status === 'untracked'
+                    const key = fileKey(file.path, isUntracked)
+                    const checked = selectedKeys.has(key)
+                    return (
+                      <AppCheckbox
+                        key={key}
+                        checked={checked}
+                        onCheckedChange={() => toggleFile(key)}
+                        className={cn(
+                          'flex w-full items-center rounded-md px-2 py-1 text-2xs hover:bg-bg-hover [&>span:last-child]:flex-1 [&>span:last-child]:min-w-0',
+                          !checked && 'opacity-70'
+                        )}
+                        label={
+                          <span
+                            title={file.path}
+                            className="flex min-w-0 items-center gap-2"
+                          >
+                            <StatusBadge status={file.status} />
+                            <span className="font-mono text-fg-primary truncate flex-1 min-w-0">
+                              {file.path}
+                            </span>
+                            {isUntracked && (
+                              <Trash2 className="h-3 w-3 shrink-0 text-fg-subtle" />
+                            )}
+                          </span>
+                        }
+                      />
+                    )
+                  })
+                )}
+              </div>
+            </div>
+          </fieldset>
+
+          <div className={footerCls}>
+            {busy && <BusyHint text={t.modals.busyWait} />}
+            <Button variant="default" disabled={busy} onClick={() => setOpen(false)}>
+              {t.modals.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              disabled={totalSelected === 0}
+              onClick={() => void submit()}
+            >
+              {fmt(t.modals.discardConfirmBtn, { count: totalSelected })}
+            </Button>
+          </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -940,12 +945,14 @@ function CreateStashModal() {
     <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <Archive className="h-4 w-4 text-accent" />
-            {t.modals.stashTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Archive className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.stashTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
           <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
@@ -986,8 +993,7 @@ function CreateStashModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1028,12 +1034,14 @@ function StashBranchModal() {
     <Dialog.Root open={open} onOpenChange={(v) => !v && !busy && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <GitBranch className="h-4 w-4 text-status-added" />
-            {t.modals.stashBranchTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <GitBranch className="h-4 w-4 text-status-added" />
+              {t.modals.stashBranchTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
           <Dialog.Description className="mt-1.5 text-xs text-fg-secondary">
             {fmt(t.modals.stashBranchDesc, { ref: stashRef || '' })}
           </Dialog.Description>
@@ -1065,8 +1073,7 @@ function StashBranchModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1134,143 +1141,144 @@ function CloneRepoModal() {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={cn(
-            contentCls,
-            'flex max-h-full min-w-0 flex-col overflow-hidden',
-            showForgeRepos && 'max-w-[900px]'
-          )}>
-            <Dialog.Title className="flex shrink-0 items-center gap-2 text-sm font-semibold text-fg-primary">
-              <Download className="h-4 w-4 text-accent" />
+        <Dialog.Content className={cn(
+          contentCls,
+          'flex max-h-[calc(100dvh_-_2rem)] min-w-0 flex-col overflow-hidden',
+          showForgeRepos && 'max-w-[900px]'
+        )}>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Download className="h-4 w-4 shrink-0 text-accent" />
               {t.modals.cloneTitle}
             </Dialog.Title>
+            <DialogCloseButton runInBackground={busy} />
+          </div>
 
-            <div className={cn(
-              'mt-4 min-h-0 overflow-y-auto',
-              showForgeRepos && 'grid gap-4 min-[760px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]'
-            )}>
-              <div className="min-w-0">
-                <fieldset disabled={busy} className={cn('space-y-3', formFieldsetCls)}>
-                  <div>
-                    <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                      <label htmlFor="clone-repo-url" className="text-2xs font-medium text-fg-secondary">
-                        {t.modals.cloneUrlLabel}
-                      </label>
-                      <Button
-                        size="xs"
-                        aria-expanded={showForgeRepos}
-                        aria-controls={showForgeRepos ? 'clone-forge-repositories' : undefined}
-                        onClick={() => setShowForgeRepos((open) => !open)}
-                      >
-                        {t.modals.cloneFromForge}
-                      </Button>
-                    </div>
-                    <input
-                      id="clone-repo-url"
-                      autoFocus
-                      type="text"
-                      value={url}
-                      onChange={(e) => {
-                        setUrl(e.target.value)
-                        setSelectedRepo(null)
-                        setCloneError(null)
-                      }}
-                      placeholder={t.modals.cloneUrlPlaceholder}
-                      className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                      {t.modals.cloneParentLabel}
+          <div className={cn(
+            'mt-4 min-h-0 overflow-y-auto',
+            showForgeRepos && 'grid gap-4 min-[760px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]'
+          )}>
+            <div className="min-w-0">
+              <fieldset disabled={busy} className={cn('space-y-3', formFieldsetCls)}>
+                <div>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                    <label htmlFor="clone-repo-url" className="text-2xs font-medium text-fg-secondary">
+                      {t.modals.cloneUrlLabel}
                     </label>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={parentDir}
-                        onChange={(e) => {
-                          setParentDir(e.target.value)
-                          setCloneError(null)
-                        }}
-                        className="min-w-0 flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-                      />
-                      <Button className="shrink-0" onClick={() => void browseParent()}>
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        {t.modals.chooseFolder}
-                      </Button>
-                    </div>
+                    <Button
+                      size="xs"
+                      aria-expanded={showForgeRepos}
+                      aria-controls={showForgeRepos ? 'clone-forge-repositories' : undefined}
+                      onClick={() => setShowForgeRepos((open) => !open)}
+                    >
+                      {t.modals.cloneFromForge}
+                    </Button>
                   </div>
-
-                  <div>
-                    <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                      {t.modals.cloneFolderLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={folderName}
-                      onChange={(e) => {
-                        setFolderName(e.target.value)
-                        setCloneError(null)
-                      }}
-                      onKeyDown={(e) => e.key === 'Enter' && void submit()}
-                      className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
-                    />
-                  </div>
-                </fieldset>
-
-                {cloneError && (
-                  <div role="alert" className="mt-3 space-y-1 break-words text-xs text-status-deleted">
-                    <p className="font-medium">{locale === 'en-US' ? cloneError.titleEn : cloneError.titleZh}</p>
-                    <p>{locale === 'en-US' ? cloneError.hintEn : cloneError.hintZh}</p>
-                  </div>
-                )}
-
-                {busy && (
-                  <BusyHint
-                    layout="block"
-                    text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskClone })}
-                    onViewProgress={() => setOpen(false)}
-                  />
-                )}
-              </div>
-              {showForgeRepos && (
-                <section
-                  id="clone-forge-repositories"
-                  aria-label={t.modals.cloneFromForge}
-                  className="h-[clamp(240px,52vh,480px)] min-w-0 min-[760px]:h-[clamp(300px,64vh,520px)]"
-                >
-                  <ForgeRepositoryPicker
-                    selectedUrl={selectedRepo?.repo.url}
-                    disabled={busy}
-                    onSelect={(source, repo) => {
-                      setSelectedRepo({ source, repo })
-                      setUrl(repo.url)
+                  <input
+                    id="clone-repo-url"
+                    autoFocus
+                    type="text"
+                    value={url}
+                    onChange={(e) => {
+                      setUrl(e.target.value)
+                      setSelectedRepo(null)
                       setCloneError(null)
                     }}
-                    onOpenSettings={() => {
-                      setOpen(false)
-                      setSettingsOpen(true, 'forge')
-                    }}
+                    placeholder={t.modals.cloneUrlPlaceholder}
+                    className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
                   />
-                </section>
+                </div>
+
+                <div>
+                  <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                    {t.modals.cloneParentLabel}
+                  </label>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={parentDir}
+                      onChange={(e) => {
+                        setParentDir(e.target.value)
+                        setCloneError(null)
+                      }}
+                      className="min-w-0 flex-1 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
+                    />
+                    <Button className="shrink-0" onClick={() => void browseParent()}>
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      {t.modals.chooseFolder}
+                    </Button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-2xs font-medium text-fg-secondary mb-1">
+                    {t.modals.cloneFolderLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={folderName}
+                    onChange={(e) => {
+                      setFolderName(e.target.value)
+                      setCloneError(null)
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                    className="w-full rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+                  />
+                </div>
+              </fieldset>
+
+              {cloneError && (
+                <div role="alert" className="mt-3 space-y-1 break-words text-xs text-status-deleted">
+                  <p className="font-medium">{locale === 'en-US' ? cloneError.titleEn : cloneError.titleZh}</p>
+                  <p>{locale === 'en-US' ? cloneError.hintEn : cloneError.hintZh}</p>
+                </div>
+              )}
+
+              {busy && (
+                <BusyHint
+                  layout="block"
+                  text={fmt(t.modals.busyBackground, { task: t.modals.busyTaskClone })}
+                  onViewProgress={() => setOpen(false)}
+                />
               )}
             </div>
-
-            <div className={cn(footerCls, 'shrink-0')}>
-              <Button onClick={() => setOpen(false)}>
-                {busy ? t.modals.runInBackground : t.modals.cancel}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!url.trim() || !parentDir.trim()}
-                loading={busy}
-                onClick={() => void submit()}
+            {showForgeRepos && (
+              <section
+                id="clone-forge-repositories"
+                aria-label={t.modals.cloneFromForge}
+                className="h-[clamp(240px,52vh,480px)] min-w-0 min-[760px]:h-[clamp(300px,64vh,520px)]"
               >
-                {t.modals.confirm}
-              </Button>
-            </div>
-          </Dialog.Content>
-        </div>
+                <ForgeRepositoryPicker
+                  selectedUrl={selectedRepo?.repo.url}
+                  disabled={busy}
+                  onSelect={(source, repo) => {
+                    setSelectedRepo({ source, repo })
+                    setUrl(repo.url)
+                    setCloneError(null)
+                  }}
+                  onOpenSettings={() => {
+                    setOpen(false)
+                    setSettingsOpen(true, 'forge')
+                  }}
+                />
+              </section>
+            )}
+          </div>
+
+          <div className={cn(footerCls, 'shrink-0')}>
+            <Button onClick={() => setOpen(false)}>
+              {busy ? t.modals.runInBackground : t.modals.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!url.trim() || !parentDir.trim()}
+              loading={busy}
+              onClick={() => void submit()}
+            >
+              {t.modals.confirm}
+            </Button>
+          </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1318,12 +1326,14 @@ function InitRepoModal() {
     <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <FolderPlus className="h-4 w-4 text-status-added" />
-            {t.modals.initTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <FolderPlus className="h-4 w-4 text-status-added" />
+              {t.modals.initTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
           <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
@@ -1373,8 +1383,7 @@ function InitRepoModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1451,12 +1460,14 @@ function RemotesModal() {
     <Dialog.Root open={open} onOpenChange={(v) => (v || !busy) && setOpen(v)}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className="ui-dialog-anim pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none">
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <Settings2 className="h-4 w-4 text-accent" />
-            {t.modals.remotesTitle}
-          </Dialog.Title>
+        <Dialog.Content className="ui-dialog-anim pointer-events-auto w-[calc(100%_-_2rem)] max-w-[540px] rounded-xl border border-border-default bg-bg-elevated p-5 shadow-modal focus:outline-none">
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <Settings2 className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.remotesTitle}
+            </Dialog.Title>
+            <DialogCloseButton disabled={busy} />
+          </div>
 
           <div className="mt-4 space-y-2.5 max-h-[240px] overflow-y-auto">
             {remotes.length === 0 ? (
@@ -1532,8 +1543,7 @@ function RemotesModal() {
             {busy && <BusyHint text={t.modals.busyWait} />}
             <Button disabled={busy} onClick={() => setOpen(false)}>{t.modals.cancel}</Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1594,12 +1604,14 @@ function AddWorktreeModal() {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className={dialogFrameCls}>
-          <Dialog.Content className={contentCls}>
-          <Dialog.Title className="flex items-center gap-2 text-sm font-semibold text-fg-primary">
-            <FolderTree className="h-4 w-4 text-accent" />
-            {t.modals.addWorktreeTitle}
-          </Dialog.Title>
+        <Dialog.Content className={contentCls}>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-sm font-semibold text-fg-primary">
+              <FolderTree className="h-4 w-4 shrink-0 text-accent" />
+              {t.modals.addWorktreeTitle}
+            </Dialog.Title>
+            <DialogCloseButton runInBackground={busy} />
+          </div>
 
           <fieldset disabled={busy} className={cn('mt-4 space-y-3', formFieldsetCls)}>
             <div>
@@ -1673,8 +1685,7 @@ function AddWorktreeModal() {
               {t.modals.confirm}
             </Button>
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
@@ -1992,8 +2003,7 @@ function CommandPaletteModal() {
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className={overlayCls} />
-        <div className="fixed inset-0 z-50 flex items-start justify-center pt-[16vh] px-4 pointer-events-none">
-          <Dialog.Content className="ui-dialog-anim pointer-events-auto w-full max-w-[540px] rounded-xl border border-border-default bg-bg-elevated shadow-modal overflow-hidden focus:outline-none">
+        <Dialog.Content className="ui-dialog-anim ui-dialog-top pointer-events-auto w-[calc(100%_-_2rem)] max-w-[540px] rounded-xl border border-border-default bg-bg-elevated shadow-modal overflow-hidden focus:outline-none">
           <div className="flex items-center gap-2.5 border-b border-border-subtle px-3.5 py-2.5">
             <Search className="h-4 w-4 text-fg-muted shrink-0" />
             <input
@@ -2017,11 +2027,12 @@ function CommandPaletteModal() {
                 }
               }}
               placeholder={t.modals.commandPalettePlaceholder}
-              className="flex-1 bg-transparent text-sm text-fg-primary placeholder:text-fg-subtle focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-sm text-fg-primary placeholder:text-fg-subtle focus:outline-none"
             />
-            <span className="rounded border border-border-subtle px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+            <span className="shrink-0 rounded border border-border-subtle px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
               ESC
             </span>
+            <DialogCloseButton />
           </div>
 
           <div className="max-h-[340px] overflow-y-auto p-1.5">
@@ -2050,8 +2061,7 @@ function CommandPaletteModal() {
               ))
             )}
           </div>
-          </Dialog.Content>
-        </div>
+        </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
