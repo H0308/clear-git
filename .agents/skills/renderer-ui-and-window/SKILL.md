@@ -56,3 +56,5 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 ## 性能隔离
 
 将高频输入控件（提交表单、搜索栏、评论编辑器、行内编辑器）隔离到 `React.memo` 子组件中，避免打字触发虚拟列表（`@tanstack/react-virtual`）或 `DiffViewer` 重渲染。同时为单行 `<input>` 限制最大长度（如 `maxLength={500}`），防止 Chromium/Skia 单行 GPU 纹理溢出。
+
+项目文件的文本编辑区使用 CodeMirror 6 管理文档、可见行、行号和换行。语法和搜索装饰按可见区域生成。`FilesView` 用 CodeMirror 的不可变 `Text` 保存各标签的草稿，只将行数和未保存状态交给 React 状态。保存、复制和文件预览在读取全文时再转为字符串，磁盘写入继续走已有 IPC 和修改时间校验。

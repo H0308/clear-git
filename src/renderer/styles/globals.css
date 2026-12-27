@@ -288,17 +288,9 @@ textarea::selection {
   background-color: var(--diff-empty-bg);
 }
 
-/* Inline code editor textarea overlays syntax-highlighted backdrop */
-.code-editor-input {
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  caret-color: var(--fg-primary);
-}
-
-.code-editor-input::selection {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+html[data-glass='on'] .file-code-editor .cm-gutters {
+  background-color: var(--glass-canvas-a);
+  background-image: linear-gradient(var(--bg-app), var(--bg-app));
 }
 
 .hljs-keyword,

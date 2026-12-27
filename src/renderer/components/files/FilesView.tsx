@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ASSISTANT_MENU_ITEM_CLS, AssistantMenuItem, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
+import { AssistantMenuItem, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import hljs from 'highlight.js'
+import { Text } from '@codemirror/state'
+import { InlineCodeEditor } from './InlineCodeEditor'
 import {
   Bot,
   ChevronDown,
@@ -42,56 +43,6 @@ import { cn, formatBytes, splitFilePath } from '@renderer/utils/cn'
 const FILE_TREE_MIN_PX = 220
 const FILE_EDITOR_MIN_PERCENT = 48
 
-function escapeHtml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-}
-
-const HIGHLIGHT_CACHE_LIMIT = 5000
-const HIGHLIGHT_MAX_LEN = 600
-const HIGHLIGHT_MAX_LINES = 3000
-const highlightCache = new Map<string, string>()
-
-function highlightLine(text: string, language: string): string {
-  if (!text) return ''
-  if (language === 'plaintext' || text.length > HIGHLIGHT_MAX_LEN || !hljs.getLanguage(language)) {
-    return escapeHtml(text)
-  }
-  const key = `${language}\0${text}`
-  const cached = highlightCache.get(key)
-  if (cached !== undefined) return cached
-  let html: string
-  try {
-    html = hljs.highlight(text, { language, ignoreIllegals: true }).value
-  } catch {
-    html = escapeHtml(text)
-  }
-  if (highlightCache.size >= HIGHLIGHT_CACHE_LIMIT) {
-    highlightCache.clear()
-  }
-  highlightCache.set(key, html)
-  return html
-}
-
-function highlightWithSearch(text: string, query: string, caseSensitive: boolean): string {
-  const source = caseSensitive ? text : text.toLowerCase()
-  const needle = caseSensitive ? query : query.toLowerCase()
-  let cursor = 0
-  let idx = source.indexOf(needle, cursor)
-  let out = ''
-  let count = 0
-  while (idx !== -1 && count < 40) {
-    if (idx > cursor) out += escapeHtml(text.slice(cursor, idx))
-    out += `<mark class="rounded-sm bg-status-modifiedBg text-fg-primary ring-1 ring-status-modified">${escapeHtml(
-      text.slice(idx, idx + query.length)
-    )}</mark>`
-    cursor = idx + query.length
-    idx = source.indexOf(needle, cursor)
-    count += 1
-  }
-  if (cursor < text.length) out += escapeHtml(text.slice(cursor))
-  return out
-}
-
 function getStatusBadgeInfo(kind?: FileStatusKind): { letter: string; cls: string } | null {
   if (!kind) return null
   switch (kind) {
@@ -125,314 +76,6 @@ interface FlatTreeNode {
   entry: RepoFsEntry
   depth: number
 }
-
-/**
- * Direct inline syntax-highlighted code editor using a zero-drift CSS Grid auto-grow overlay.
- * Preserves native selection, undo/redo, Tab/Shift+Tab indentation, Enter auto-indent, and Ctrl+S save.
- */
-const InlineCodeEditor = React.memo(function InlineCodeEditor({
-  value,
-  language,
-  wordWrap,
-  tabSize,
-  findOpen,
-  findQuery,
-  findCaseSensitive,
-  activeMatchIdx,
-  filePath,
-  jump,
-  attachTriggerRef,
-  onChange,
-  onSave,
-  onMatchesChange
-}: {
-  value: string
-  language: string
-  wordWrap: boolean
-  tabSize: number
-  findOpen: boolean
-  findQuery: string
-  findCaseSensitive: boolean
-  activeMatchIdx: number
-  filePath: string
-  jump?: { path: string; line: number; endLine?: number }
-  attachTriggerRef?: React.MutableRefObject<(() => void) | null>
-  onChange: (next: string) => void
-  onSave: () => void
-  onMatchesChange: (count: number) => void
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const assistantAvailable = useAssistantAvailable()
-  const { t } = useI18n()
-  const [hasSelection, setHasSelection] = useState(false)
-  useEffect(() => {
-    const textarea = textareaRef.current
-    if (!textarea || jump?.path !== filePath) return
-    const lines = textarea.value.split('\n')
-    const startIndex = Math.min(Math.max(1, jump.line), lines.length) - 1
-    const endIndex = jump.endLine
-      ? Math.min(Math.max(startIndex + 1, jump.endLine), lines.length) - 1
-      : startIndex
-    const startOffset = lines.slice(0, startIndex).reduce((sum, line) => sum + line.length + 1, 0)
-    const endOffset = lines.slice(0, endIndex).reduce((sum, line) => sum + line.length + 1, 0) + lines[endIndex].length
-    textarea.focus()
-    textarea.setSelectionRange(startOffset, endOffset)
-    setCursorLine(startIndex)
-    if (scrollRef.current) {
-      const lineHeight = Number.parseFloat(getComputedStyle(textarea).lineHeight) || 18
-      scrollRef.current.scrollTop = Math.max(0, startIndex * lineHeight - scrollRef.current.clientHeight / 3)
-    }
-  }, [filePath, jump])
-  const attachSelection = () => {
-    const textarea = textareaRef.current
-    if (!textarea) return
-    const { selectionStart, selectionEnd } = textarea
-    if (selectionStart === selectionEnd) {
-      attachAssistantContext({ kind: 'file', path: filePath })
-      return
-    }
-    const startLine = textarea.value.slice(0, selectionStart).split('\n').length
-    const endLine = textarea.value.slice(0, selectionEnd - 1).split('\n').length
-    attachAssistantContext({ kind: 'file', path: filePath, startLine, endLine }, textarea.value.slice(selectionStart, selectionEnd))
-  }
-  useEffect(() => {
-    if (!attachTriggerRef) return
-    attachTriggerRef.current = attachSelection
-    return () => {
-      attachTriggerRef.current = null
-    }
-  })
-  const [cursorLine, setCursorLine] = useState(0)
-
-  const lines = useMemo(() => value.split('\n'), [value])
-
-  const matchLines = useMemo(() => {
-    const q = findQuery.trim()
-    if (!findOpen || !q) return [] as number[]
-    const needle = findCaseSensitive ? q : q.toLowerCase()
-    const hits: number[] = []
-    for (let i = 0; i < lines.length; i += 1) {
-      const hay = findCaseSensitive ? lines[i] : lines[i].toLowerCase()
-      if (hay.includes(needle)) hits.push(i)
-    }
-    return hits
-  }, [lines, findOpen, findQuery, findCaseSensitive])
-
-  const matchLineSet = useMemo(() => new Set(matchLines), [matchLines])
-  const activeMatchLine =
-    matchLines.length > 0 ? matchLines[Math.min(activeMatchIdx, matchLines.length - 1)] : -1
-
-  useEffect(() => {
-    onMatchesChange(matchLines.length)
-  }, [matchLines.length, onMatchesChange])
-
-  // Scroll the active Ctrl+F match line into view cleanly
-  useEffect(() => {
-    if (activeMatchLine < 0 || !scrollRef.current) return
-    const container = scrollRef.current
-    const computedFontSize = parseFloat(getComputedStyle(container).fontSize) || 12.5
-    const lineH = computedFontSize * 1.6
-    const targetTop = Math.max(0, activeMatchLine * lineH - container.clientHeight / 2 + lineH)
-    container.scrollTo({ top: targetTop, behavior: 'smooth' })
-  }, [activeMatchLine])
-
-  // Per-line cached syntax highlight HTML (trailing newline keeps height synced with textarea)
-  const highlightedHtml = useMemo(() => {
-    const q = findOpen ? findQuery.trim() : ''
-    const allowHighlight = lines.length <= HIGHLIGHT_MAX_LINES
-    const rendered = lines.map((line, idx) => {
-      if (q && matchLineSet.has(idx)) {
-        return highlightWithSearch(line, q, findCaseSensitive)
-      }
-      return allowHighlight ? highlightLine(line, language) : escapeHtml(line)
-    })
-    return `${rendered.join('\n')}\n`
-  }, [lines, language, findOpen, findQuery, findCaseSensitive, matchLineSet])
-
-  const syncCursorLine = () => {
-    const el = textareaRef.current
-    if (!el) return
-    const pos = el.selectionStart ?? 0
-    let line = 0
-    for (let i = 0; i < pos; i += 1) {
-      if (value.charCodeAt(i) === 10) line += 1
-    }
-    setCursorLine(line)
-  }
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget
-    const mod = e.ctrlKey || e.metaKey
-
-    if (mod && e.key.toLowerCase() === 's') {
-      e.preventDefault()
-      onSave()
-      return
-    }
-
-    // Tab / Shift+Tab indentation
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      const start = el.selectionStart
-      const end = el.selectionEnd
-      const indent = ' '.repeat(tabSize)
-
-      if (start === end && !e.shiftKey) {
-        const next = `${value.slice(0, start)}${indent}${value.slice(end)}`
-        onChange(next)
-        requestAnimationFrame(() => {
-          el.setSelectionRange(start + indent.length, start + indent.length)
-          syncCursorLine()
-        })
-        return
-      }
-
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1
-      const lineEndIdx = value.indexOf('\n', end)
-      const blockEnd = lineEndIdx === -1 ? value.length : lineEndIdx
-      const block = value.slice(lineStart, blockEnd)
-      const blockLines = block.split('\n')
-
-      let deltaStart = 0
-      let deltaTotal = 0
-      const transformed = blockLines.map((ln, idx) => {
-        if (e.shiftKey) {
-          let removed = 0
-          if (ln.startsWith('\t')) removed = 1
-          else {
-            while (removed < tabSize && ln[removed] === ' ') removed += 1
-          }
-          if (idx === 0) deltaStart = -removed
-          deltaTotal -= removed
-          return ln.slice(removed)
-        }
-        if (idx === 0) deltaStart = indent.length
-        deltaTotal += indent.length
-        return indent + ln
-      })
-
-      const next = `${value.slice(0, lineStart)}${transformed.join('\n')}${value.slice(blockEnd)}`
-      onChange(next)
-      requestAnimationFrame(() => {
-        const nextStart = Math.max(lineStart, start + deltaStart)
-        const nextEnd = Math.max(nextStart, end + deltaTotal)
-        el.setSelectionRange(nextStart, nextEnd)
-        syncCursorLine()
-      })
-      return
-    }
-
-    // Auto-preserve indentation on Enter
-    if (e.key === 'Enter' && !mod && !e.altKey) {
-      const start = el.selectionStart
-      const end = el.selectionEnd
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1
-      const currentPrefix = value.slice(lineStart, start)
-      const leadingWs = currentPrefix.match(/^[\t ]*/)?.[0] ?? ''
-      if (leadingWs) {
-        e.preventDefault()
-        const insertion = `\n${leadingWs}`
-        const next = `${value.slice(0, start)}${insertion}${value.slice(end)}`
-        onChange(next)
-        requestAnimationFrame(() => {
-          const caret = start + insertion.length
-          el.setSelectionRange(caret, caret)
-          syncCursorLine()
-        })
-      }
-    }
-  }
-
-  const gutterDigits = Math.max(3, String(lines.length).length)
-  const gutterWidthPx = gutterDigits * 8 + 24
-
-  return (
-    <div
-      ref={scrollRef}
-      style={{ tabSize }}
-      className="code-diff-text flex flex-1 overflow-auto bg-bg-app"
-    >
-      <div className="flex min-h-full min-w-full items-stretch">
-        {/* Sticky Line Number Gutter (hidden when wordWrap is on to prevent line-wrap row mismatch) */}
-        {!wordWrap && (
-          <div
-            style={{ width: gutterWidthPx }}
-            aria-hidden="true"
-            className="surface-solid-app sticky left-0 z-10 shrink-0 select-none border-r border-border-subtle py-2.5 pr-3 pl-2 text-right font-code text-[11px] leading-[1.6]"
-          >
-            {lines.map((_, idx) => {
-              const isMatch = idx === activeMatchLine
-              const isCur = idx === cursorLine
-              return (
-                <div
-                  key={idx}
-                  className={cn(
-                    'leading-[1.6]',
-                    isMatch
-                      ? 'text-status-modified font-semibold'
-                      : isCur
-                        ? 'text-accent font-medium'
-                        : 'text-fg-subtle'
-                  )}
-                >
-                  {idx + 1}
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {/* Zero-drift CSS Grid Overlay: Highlighted <pre> + Transparent <textarea> */}
-        <div className="relative grid flex-1 min-w-0">
-          <pre
-            aria-hidden="true"
-            className={cn(
-              'col-start-1 row-start-1 m-0 pointer-events-none select-none py-2.5 pl-3.5 pr-6 font-code leading-[1.6] text-fg-primary',
-              wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
-            )}
-            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-          />
-          <ContextMenu.Root>
-          <ContextMenu.Trigger asChild disabled={!assistantAvailable || !hasSelection}>
-          <textarea
-            ref={textareaRef}
-            value={value}
-            onChange={(e) => {
-              onChange(e.target.value)
-              syncCursorLine()
-            }}
-            onKeyDown={handleKeyDown}
-            onKeyUp={syncCursorLine}
-            onClick={syncCursorLine}
-            onSelect={(event) => {
-              syncCursorLine()
-              setHasSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)
-            }}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoComplete="off"
-            className={cn(
-              'code-editor-input selectable col-start-1 row-start-1 m-0 h-full w-full resize-none overflow-hidden border-0 bg-transparent py-2.5 pl-3.5 pr-6 font-code leading-[1.6] focus:outline-none',
-              wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
-            )}
-          />
-          </ContextMenu.Trigger>
-          <ContextMenu.Portal>
-            <ContextMenu.Content className="ui-context-anim z-[70] min-w-[180px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs">
-              <ContextMenu.Item className={ASSISTANT_MENU_ITEM_CLS} onSelect={attachSelection}>
-                <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
-                <span>{t.ai.attachContext}</span>
-              </ContextMenu.Item>
-            </ContextMenu.Content>
-          </ContextMenu.Portal>
-          </ContextMenu.Root>
-        </div>
-      </div>
-    </div>
-  )
-})
 
 export function FilesView() {
   const { t, fmt } = useI18n()
@@ -470,7 +113,13 @@ export function FilesView() {
   const [activeFile, setActiveFile] = useState<string | null>(null)
   const tabScrollRef = useRef<HTMLDivElement>(null)
   const [fileCache, setFileCache] = useState<Record<string, RepoFileContent>>({})
-  const [draftCache, setDraftCache] = useState<Record<string, string>>({})
+  const savedDocs = useRef(new Map<string, Text>())
+  const editedDocs = useRef(new Map<string, Text>())
+  const [draftMetadata, setDraftMetadata] = useState<Record<string, {
+    dirty: boolean
+    lineCount: number
+    revision: number
+  }>>({})
   const [eolCache, setEolCache] = useState<Record<string, '\r\n' | '\n'>>({})
   const [externalConflictFiles, setExternalConflictFiles] = useState<Set<string>>(() => new Set())
   const [fileLoading, setFileLoading] = useState(false)
@@ -502,15 +151,31 @@ export function FilesView() {
   }, [repoPath])
 
   const isTabDirty = useCallback(
-    (relPath: string): boolean => {
-      const file = fileCache[relPath]
-      if (!file || file.content === undefined) return false
-      const draft = draftCache[relPath]
-      if (draft === undefined) return false
-      return draft !== file.content.replace(/\r\n/g, '\n')
-    },
-    [fileCache, draftCache]
+    (relPath: string): boolean => draftMetadata[relPath]?.dirty ?? false,
+    [draftMetadata]
   )
+
+  const readDocument = useCallback((relPath: string): Text =>
+    editedDocs.current.get(relPath) ?? savedDocs.current.get(relPath) ?? Text.empty, [])
+
+  const updateDraft = useCallback((relPath: string, draft?: Text, resetEditor = false) => {
+    const saved = savedDocs.current.get(relPath)
+    if (draft) editedDocs.current.set(relPath, draft)
+    else editedDocs.current.delete(relPath)
+    const doc = draft ?? saved
+    const dirty = Boolean(draft && saved && !draft.eq(saved))
+    const lineCount = doc?.length ? doc.lines : 0
+    setDraftMetadata((prev) => {
+      const before = prev[relPath]
+      if (!resetEditor && before && before.dirty === dirty && before.lineCount === lineCount) return prev
+      const revision = (before?.revision ?? 0) + Number(resetEditor)
+      return { ...prev, [relPath]: { dirty, lineCount, revision } }
+    })
+  }, [])
+
+  const discardDraft = useCallback((relPath: string) => {
+    updateDraft(relPath, undefined, true)
+  }, [updateDraft])
 
   // Git status lookup map for files + ancestor folders
   const { fileStatusMap, dirtyFolders } = useMemo(() => {
@@ -569,12 +234,16 @@ export function FilesView() {
 
   const cacheFile = useCallback((relPath: string, data: RepoFileContent) => {
     setFileCache((prev) => ({ ...prev, [relPath]: data }))
-    if (data.content === undefined) return
-    const content = data.content
-    const eol = content.includes('\r\n') ? '\r\n' : '\n'
-    setEolCache((prev) => ({ ...prev, [relPath]: eol }))
-    setDraftCache((prev) => ({ ...prev, [relPath]: content.replace(/\r\n/g, '\n') }))
-  }, [])
+    if (data.content === undefined) {
+      savedDocs.current.delete(relPath)
+    } else {
+      const content = data.content
+      const eol = content.includes('\r\n') ? '\r\n' : '\n'
+      setEolCache((prev) => ({ ...prev, [relPath]: eol }))
+      savedDocs.current.set(relPath, Text.of(content.split(/\r?\n/)))
+    }
+    discardDraft(relPath)
+  }, [discardDraft])
 
   const loadFile = useCallback(
     async (relPath: string, force = false) => {
@@ -609,10 +278,10 @@ export function FilesView() {
         return
       }
       const file = fileCache[relPath]
-      const draft = draftCache[relPath]
-      if (!file || draft === undefined) return
+      const draft = editedDocs.current.get(relPath) ?? savedDocs.current.get(relPath)
+      if (!file || !draft) return
       const eol = eolCache[relPath] ?? '\n'
-      const diskText = eol === '\r\n' ? draft.replace(/\n/g, '\r\n') : draft
+      const diskText = draft.sliceString(0, draft.length, eol)
       setSavingFile(true)
       try {
         const res = await window.gitDesktop.fsWriteFile(repoPath, relPath, diskText, {
@@ -626,6 +295,9 @@ export function FilesView() {
         }
         if (handleGitResult(res, fmt(t.toast.fileSaved, { name: file.name })) && res.data) {
           const updatedMeta = res.data
+          savedDocs.current.set(relPath, draft)
+          const latestDraft = editedDocs.current.get(relPath)
+          updateDraft(relPath, latestDraft === draft ? undefined : latestDraft)
           setFileCache((prev) => {
             const cur = prev[relPath]
             if (!cur) return prev
@@ -656,8 +328,8 @@ export function FilesView() {
       repoPath,
       savingFile,
       fileCache,
-      draftCache,
       eolCache,
+      updateDraft,
       handleGitResult,
       pushToast,
       fmt,
@@ -665,15 +337,6 @@ export function FilesView() {
       t.files.restartRequiredHint,
       refreshActiveRepo
     ]
-  )
-
-  const revertDraft = useCallback(
-    (relPath: string) => {
-      const file = fileCache[relPath]
-      if (!file || file.content === undefined) return
-      setDraftCache((prev) => ({ ...prev, [relPath]: file.content!.replace(/\r\n/g, '\n') }))
-    },
-    [fileCache]
   )
 
   // The parent mounts a fresh file workspace for each repository.
@@ -685,28 +348,31 @@ export function FilesView() {
   // auto-sync if clean, or surface a non-destructive conflict banner if dirty.
   useEffect(() => {
     if (!repoPath || !activeFile) return
+    let cancelled = false
     const unsub = window.gitDesktop.onRepoChanged((event) => {
       if (event.repoPath.toLowerCase() !== repoPath.toLowerCase()) return
       const cached = fileCache[activeFile]
       if (!cached) return
+      const savedAtRead = savedDocs.current.get(activeFile)
       void window.gitDesktop.fsReadFile(repoPath, activeFile).then((res) => {
-        if (!res.ok || !res.data) return
+        if (cancelled || !res.ok || !res.data) return
+        if (savedDocs.current.get(activeFile) !== savedAtRead) return
         const disk = res.data
         if (Math.abs(disk.mtimeMs - cached.mtimeMs) <= 2) return
-        if (!isTabDirty(activeFile)) {
-          setFileCache((prev) => ({ ...prev, [activeFile]: disk }))
-          if (disk.content !== undefined) {
-            const eol: '\r\n' | '\n' = disk.content.includes('\r\n') ? '\r\n' : '\n'
-            setEolCache((prev) => ({ ...prev, [activeFile]: eol }))
-            setDraftCache((prev) => ({ ...prev, [activeFile]: disk.content!.replace(/\r\n/g, '\n') }))
-          }
+        const draft = editedDocs.current.get(activeFile)
+        const saved = savedDocs.current.get(activeFile)
+        if (!draft || (saved && draft.eq(saved))) {
+          cacheFile(activeFile, disk)
         } else {
           setExternalConflictFiles((prev) => new Set(prev).add(activeFile))
         }
       })
     })
-    return unsub
-  }, [repoPath, activeFile, fileCache, isTabDirty])
+    return () => {
+      cancelled = true
+      unsub()
+    }
+  }, [repoPath, activeFile, fileCache, cacheFile])
 
   // Debounced cross-repo filename search
   useEffect(() => {
@@ -778,13 +444,13 @@ export function FilesView() {
   }, [activeFile, findOpen, isTabDirty, saveFile])
 
   const openFileTab = useCallback(
-    (relPath: string, preloaded?: RepoFileContent) => {
+    (relPath: string, preloaded?: RepoFileContent, showSource = false) => {
       setOpenTabs((prev) => (prev.includes(relPath) ? prev : [...prev, relPath]))
       setActiveFile(relPath)
       setImageZoomActual(false)
       const lower = relPath.toLowerCase()
       setPreviewMode(
-        lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.svg')
+        !showSource && (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.svg'))
           ? 'preview'
           : 'source'
       )
@@ -802,8 +468,9 @@ export function FilesView() {
     const line = useAppStore.getState().assistantFileLine
     const endLine = useAppStore.getState().assistantFileEndLine
     setAssistantLineJump(line ? { path: fileToOpen.relPath, line, endLine } : undefined)
+    if (line) setFindOpen(false)
     useAppStore.setState({ fileToOpen: null, assistantFileLine: undefined, assistantFileEndLine: undefined })
-    openFileTab(fileToOpen.relPath, fileToOpen)
+    openFileTab(fileToOpen.relPath, fileToOpen, Boolean(line))
   }, [fileToOpen, openFileTab])
 
   // Unified batch tab closer with unsaved-changes protection
@@ -825,11 +492,7 @@ export function FilesView() {
           }
           return next
         })
-        setDraftCache((prev) => {
-          const next = { ...prev }
-          for (const p of targets) delete next[p]
-          return next
-        })
+        for (const path of targets) discardDraft(path)
       }
 
       if (dirtyTargets.length > 0) {
@@ -849,7 +512,7 @@ export function FilesView() {
 
       executeClose()
     },
-    [activeFile, isTabDirty, loadFile, openConfirm, fmt, t.files]
+    [activeFile, isTabDirty, loadFile, openConfirm, fmt, t.files, discardDraft]
   )
 
   const toggleDir = useCallback(
@@ -946,15 +609,14 @@ export function FilesView() {
       useAppStore.setState({ assistantCurrentContext: undefined })
     }
   }, [activeFile, repoPath])
-  const currentDraft =
-    activeFile && draftCache[activeFile] !== undefined
-      ? draftCache[activeFile]
-      : (currentFile?.content ?? '').replace(/\r\n/g, '\n')
+  const currentDoc = activeFile ? readDocument(activeFile) : Text.empty
   const currentDirty = activeFile ? isTabDirty(activeFile) : false
-  const currentLineCount = useMemo(() => {
-    if (!currentFile || currentFile.content === undefined) return currentFile?.lineCount
-    return currentDraft.length === 0 ? 0 : currentDraft.split('\n').length
-  }, [currentFile, currentDraft])
+  const handleEditorChange = useCallback((doc: Text) => {
+    if (activeFile) updateDraft(activeFile, doc)
+  }, [activeFile, updateDraft])
+  const currentLineCount = activeFile && currentFile?.content !== undefined
+    ? draftMetadata[activeFile]?.lineCount
+    : currentFile?.lineCount
 
   const isMarkdownFile = Boolean(
     currentFile &&
@@ -966,11 +628,14 @@ export function FilesView() {
     currentFile && !currentFile.isLarge && currentFile.name.toLowerCase().endsWith('.svg')
   )
   const supportsPreviewToggle = isMarkdownFile || isSvgFile
+  const previewText = useMemo(() =>
+    supportsPreviewToggle && previewMode === 'preview' ? currentDoc.toString() : '',
+  [supportsPreviewToggle, previewMode, currentDoc])
   const svgPreviewUrl = useMemo(() => {
     if (!isSvgFile) return currentFile?.imageDataUrl
     if (!currentDirty && currentFile?.imageDataUrl) return currentFile.imageDataUrl
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(currentDraft)}`
-  }, [isSvgFile, currentDirty, currentFile?.imageDataUrl, currentDraft])
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(previewText)}`
+  }, [isSvgFile, currentDirty, currentFile?.imageDataUrl, previewText])
 
   const copyText = async (text: string) => {
     await window.gitDesktop.copyToClipboard(text)
@@ -1480,7 +1145,7 @@ export function FilesView() {
                       <Button
                         size="sm"
                         disabled={savingFile}
-                        onClick={() => revertDraft(currentFile.relPath)}
+                        onClick={() => discardDraft(currentFile.relPath)}
                         title={t.files.discardEdits}
                       >
                         <RotateCcw className="h-3 w-3" />
@@ -1566,7 +1231,7 @@ export function FilesView() {
 
                         <button
                           type="button"
-                          onClick={() => void copyText(currentDraft)}
+                          onClick={() => void copyText(readDocument(currentFile.relPath).toString())}
                           title={t.files.copyContent}
                           className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
                         >
@@ -1819,12 +1484,14 @@ export function FilesView() {
               ) : isMarkdownFile && previewMode === 'preview' ? (
                 <div className="flex-1 overflow-y-auto px-8 py-6">
                   <div className="mx-auto max-w-[820px]">
-                    <MarkdownBody content={currentDraft} />
+                    <MarkdownBody content={previewText} />
                   </div>
                 </div>
               ) : (
                 <InlineCodeEditor
-                  value={currentDraft}
+                  key={currentFile.relPath}
+                  readDocument={readDocument}
+                  revision={draftMetadata[currentFile.relPath]?.revision ?? 0}
                   filePath={currentFile.relPath}
                   jump={assistantLineJump}
                   attachTriggerRef={editorAttachRef}
@@ -1835,10 +1502,7 @@ export function FilesView() {
                   findQuery={findQuery}
                   findCaseSensitive={findCaseSensitive}
                   activeMatchIdx={activeMatchIdx}
-                  onChange={(nextVal) =>
-                    setDraftCache((prev) => ({ ...prev, [currentFile.relPath]: nextVal }))
-                  }
-                  onSave={() => void saveFile(currentFile.relPath)}
+                  onChange={handleEditorChange}
                   onMatchesChange={handleMatchesChange}
                 />
               )}
@@ -1884,7 +1548,7 @@ export function FilesView() {
                   <button
                     type="button"
                     onClick={() => {
-                      revertDraft(tabCtxMenu.tabPath)
+                      discardDraft(tabCtxMenu.tabPath)
                       setTabCtxMenu(null)
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
