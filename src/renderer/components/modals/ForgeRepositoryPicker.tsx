@@ -103,7 +103,7 @@ function ForgeRepositoryList({
         disabled={disabled}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        className="w-full shrink-0 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5"
+        className="w-full shrink-0 rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 focus:border-accent focus:outline-none"
       />
       {(loading || searching) && (
         <p role="status" className="shrink-0 text-fg-muted">

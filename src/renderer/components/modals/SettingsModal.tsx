@@ -145,7 +145,7 @@ const CustomColorRow = memo(function CustomColorRow({
     <div className="flex min-w-0 items-center gap-2">
       <span className="w-[64px] shrink-0 truncate text-xs text-fg-secondary">{label}</span>
       <label
-        className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border-default"
+        className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-md border border-border-default focus-within:border-accent focus-within:ring-1 focus-within:ring-accent"
         style={{ backgroundColor: shown }}
       >
         <input

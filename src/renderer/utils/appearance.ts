@@ -5,7 +5,7 @@ import type {
   ThemeMode,
   UiFontPreset
 } from '@shared/settings-types'
-import { resolveGlassColors, resolveThemeColors } from '@shared/themes'
+import { resolveThemeColors } from '@shared/themes'
 
 export { ACCENT_PALETTES, type AccentTokenSet } from '@shared/themes'
 
@@ -79,8 +79,6 @@ export function resolveSettingsMonoFontFamily(
   )
 }
 
-const GLASS_ONLY_VARS = ['--glass-blur', '--glass-canvas-a', '--glass-canvas-b']
-
 export function applyAppearanceToDocument(settings: AppSettings): void {
   const root = document.documentElement
   const resolved = resolveTheme(settings.theme)
@@ -89,15 +87,16 @@ export function applyAppearanceToDocument(settings: AppSettings): void {
   root.lang = settings.locale
 
   const colors = resolveThemeColors(settings, resolved === 'dark')
-  const vars: Record<string, string> = { ...colors.vars }
   if (settings.glassEnabled) {
     root.setAttribute('data-glass', 'on')
-    Object.assign(vars, resolveGlassColors(colors, Number(settings.glassIntensity ?? 55)))
+    const intensity = Math.min(100, Math.max(10, settings.glassIntensity ?? 55))
+    const progress = (intensity - 10) / 90
+    root.style.setProperty('--glass-surface-tint', `${88 - progress * 40}%`)
   } else {
     root.removeAttribute('data-glass')
-    for (const v of GLASS_ONLY_VARS) root.style.removeProperty(v)
+    root.style.removeProperty('--glass-surface-tint')
   }
-  for (const [name, value] of Object.entries(vars)) {
+  for (const [name, value] of Object.entries(colors.vars)) {
     root.style.setProperty(name, value)
   }
   root.style.setProperty('--island-radius', `${settings.islandRadius ?? 10}px`)

@@ -874,33 +874,11 @@ export function resolveThemeColors(
   return { isDark, palette: p, accent, accentFg, vars }
 }
 
-/** Frosted-glass surfaces: translucent theme surfaces over a soft canvas gradient. */
-export function resolveGlassColors(
-  colors: ResolvedThemeColors,
-  intensityPercent: number
-): Record<string, string> {
-  const { palette: p, isDark } = colors
-  const t = Math.min(100, Math.max(10, intensityPercent)) / 100
-  return {
-    '--glass-blur': `${Math.round(8 + t * 18)}px`,
-    '--glass-canvas-a': isDark ? mix(p.canvas, p.sidebar, 0.5) : mix(p.canvas, BLACK, 0.03),
-    '--glass-canvas-b': isDark ? mix(p.sidebar, p.surface, 0.5) : mix(p.canvas, p.app, 0.4),
-    '--bg-rail': fade(p.rail, 0.86 - t * 0.28),
-    '--bg-sidebar': fade(p.sidebar, 0.88 - t * 0.28),
-    '--bg-app': fade(p.app, isDark ? 0.9 - t * 0.26 : 0.92 - t * 0.24),
-    '--bg-surface': fade(p.surface, 0.86 - t * 0.26),
-    '--bg-elevated': fade(p.elevated, 0.76 - t * 0.3)
-  }
-}
-
 /** Opaque window background used by the main process (BrowserWindow backgroundColor). */
 export function resolveWindowBaseColor(
-  settings: ThemeSettingsInput & Pick<AppSettings, 'glassEnabled' | 'layoutMode' | 'glassIntensity'>,
+  settings: ThemeSettingsInput & Pick<AppSettings, 'layoutMode'>,
   isDark: boolean
 ): string {
   const colors = resolveThemeColors(settings, isDark)
-  if (settings.glassEnabled) {
-    return resolveGlassColors(colors, settings.glassIntensity ?? 55)['--glass-canvas-a']
-  }
   return settings.layoutMode === 'islands' ? colors.palette.canvas : colors.palette.app
 }

@@ -436,7 +436,7 @@ export function App() {
     <TooltipPrimitive.Provider delayDuration={300}>
       <div
         className={cn(
-          'glass-shell flex h-full w-full flex-col overflow-hidden text-fg-primary',
+          'flex h-full w-full flex-col overflow-hidden text-fg-primary',
           isIslands ? 'bg-canvas' : 'bg-bg-app'
         )}
       >

@@ -15,6 +15,8 @@ description: >-
 
 语义主题令牌（如 `bg-bg-app`、`bg-accent`、`bg-status-deleted` 等）引用的是原始 CSS 自定义属性（`var(--...)`），**不是** RGB 通道三元组。严禁在 CSS 变量颜色后追加 Tailwind 透明度修饰符（例如 `bg-status-deleted/90`），否则浏览器会直接丢弃整条规则。
 
+原生输入框和文本域的默认键盘焦点轮廓使用 `--accent`。由组件绘制焦点边框时，复用 `focus:border-accent` 或 `focus-within:border-accent`。
+
 ## Radix Portal 与堆叠层级
 
 必须在 `src/renderer/styles/globals.css` 中保留 `#root { position: relative; z-index: 0; }` 与 `[data-radix-popper-content-wrapper] { z-index: 70 !important; }`，确保下拉菜单与右键菜单始终浮于毛玻璃图层之上。
@@ -22,6 +24,8 @@ description: >-
 ## Windows 无边框窗口与材质
 
 Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `titleBarStyle: 'hiddenInset'`），并将 Electron 维持在 `>= 39.2.6`（当前为 `44.x`），以保证 Windows 实时缩放窗口时不会出现黑色 swapchain 边框空隙。禁止重新启用搭配 `#00000000` 的 Windows `setBackgroundMaterial('acrylic')`（会导致 DWM 缩放残影），也禁止在 `.island-card` 容器上使用全屏 `backdrop-filter`。
+
+磨砂设置控制渲染层浮层、AI 悬浮控件和底部抽屉的底色与背后模糊，共用 `--glass-surface-tint`。对话框内层分区可用 `glass-pane-clear` 或 `glass-pane-tint` 避免多层底色遮住效果。
 
 ## 字体回退栈
 

@@ -243,8 +243,6 @@ export function registerIpcHandlers(
       nativeTheme.themeSource = next.theme
     }
     if (
-      partial.glassEnabled !== undefined ||
-      partial.glassIntensity !== undefined ||
       partial.theme !== undefined ||
       partial.colorTheme !== undefined ||
       partial.customColors !== undefined ||
