@@ -846,7 +846,7 @@ export const enUS: TranslationSchema = {
     modelsRefresh: 'Fetch the model list again',
     reasoningEffort: 'Reasoning effort',
     reasoningDefault: 'Provider default',
-    reasoningLoad: 'Load reasoning levels',
+    reasoningRetry: 'Retry loading reasoning levels',
     reasoningNotListed: 'No levels advertised',
     assistantProvider: 'Provider',
     assistantDefaultProvider: 'Use default provider',

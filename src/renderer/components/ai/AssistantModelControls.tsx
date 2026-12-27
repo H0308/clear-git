@@ -34,7 +34,7 @@ export const AssistantModelControls = memo(function AssistantModelControls({
   )
 
   useEffect(() => {
-    if (providerId) void load()
+    if (providerId) void load(false)
   }, [providerId, load])
 
   useEffect(() => {

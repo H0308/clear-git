@@ -98,14 +98,14 @@ const ModelCombobox = memo(function ModelCombobox({
   models: AiModelInfo[] | null
   loading: boolean
   error: string
-  load: () => Promise<void>
+  load: (refresh?: boolean) => Promise<void>
   onCommit: (next: string) => void
 }) {
   const { t, fmt } = useI18n()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   useEffect(() => {
-    if (open && models === null && !loading) void load()
+    if (open && models === null && !loading) void load(false)
   }, [open, models, loading, load])
 
   const filtered = useMemo(() => {
@@ -243,6 +243,7 @@ const ModelCombobox = memo(function ModelCombobox({
 
 const ProviderCard = memo(function ProviderCard({
   provider,
+  aiEnabled,
   isDefault,
   keyStored,
   canSaveKey,
@@ -252,6 +253,7 @@ const ProviderCard = memo(function ProviderCard({
   onKeyChanged
 }: {
   provider: AiProviderConfig
+  aiEnabled: boolean
   isDefault: boolean
   keyStored: boolean
   canSaveKey: boolean
@@ -271,9 +273,22 @@ const ProviderCard = memo(function ProviderCard({
   /** Bumped when the key changes so the model list is fetched again with the new key */
   const [keyVersion, setKeyVersion] = useState(0)
   const catalog = useAiModelCatalog(provider.id, `${provider.kind}|${provider.baseUrl}|${keyVersion}`)
-  const reasoningLevels = catalog.models?.find((model) => model.id === provider.model)?.reasoningLevels ?? []
-
   const needsKey = aiProviderNeedsKey(provider.kind)
+  const modelId = provider.model.trim()
+  const canLoadLevels =
+    aiEnabled && Boolean(modelId) && (!needsKey || keyStored) &&
+    (provider.kind !== 'openai-compatible' || Boolean(provider.baseUrl.trim()))
+  const { load: loadCatalog } = catalog
+  useEffect(() => {
+    if (canLoadLevels) void loadCatalog(false)
+  }, [canLoadLevels, modelId, loadCatalog])
+
+  const reasoningLevels = catalog.models?.find((model) => model.id === modelId)?.reasoningLevels ?? []
+  const savedEffort = provider.reasoningEffort ?? ''
+  const effortOptions = Array.from(new Set(['', ...reasoningLevels, savedEffort])).map((level) => ({
+    value: level,
+    label: level || t.ai.reasoningDefault
+  }))
 
   const kindOptions: Array<{ value: AiProviderKind; label: string }> = [
     { value: 'openai', label: t.ai.kindOpenai },
@@ -392,30 +407,29 @@ const ProviderCard = memo(function ProviderCard({
             onCommit={(baseUrl) => onChange(provider.id, { baseUrl, reasoningEffort: undefined })}
           />
         </label>
-        {provider.model && (
+        {modelId && (
           <div className="min-w-0 space-y-1">
             <span className="block text-2xs font-medium text-fg-secondary">{t.ai.reasoningEffort}</span>
-            {reasoningLevels.length > 0 ? (
-              <AppSelect
-                value={provider.reasoningEffort ?? ''}
-                ariaLabel={t.ai.reasoningEffort}
-                options={[
-                  { value: '', label: t.ai.reasoningDefault },
-                  ...reasoningLevels.map((level) => ({ value: level, label: level }))
-                ]}
-                onChange={(effort) => onChange(provider.id, { reasoningEffort: effort || undefined })}
-              />
-            ) : (
+            <AppSelect
+              value={savedEffort}
+              ariaLabel={t.ai.reasoningEffort}
+              disabled={effortOptions.length === 1}
+              options={effortOptions}
+              onChange={(effort) => onChange(provider.id, { reasoningEffort: effort || undefined })}
+            />
+            {canLoadLevels && catalog.error ? (
               <Button
                 size="xs"
-                loading={catalog.loading}
-                disabled={catalog.loading}
-                title={catalog.error || undefined}
+                title={catalog.error}
                 onClick={() => void catalog.load()}
               >
-                {catalog.models && !catalog.error ? t.ai.reasoningNotListed : t.ai.reasoningLoad}
+                {t.ai.reasoningRetry}
               </Button>
-            )}
+            ) : canLoadLevels && reasoningLevels.length === 0 ? (
+              <p role="status" className="text-2xs text-fg-muted">
+                {catalog.loading || !catalog.models ? t.ai.modelsLoading : t.ai.reasoningNotListed}
+              </p>
+            ) : null}
           </div>
         )}
       </div>
@@ -630,6 +644,7 @@ export function AiSettingsPanel() {
             <ProviderCard
               key={provider.id}
               provider={provider}
+              aiEnabled={ai.enabled}
               isDefault={ai.defaultProviderId === provider.id}
               keyStored={Boolean(secretStatus?.configured[provider.id])}
               canSaveKey={canSaveKey}

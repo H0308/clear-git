@@ -486,10 +486,10 @@ export class AiService {
   }
 
   /** Models offered by the provider's model-list endpoint, using its saved settings and key */
-  async listModels(providerId: string): Promise<AiModelInfo[]> {
+  async listModels(providerId: string, refresh = true): Promise<AiModelInfo[]> {
     const { config, apiKey } = this.resolveProvider(providerId, { requireModel: false })
     try {
-      return await this.getModelList(config, apiKey, true)
+      return await this.getModelList(config, apiKey, refresh)
     } catch (err) {
       throw new Error(toFriendlyAiError(err).rawMessage)
     }

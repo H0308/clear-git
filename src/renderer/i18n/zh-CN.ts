@@ -838,7 +838,7 @@ export const zhCN = {
     modelsRefresh: '重新获取模型列表',
     reasoningEffort: '思考程度',
     reasoningDefault: '供应商默认',
-    reasoningLoad: '读取思考等级',
+    reasoningRetry: '重试读取思考等级',
     reasoningNotListed: '供应商未公布档位',
     assistantProvider: '供应商',
     assistantDefaultProvider: '使用默认供应商',

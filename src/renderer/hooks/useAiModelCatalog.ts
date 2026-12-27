@@ -16,7 +16,7 @@ export function useAiModelCatalog(providerId: string | undefined, cacheKey: stri
   const [state, setState] = useState<CatalogState | null>(null)
   const sequence = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (refresh = true) => {
     if (!providerId) return
     const id = ++sequence.current
     setState((previous) => ({
@@ -33,7 +33,7 @@ export function useAiModelCatalog(providerId: string | undefined, cacheKey: stri
         finish([], t.ai.modelsRestartRequired)
         return
       }
-      const result = await window.gitDesktop.aiListModels(providerId)
+      const result = await window.gitDesktop.aiListModels(providerId, refresh)
       if (result.ok) finish(result.data ?? [])
       else finish([], friendlyAiErrorText(result.error, locale))
     } catch (err) {

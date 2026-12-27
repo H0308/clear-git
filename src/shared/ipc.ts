@@ -375,7 +375,7 @@ export interface GitDesktopAPI {
   /** Empty `apiKey` removes the stored key */
   aiSetApiKey: (providerId: string, apiKey: string) => Promise<IpcResult>
   aiTestProvider: (providerId: string) => Promise<IpcResult<string>>
-  aiListModels: (providerId: string) => Promise<IpcResult<AiModelInfo[]>>
+  aiListModels: (providerId: string, refresh?: boolean) => Promise<IpcResult<AiModelInfo[]>>
   /** Output arrives through `onAiEvent` under the caller-chosen `taskId` */
   aiStart: (taskId: string, request: AiTaskRequest) => Promise<IpcResult>
   aiCancel: (taskId: string) => Promise<void>

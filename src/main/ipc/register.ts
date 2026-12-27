@@ -845,8 +845,8 @@ export function registerIpcHandlers(
   ipcMain.handle('ai:testProvider', (_e, providerId: string) =>
     wrapIpc(() => aiService.testProvider(providerId))
   )
-  ipcMain.handle('ai:listModels', (_e, providerId: string) =>
-    wrapIpc(() => aiService.listModels(providerId))
+  ipcMain.handle('ai:listModels', (_e, providerId: string, refresh?: boolean) =>
+    wrapIpc(() => aiService.listModels(providerId, refresh))
   )
   ipcMain.handle('ai:start', (_e, taskId: string, request: unknown) =>
     wrapIpc(async () => {
