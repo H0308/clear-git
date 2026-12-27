@@ -189,10 +189,29 @@ export function StatusBarAndLogDrawer() {
   return (
     <div
       className={cn(
-        'shrink-0 flex flex-col',
+        'relative shrink-0 flex flex-col',
         isIslands ? 'bg-transparent' : 'border-t border-border-subtle bg-bg-rail'
       )}
     >
+      {logDrawerOpen && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          onPointerDown={startResize}
+          className={cn(
+            'group absolute z-20 flex h-2 cursor-row-resize touch-none select-none items-center justify-center',
+            isIslands ? 'inset-x-2 -top-2' : 'inset-x-0 -top-1'
+          )}
+        >
+          <span
+            className={cn(
+              'pointer-events-none h-[2px] rounded-full transition-colors duration-150',
+              isIslands ? 'w-9' : 'w-full',
+              resizing ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+            )}
+          />
+        </div>
+      )}
       {/* Collapsible & resizable bottom drawer (keep mounted once opened so live PTY survives collapse) */}
       {hasOpenedDrawer && (
         <div
@@ -204,17 +223,6 @@ export function StatusBarAndLogDrawer() {
             isIslands ? 'island-card mx-2 mb-1' : 'border-b border-border-subtle'
           )}
         >
-          {/* Top resize handle */}
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            onPointerDown={startResize}
-            className={cn(
-              'absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize transition-colors',
-              resizing ? 'bg-accent' : 'hover:bg-accent'
-            )}
-          />
-
           {/* Tab Header */}
           <div className="flex h-8 shrink-0 items-center justify-between border-b border-border-subtle px-2.5">
             <div className="flex items-center gap-1">
