@@ -881,17 +881,6 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
-@keyframes uiPopoverIn {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes uiTooltipIn {
   from {
     opacity: 0;
@@ -1022,13 +1011,11 @@ html[data-glass] .glass-pane-tint {
 }
 
 .ui-popover-anim {
-  transform-origin: var(--radix-dropdown-menu-content-transform-origin, center);
-  animation: uiPopoverIn 135ms var(--ease-out) backwards;
+  animation: uiFadeIn 110ms var(--ease-out) backwards;
 }
 
 .ui-context-anim {
-  transform-origin: var(--radix-context-menu-content-transform-origin, top left);
-  animation: uiPopoverIn 125ms var(--ease-out) backwards;
+  animation: uiFadeIn 100ms var(--ease-out) backwards;
 }
 
 .ui-tooltip-anim {
