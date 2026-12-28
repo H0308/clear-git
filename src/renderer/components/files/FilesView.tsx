@@ -76,7 +76,7 @@ interface FlatTreeNode {
   depth: number
 }
 
-export function FilesView() {
+export function FilesView({ active }: { active: boolean }) {
   const { t, fmt } = useI18n()
   const assistantAvailable = useAssistantAvailable()
   const editorAttachRef = useRef<(() => void) | null>(null)
@@ -420,6 +420,14 @@ export function FilesView() {
 
   // Bind Ctrl+F and Ctrl+S inside FilesView
   useEffect(() => {
+    if (!active) {
+      setTreeCtxMenu(null)
+      setTabCtxMenu(null)
+    }
+  }, [active])
+
+  useEffect(() => {
+    if (!active) return
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key.toLowerCase() === 'f') {
@@ -440,7 +448,7 @@ export function FilesView() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeFile, findOpen, isTabDirty, saveFile])
+  }, [active, activeFile, findOpen, isTabDirty, saveFile])
 
   const openFileTab = useCallback(
     (relPath: string, preloaded?: RepoFileContent, showSource = false) => {
@@ -599,7 +607,7 @@ export function FilesView() {
 
   const currentFile = activeFile ? fileCache[activeFile] ?? null : null
   useEffect(() => {
-    if (!repoPath) return
+    if (!active || !repoPath) return
     const current = useAppStore.getState().assistantCurrentContext
     if (activeFile) useAppStore.setState({
       assistantCurrentContext: { repoPath, view: 'files', context: { kind: 'file', path: activeFile } }
@@ -607,7 +615,7 @@ export function FilesView() {
     else if (current?.repoPath === repoPath && current.view === 'files') {
       useAppStore.setState({ assistantCurrentContext: undefined })
     }
-  }, [activeFile, repoPath])
+  }, [active, activeFile, repoPath])
   const currentDoc = activeFile ? readDocument(activeFile) : Text.empty
   const currentDirty = activeFile ? isTabDirty(activeFile) : false
   const handleEditorChange = useCallback((doc: Text) => {

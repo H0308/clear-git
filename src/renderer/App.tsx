@@ -35,6 +35,19 @@ const MAIN_VIEW_PREFERRED_WIDTH = 540
 const assistantWidthCss = (width: number) =>
   `clamp(${ASSISTANT_MIN_WIDTH}px, ${width}px, ${ASSISTANT_MAX_VW}vw)`
 
+function RetainedFilesView({ active }: { active: boolean }) {
+  const [visited, setVisited] = useState(active)
+  useEffect(() => {
+    if (active) setVisited(true)
+  }, [active])
+  if (!active && !visited) return null
+  return (
+    <div className={active ? 'ui-view-enter h-full w-full' : 'hidden'}>
+      <FilesView active={active} />
+    </div>
+  )
+}
+
 export function App() {
   const { t, fmt } = useI18n()
   const initApp = useAppStore((s) => s.initApp)
@@ -584,27 +597,28 @@ export function App() {
               <div className="flex min-w-0 flex-1">
                 {/* Main workspace view */}
                 <div ref={mainViewRef} className="h-full min-w-0 flex-1">
-                  <div key={activeView} className="ui-view-enter h-full w-full">
-                    {activeView === 'changes' ? (
-                      <ChangesView />
-                    ) : activeView === 'history' ? (
-                      <HistoryView />
-                    ) : activeView === 'files' ? (
-                      <FilesView key={activeRepoPath} />
-                    ) : activeView === 'stash' ? (
-                      <StashView />
-                    ) : activeView === 'reflog' ? (
-                      <ReflogView />
-                    ) : activeView === 'prs' ? (
-                      <ForgeView kind="pr" />
-                    ) : activeView === 'issues' ? (
-                      <ForgeView kind="issue" />
-                    ) : activeView === 'ci' ? (
-                      <CiView />
-                    ) : (
-                      <FileHistoryView />
-                    )}
-                  </div>
+                  <RetainedFilesView key={activeRepoPath} active={activeView === 'files'} />
+                  {activeView !== 'files' && (
+                    <div key={activeView} className="ui-view-enter h-full w-full">
+                      {activeView === 'changes' ? (
+                        <ChangesView />
+                      ) : activeView === 'history' ? (
+                        <HistoryView />
+                      ) : activeView === 'stash' ? (
+                        <StashView />
+                      ) : activeView === 'reflog' ? (
+                        <ReflogView />
+                      ) : activeView === 'prs' ? (
+                        <ForgeView kind="pr" />
+                      ) : activeView === 'issues' ? (
+                        <ForgeView kind="issue" />
+                      ) : activeView === 'ci' ? (
+                        <CiView />
+                      ) : (
+                        <FileHistoryView />
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Zone 3b: AI assistant side panel */}

@@ -176,7 +176,7 @@ interface AppState {
   setActiveView: (view: MainViewMode) => void
   openWorkingFile: (filePath: string, line?: number, endLine?: number) => Promise<void>
   detectForgeTarget: () => Promise<void>
-  selectChange: (item: SelectedChangeItem | null) => Promise<void>
+  selectChange: (item: SelectedChangeItem | null, options?: { silent?: boolean }) => Promise<void>
   reloadActiveDiff: () => Promise<void>
   toggleDiffLineSelection: (lineId: string) => void
   clearDiffLineSelection: () => void
@@ -285,6 +285,14 @@ function hasAppearanceChange(partial: Partial<AppSettings>): boolean {
   return APPEARANCE_SETTING_KEYS.some((key) => key in partial)
 }
 
+function isSameFileDiff(previous: FileDiff | null, next: FileDiff | null): boolean {
+  if (!previous || !next) return previous === next
+  const { hunks: previousHunks, ...previousMetadata } = previous
+  const { hunks: nextHunks, ...nextMetadata } = next
+  return isDeepEqualJson(previousMetadata, nextMetadata) &&
+    (Boolean(next.rawDiffHash) || isDeepEqualJson(previousHunks, nextHunks))
+}
+
 interface RepoSnapshotCacheEntry {
   status: RepoStatus | null
   refs: RepoRefs | null
@@ -293,11 +301,18 @@ interface RepoSnapshotCacheEntry {
   commitsLoaded: boolean
   hasMoreCommits: boolean
   commitLoadedLimit: number
+  selectedChange: SelectedChangeItem | null
+  activeDiff: FileDiff | null
 }
 
 const MAX_REPO_CACHE_SIZE = 20
 const repoSnapshotCache = new Map<string, RepoSnapshotCacheEntry>()
 let repoSwitchSeq = 0
+let snapshotRepoPath: string | null = null
+let statusRequestSeq = 0
+let appliedStatusSeq = 0
+let changeDiffSeq = 0
+let commitGraphSeq = 0
 let openWorkingFileSeq = 0
 let repoSwitchTimer: ReturnType<typeof setTimeout> | null = null
 let persistSwitchTimer: ReturnType<typeof setTimeout> | null = null
@@ -560,6 +575,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().selectRepository(nextActive, { immediate: true })
     } else if (!nextActive) {
       repoSwitchSeq += 1
+      snapshotRepoPath = null
       if (repoSwitchTimer) {
         clearTimeout(repoSwitchTimer)
         repoSwitchTimer = null
@@ -639,6 +655,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().selectRepository(nextActive, { immediate: true })
     } else if (!nextActive) {
       repoSwitchSeq += 1
+      snapshotRepoPath = null
       if (repoSwitchTimer) {
         clearTimeout(repoSwitchTimer)
         repoSwitchTimer = null
@@ -663,7 +680,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectRepository: async (repoPath, options) => {
     const prevState = get()
-    const prevRepoPath = prevState.settings.activeRepoPath
+    const prevRepoPath = snapshotRepoPath
     if (prevRepoPath && !isSameRepo(prevRepoPath, repoPath)) {
       saveRepoSnapshot(prevRepoPath, {
         status: prevState.status,
@@ -672,11 +689,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         commits: prevState.commits,
         commitsLoaded: commitsLoadedForRepo === normRepoKey(prevRepoPath),
         hasMoreCommits: prevState.hasMoreCommits,
-        commitLoadedLimit: prevState.commitLoadedLimit
+        commitLoadedLimit: prevState.commitLoadedLimit,
+        selectedChange: prevState.selectedChange,
+        activeDiff: prevState.diffLoading ? null : prevState.activeDiff
       })
     }
 
     const seq = ++repoSwitchSeq
+    snapshotRepoPath = repoPath
     if (repoSwitchTimer) {
       clearTimeout(repoSwitchTimer)
       repoSwitchTimer = null
@@ -715,8 +735,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       commitsLoading: false,
       commitLoadedLimit: cached ? cached.commitLoadedLimit : defaultLimit,
       hasMoreCommits: cached ? cached.hasMoreCommits : false,
-      selectedChange: null,
-      activeDiff: null,
+      selectedChange: cached?.selectedChange ?? null,
+      activeDiff: cached?.activeDiff ?? null,
       diffLoading: false,
       selectedLineIds: [],
       selectedCommitHash: null,
@@ -727,7 +747,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedStashRef: null,
       selectedStashDetail: null,
       selectedStashFile: null,
-      stashFileDiff: null
+      stashFileDiff: null,
+      reflogEntries: [],
+      reflogLoading: false
     }))
 
     // Debounce persisting activeRepoPath (and sidebar state) to disk so rapid clicks only write once
@@ -801,9 +823,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (scopeSet.has('status')) {
       tasks.push(
         (async () => {
+          const statusSeq = ++statusRequestSeq
           const res = await window.gitDesktop.getStatus(repoPath)
           if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
-          if (res.ok && res.data) {
+          if (res.ok && res.data && statusSeq > appliedStatusSeq) {
+            appliedStatusSeq = statusSeq
             const status = res.data
             // Switching back to a cached repo usually fetches exactly what is already shown: skip the
             // no-op replace so the changes list / toolbar / status bar don't re-render for nothing.
@@ -849,13 +873,16 @@ export const useAppStore = create<AppState>((set, get) => ({
               : false
 
             if (get().activeView !== 'changes' && !existsPrev) {
-              set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+              if (prev) await get().selectChange(null)
               return
             }
 
             if (existsPrev && prev) {
               const updatedUntracked = status.untracked.some((f) => f.path === prev.path)
-              await get().selectChange({ ...prev, untracked: !prev.staged && updatedUntracked })
+              await get().selectChange(
+                { ...prev, untracked: !prev.staged && updatedUntracked },
+                { silent: true }
+              )
             } else if (allUnstaged.length > 0) {
               const first = allUnstaged[0]
               await get().selectChange({
@@ -870,7 +897,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                 untracked: false
               })
             } else {
-              set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+              if (prev) await get().selectChange(null)
             }
           }
         })()
@@ -986,44 +1013,53 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ forgeTarget: null })
       return
     }
+    const seq = repoSwitchSeq
     const res = await window.gitDesktop.forgeDetectRepo(repoPath)
-    if (get().settings.activeRepoPath !== repoPath) return
+    if (seq !== repoSwitchSeq || get().settings.activeRepoPath !== repoPath) return
     const target = res.ok ? (res.data ?? null) : null
     const curView = get().activeView
-    set({
-      forgeTarget: target,
-      ...(!target && (curView === 'prs' || curView === 'issues' || curView === 'ci')
-        ? { activeView: 'changes' }
-        : {})
-    })
+    const patch: Partial<AppState> = {}
+    if (!isDeepEqualJson(target, get().forgeTarget)) patch.forgeTarget = target
+    if (!target && (curView === 'prs' || curView === 'issues' || curView === 'ci')) {
+      patch.activeView = 'changes'
+    }
+    if (Object.keys(patch).length > 0) set(patch)
   },
 
-  selectChange: async (item) => {
+  selectChange: async (item, options) => {
     const repoPath = get().settings.activeRepoPath
+    const repoSeq = repoSwitchSeq
+    const diffSeq = ++changeDiffSeq
     if (!repoPath || !item) {
-      set({ selectedChange: null, activeDiff: null, selectedLineIds: [] })
+      set({ selectedChange: null, activeDiff: null, diffLoading: false, selectedLineIds: [] })
       return
     }
-    set({ selectedChange: item, diffLoading: true, selectedLineIds: [] })
-    const res = await window.gitDesktop.getFileDiff(repoPath, item.path, {
-      staged: item.staged,
-      untracked: item.untracked,
-      ignoreWhitespace: get().settings.ignoreWhitespace,
-      contextLines: get().settings.diffContextLines
-    })
-    // Guard against stale async response (both repo switch and file switch)
-    const latest = get().selectedChange
-    if (
-      !isSameRepo(get().settings.activeRepoPath, repoPath) ||
-      latest?.path !== item.path ||
-      latest?.staged !== item.staged
-    ) {
-      return
+    const current = get().selectedChange
+    const silent = options?.silent && current?.path === item.path && current.staged === item.staged
+    if (!silent) {
+      set({ selectedChange: item, diffLoading: true, selectedLineIds: [] })
+    } else if (current?.untracked !== item.untracked) {
+      set({ selectedChange: item })
     }
-    set({
-      activeDiff: res.ok ? (res.data ?? null) : null,
-      diffLoading: false
-    })
+    const isCurrent = () =>
+      repoSeq === repoSwitchSeq && diffSeq === changeDiffSeq &&
+      isSameRepo(get().settings.activeRepoPath, repoPath)
+    try {
+      const res = await window.gitDesktop.getFileDiff(repoPath, item.path, {
+        staged: item.staged,
+        untracked: item.untracked,
+        ignoreWhitespace: get().settings.ignoreWhitespace,
+        contextLines: get().settings.diffContextLines
+      })
+      if (!isCurrent()) return
+      if (!res.ok && silent && !get().diffLoading) return
+      const next = res.ok ? (res.data ?? null) : null
+      if (!isSameFileDiff(get().activeDiff, next)) {
+        set({ activeDiff: next, selectedLineIds: [], diffLoading: false })
+      }
+    } finally {
+      if (isCurrent() && get().diffLoading) set({ diffLoading: false })
+    }
   },
 
   reloadActiveDiff: async () => {
@@ -1068,6 +1104,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const repoPath = get().settings.activeRepoPath
     if (!repoPath) return
     const seq = repoSwitchSeq
+    const graphSeq = ++commitGraphSeq
     const configuredLimit = get().settings.historyLimit
     const baseLimit = configuredLimit === 0 ? 0 : configuredLimit || 400
     const targetLimit = options?.keepLimit ? get().commitLoadedLimit : baseLimit
@@ -1080,7 +1117,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       search,
       limit: probeLimit
     })
-    if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
+    if (seq !== repoSwitchSeq || graphSeq !== commitGraphSeq ||
+        !isSameRepo(get().settings.activeRepoPath, repoPath)) return
     if (res.ok && res.data) {
       const raw = decodeCommitGraph(res.data)
       const hasMore = targetLimit > 0 && !search && raw.length > targetLimit
@@ -1089,7 +1127,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ commits, commitsLoading: false, hasMoreCommits: hasMore })
       const currentSelected = get().selectedCommitHash
       if (currentSelected && commits.some((c) => c.hash === currentSelected)) {
-        await get().selectCommit(currentSelected)
+        if (get().selectedCommitDetail?.hash !== currentSelected) {
+          await get().selectCommit(currentSelected)
+        }
       } else if (commits.length > 0) {
         await get().selectCommit(commits[0].hash)
       } else {
@@ -1097,7 +1137,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           selectedCommitHash: null,
           selectedCommitDetail: null,
           selectedCommitFile: null,
-          commitFileDiff: null
+          commitFileDiff: null,
+          commitDiffLoading: false
         })
       }
     } else {
@@ -1166,18 +1207,27 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectCommit: async (hash) => {
     const repoPath = get().settings.activeRepoPath
+    const seq = repoSwitchSeq
     if (!repoPath || !hash) {
       set({
         selectedCommitHash: null,
         selectedCommitDetail: null,
         selectedCommitFile: null,
-        commitFileDiff: null
+        commitFileDiff: null,
+        commitDiffLoading: false
       })
       return
     }
+    const previousDetail = get().selectedCommitDetail
     set({ selectedCommitHash: hash })
     const res = await window.gitDesktop.getCommitDetail(repoPath, hash)
-    if (!isSameRepo(get().settings.activeRepoPath, repoPath) || get().selectedCommitHash !== hash) {
+    const { selectedCommitHash, selectedCommitDetail } = get()
+    if (
+      seq !== repoSwitchSeq ||
+      !isSameRepo(get().settings.activeRepoPath, repoPath) ||
+      selectedCommitHash !== hash ||
+      (selectedCommitDetail !== previousDetail && selectedCommitDetail?.hash === hash)
+    ) {
       return
     }
     if (res.ok && res.data) {
@@ -1214,6 +1264,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectCommitFile: async (filePath) => {
     const repoPath = get().settings.activeRepoPath
+    const seq = repoSwitchSeq
     const hash = get().selectedCommitHash
     if (!repoPath || !hash || !filePath) {
       set({ selectedCommitFile: null, commitFileDiff: null, commitDiffLoading: false })
@@ -1228,6 +1279,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().settings.diffContextLines
     )
     if (
+      seq !== repoSwitchSeq ||
       !isSameRepo(get().settings.activeRepoPath, repoPath) ||
       get().selectedCommitFile !== filePath ||
       get().selectedCommitHash !== hash
@@ -1297,8 +1349,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadReflog: async () => {
     const repoPath = get().settings.activeRepoPath
     if (!repoPath) return
+    const seq = repoSwitchSeq
     set({ reflogLoading: true })
     const res = await window.gitDesktop.getReflog(repoPath, 180)
+    if (seq !== repoSwitchSeq || !isSameRepo(get().settings.activeRepoPath, repoPath)) return
     set({
       reflogEntries: res.ok && res.data ? res.data : [],
       reflogLoading: false

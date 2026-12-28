@@ -5,7 +5,7 @@ import {
   attachAssistantContext,
   useAssistantAvailable
 } from '@renderer/components/ai/AssistantContextAction'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
@@ -50,7 +50,13 @@ import type {
   ForgeUpdatedItem,
   ForgeUser
 } from '@shared/forge-types'
-import type { FriendlyGitError } from '@shared/error-codes'
+import {
+  describeForgeLoadError,
+  readForgeViewSnapshot,
+  saveForgeViewSnapshot,
+  useForgeViewKey,
+  type ForgeLoadError
+} from './forgeViewCache'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { LIST_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
@@ -1055,32 +1061,41 @@ const CreateIssueModal = React.memo(function CreateIssueModal({
 })
 
 export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
+  const cacheKey = useForgeViewKey(kind)
+  return <ForgeWorkspace key={cacheKey} kind={kind} cacheKey={cacheKey} />
+}
+
+function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: string }) {
   const { t, locale, fmt } = useI18n()
   // Cap = the list's maxSize
   const listPane = usePanelMinSize(LIST_PANE_MIN_PX, 24, 50)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const forgeTarget = useAppStore((s) => s.forgeTarget)
-  const forgeTokens = useAppStore((s) => s.settings.forgeTokens)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const openConfirm = useAppStore((s) => s.openConfirm)
 
-  const [stateFilter, setStateFilter] = useState<ForgeItemStateFilter>('open')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [cached] = useState(() => readForgeViewSnapshot(kind, cacheKey))
+  const [stateFilter, setStateFilter] = useState<ForgeItemStateFilter>(cached?.stateFilter ?? 'open')
+  const [debouncedSearch, setDebouncedSearch] = useState(cached?.search ?? '')
+  const queryKey = JSON.stringify([stateFilter, debouncedSearch])
+  const cachedQuery = useRef(cached ? queryKey : null)
+  const [loadedQuery, setLoadedQuery] = useState(cachedQuery.current)
   const [loadingList, setLoadingList] = useState(false)
-  const [listError, setListError] = useState<string | null>(null)
+  const [listError, setListError] = useState<ForgeLoadError | null>(null)
   /** Cursor for the next page of the current list; `null` once everything is loaded */
-  const [nextPage, setNextPage] = useState<number | null>(null)
+  const [nextPage, setNextPage] = useState<number | null>(cached?.nextPage ?? null)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
+  const [loadMoreError, setLoadMoreError] = useState<ForgeLoadError | null>(null)
 
-  const [prs, setPrs] = useState<ForgePullRequest[]>([])
-  const [issues, setIssues] = useState<ForgeIssue[]>([])
-  const [otherRefs, setOtherRefs] = useState<ForgeRefSuggestion[]>([])
-  const [otherUsers, setOtherUsers] = useState<ForgeUser[]>([])
-  const [selectedNumber, setSelectedNumber] = useState<number | null>(null)
+  const [prs, setPrs] = useState<ForgePullRequest[]>(cached?.prs ?? [])
+  const [issues, setIssues] = useState<ForgeIssue[]>(cached?.issues ?? [])
+  const [otherRefs, setOtherRefs] = useState<ForgeRefSuggestion[]>(cached?.otherRefs ?? [])
+  const [otherUsers, setOtherUsers] = useState<ForgeUser[]>(cached?.otherUsers ?? [])
+  const [otherLoaded, setOtherLoaded] = useState(cached?.otherLoaded ?? false)
+  const [selectedNumber, setSelectedNumber] = useState<number | null>(cached?.selectedNumber ?? null)
   const assistantAvailable = useAssistantAvailable()
   const assistantJump = useAppStore((s) => s.assistantForgeJump)
   const assistantFile = useRef<{ number: number; path: string } | null>(null)
@@ -1108,9 +1123,10 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   useEffect(() => setListCtxMenu(null), [kind, forgeTarget?.fullPath])
 
   const [detailLoading, setDetailLoading] = useState(false)
-  const [prDetail, setPrDetail] = useState<ForgePullRequestDetail | null>(null)
-  const [issueDetail, setIssueDetail] = useState<ForgeIssueDetail | null>(null)
-  const [prTab, setPrTab] = useState<'overview' | 'files'>('overview')
+  const [prDetail, setPrDetail] = useState<ForgePullRequestDetail | null>(cached?.prDetail ?? null)
+  const [issueDetail, setIssueDetail] = useState<ForgeIssueDetail | null>(cached?.issueDetail ?? null)
+  const [prTab, setPrTab] = useState<'overview' | 'files'>(cached?.prTab ?? 'overview')
+  const cachedDetailNumber = useRef((cached?.prDetail ?? cached?.issueDetail)?.number)
   const [checkingOutPr, setCheckingOutPr] = useState(false)
   const [updatingState, setUpdatingState] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -1128,15 +1144,24 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
     })
   }, [])
 
-  const describeListError = useCallback(
-    (error: FriendlyGitError | undefined) =>
-      error
-        ? locale === 'en-US'
-          ? `${error.titleEn} — ${error.hintEn}`
-          : `${error.titleZh}：${error.hintZh}`
-        : 'Failed to load',
-    [locale]
-  )
+  useLayoutEffect(() => {
+    if (!forgeTarget || loadedQuery !== queryKey || loadingList) return
+    saveForgeViewSnapshot(cacheKey, forgeTarget.provider, {
+      stateFilter,
+      search: debouncedSearch,
+      nextPage,
+      prs,
+      issues,
+      otherRefs,
+      otherUsers,
+      otherLoaded,
+      selectedNumber,
+      prDetail: prDetail?.number === selectedNumber ? prDetail : null,
+      issueDetail: issueDetail?.number === selectedNumber ? issueDetail : null,
+      prTab
+    })
+  }, [cacheKey, forgeTarget, loadedQuery, queryKey, loadingList, stateFilter, debouncedSearch,
+    nextPage, prs, issues, otherRefs, otherUsers, otherLoaded, selectedNumber, prDetail, issueDetail, prTab])
 
   // Bumped by every fresh (first-page) load, so a "load more" response for an older filter /
   // search is dropped instead of being appended to the new list
@@ -1146,6 +1171,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   const loadList = useCallback(async () => {
     if (!forgeTarget) return
     const seq = ++listSeqRef.current
+    setLoadedQuery(null)
     setLoadingList(true)
     setListError(null)
     setLoadingMore(false)
@@ -1161,7 +1187,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, query)
         if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setListError(describeListError(res.error))
+          setListError({ error: res.error })
           setPrs([])
           return
         }
@@ -1175,7 +1201,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         const res = await window.gitDesktop.forgeListIssues(forgeTarget, query)
         if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setListError(describeListError(res.error))
+          setListError({ error: res.error })
           setIssues([])
           return
         }
@@ -1186,10 +1212,11 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
           prev && list.some((i) => i.number === prev) ? prev : (list[0]?.number ?? null)
         )
       }
+      setLoadedQuery(queryKey)
     } finally {
       if (seq === listSeqRef.current) setLoadingList(false)
     }
-  }, [forgeTarget, kind, stateFilter, debouncedSearch, describeListError])
+  }, [forgeTarget, kind, stateFilter, debouncedSearch, queryKey])
 
   const loadMore = useCallback(async () => {
     if (!forgeTarget || nextPage === null || loadingMore || loadingList) return
@@ -1207,7 +1234,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, query)
         if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setLoadMoreError(describeListError(res.error))
+          setLoadMoreError({ error: res.error })
           return
         }
         const page = res.data
@@ -1217,7 +1244,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
         const res = await window.gitDesktop.forgeListIssues(forgeTarget, query)
         if (seq !== listSeqRef.current) return
         if (!res.ok || !res.data) {
-          setLoadMoreError(describeListError(res.error))
+          setLoadMoreError({ error: res.error })
           return
         }
         const page = res.data
@@ -1234,8 +1261,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
     debouncedSearch,
     nextPage,
     loadingMore,
-    loadingList,
-    describeListError
+    loadingList
   ])
 
   const listLength = kind === 'pr' ? prs.length : issues.length
@@ -1243,23 +1269,25 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   // too short to fill the panel, and a page that came back empty (all of it filtered out)
   const maybeLoadMore = useCallback(() => {
     const el = listScrollRef.current
-    if (!el || nextPage === null || loadingList || loadingMore || loadMoreError) return
+    if (!el || loadedQuery !== queryKey || nextPage === null || loadingList || loadingMore || loadMoreError) return
     if (el.scrollHeight - el.scrollTop - el.clientHeight < FORGE_LOAD_MORE_THRESHOLD) {
       void loadMore()
     }
-  }, [nextPage, loadingList, loadingMore, loadMoreError, loadMore])
+  }, [loadedQuery, queryKey, nextPage, loadingList, loadingMore, loadMoreError, loadMore])
 
   useEffect(() => {
     maybeLoadMore()
   }, [maybeLoadMore, listLength])
 
   useEffect(() => {
+    if (cachedQuery.current === queryKey) return
+    cachedQuery.current = null
     setSelectedNumber(null)
     setPrDetail(null)
     setIssueDetail(null)
     setPrTab('overview')
     void loadList()
-  }, [loadList, forgeTokens])
+  }, [loadList, queryKey])
 
   useEffect(() => {
     const context = assistantJump?.context
@@ -1287,6 +1315,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
   // Silently preload the counterpart list (Issues when viewing PRs, PRs when viewing Issues)
   // so `#` autocomplete suggests both PRs & Issues and `@` includes broader repo participants.
   useEffect(() => {
+    if (otherLoaded) return
     if (!forgeTarget) {
       setOtherRefs([])
       setOtherUsers([])
@@ -1302,6 +1331,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
           list.map((i) => ({ kind: 'issue', number: i.number, title: i.title, state: i.state }))
         )
         setOtherUsers(list.map((i) => i.author))
+        setOtherLoaded(true)
       } else {
         const res = await window.gitDesktop.forgeListPullRequests(forgeTarget, { state: 'all', perPage: 30 })
         if (cancelled || !res.ok || !res.data) return
@@ -1316,18 +1346,22 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
           }))
         )
         setOtherUsers(list.map((p) => p.author))
+        setOtherLoaded(true)
       }
     }
     void run()
     return () => {
       cancelled = true
     }
-  }, [forgeTarget, kind, forgeTokens])
+  }, [otherLoaded, forgeTarget, kind])
 
   useEffect(() => {
+    if (cachedDetailNumber.current === selectedNumber) return
+    cachedDetailNumber.current = undefined
     if (!forgeTarget || selectedNumber === null) {
       setPrDetail(null)
       setIssueDetail(null)
+      setDetailLoading(false)
       return
     }
     let cancelled = false
@@ -1751,6 +1785,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
             debounceMs={260}
             inlineClassName="max-w-[300px]"
             onDebouncedChange={setDebouncedSearch}
+            initialValue={cached?.search}
           />
 
           <Button size="sm" onClick={() => void loadList()} disabled={loadingList} title={t.forge.refresh}>
@@ -1799,7 +1834,7 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
               ) : listError ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <AlertCircle className="h-7 w-7 text-status-modified" />
-                  <p className="text-xs text-fg-secondary leading-relaxed">{listError}</p>
+                  <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(listError, locale)}</p>
                   <Button size="sm" variant="primary" onClick={openForgeSettings}>
                     <KeyRound className="h-3.5 w-3.5" />
                     {t.forge.goToForgeSettings}
@@ -1899,8 +1934,8 @@ export function ForgeView({ kind }: { kind: 'pr' | 'issue' }) {
                     </span>
                   ) : loadMoreError ? (
                     <>
-                      <span className="min-w-0 truncate" title={loadMoreError}>
-                        {loadMoreError}
+                      <span className="min-w-0 truncate" title={describeForgeLoadError(loadMoreError, locale)}>
+                        {describeForgeLoadError(loadMoreError, locale)}
                       </span>
                       <Button size="xs" onClick={() => void loadMore()}>
                         {t.forge.retry}

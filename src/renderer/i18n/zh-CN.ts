@@ -133,6 +133,7 @@ export const zhCN = {
     revertingBanner: '当前正处于撤销提交 (Revert) 冲突状态，解决冲突后提交，或点击中止。'
   },
   diff: {
+    loading: '正在加载差异…',
     splitView: '并排对比',
     unifiedView: '统一视图',
     ignoreWhitespace: '忽略空白符',

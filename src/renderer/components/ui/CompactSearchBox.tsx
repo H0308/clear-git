@@ -14,17 +14,19 @@ export const CompactSearchBox = React.memo(function CompactSearchBox({
   placeholder,
   debounceMs,
   maxLength = 500,
+  initialValue = '',
   inlineClassName,
   onDebouncedChange
 }: {
   placeholder: string
   debounceMs: number
   maxLength?: number
+  initialValue?: string
   /** Width limits of the inline field, e.g. `max-w-[300px]` */
   inlineClassName?: string
   onDebouncedChange: (value: string) => void
 }) {
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(initialValue)
   /** Toggle button rect while the floating panel is open */
   const [anchor, setAnchor] = useState<DOMRect | null>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)

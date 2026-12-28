@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { aiRepoKey, assistantForgeKey, type AiAssistantContext } from '@shared/ai-types'
 import {
@@ -37,7 +37,13 @@ import type {
   ForgeCiStatus,
   ForgeCiStatusFilter
 } from '@shared/forge-types'
-import type { FriendlyGitError } from '@shared/error-codes'
+import {
+  describeForgeLoadError,
+  readForgeViewSnapshot,
+  saveForgeViewSnapshot,
+  useForgeViewKey,
+  type ForgeLoadError
+} from './forgeViewCache'
 import { parseCiLogLines } from '@shared/ci-log'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
@@ -205,34 +211,45 @@ const CiLogViewer = React.memo(function CiLogViewer({
 })
 
 export function CiView() {
+  const cacheKey = useForgeViewKey('ci')
+  return <CiWorkspace key={cacheKey} cacheKey={cacheKey} />
+}
+
+function CiWorkspace({ cacheKey }: { cacheKey: string }) {
   const { t, locale, fmt } = useI18n()
   // Cap = the list's maxSize
   const listPane = usePanelMinSize(LIST_PANE_MIN_PX, 24, 50)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const forgeTarget = useAppStore((s) => s.forgeTarget)
-  const forgeTokens = useAppStore((s) => s.settings.forgeTokens)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const pushToast = useAppStore((s) => s.pushToast)
 
-  const [statusFilter, setStatusFilter] = useState<ForgeCiStatusFilter>('all')
-  const [branch, setBranch] = useState('')
-  const [runs, setRuns] = useState<ForgeCiRun[]>([])
+  const [cached] = useState(() => readForgeViewSnapshot('ci', cacheKey))
+  const [statusFilter, setStatusFilter] = useState<ForgeCiStatusFilter>(cached?.statusFilter ?? 'all')
+  const [branch, setBranch] = useState(cached?.branch ?? '')
+  const queryKey = JSON.stringify([statusFilter, branch])
+  const cachedQuery = useRef(cached ? queryKey : null)
+  const [loadedQuery, setLoadedQuery] = useState(cachedQuery.current)
+  const [runs, setRuns] = useState<ForgeCiRun[]>(cached?.runs ?? [])
   const [loadingList, setLoadingList] = useState(false)
-  const [listError, setListError] = useState<string | null>(null)
-  const [nextPage, setNextPage] = useState<number | null>(null)
+  const [listError, setListError] = useState<ForgeLoadError | null>(null)
+  const [nextPage, setNextPage] = useState<number | null>(cached?.nextPage ?? null)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
+  const [loadMoreError, setLoadMoreError] = useState<ForgeLoadError | null>(null)
 
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
-  const [detail, setDetail] = useState<ForgeCiRunDetail | null>(null)
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(cached?.selectedRunId ?? null)
+  const [detail, setDetail] = useState<ForgeCiRunDetail | null>(cached?.detail ?? null)
   const [detailLoading, setDetailLoading] = useState(false)
-  const [detailError, setDetailError] = useState<string | null>(null)
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
-  const [log, setLog] = useState<ForgeCiJobLog | null>(null)
+  const [detailError, setDetailError] = useState<ForgeLoadError | null>(null)
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(cached?.selectedJobId ?? null)
+  const [jobLog, setJobLog] = useState<{ jobId: string; log: ForgeCiJobLog } | null>(cached?.jobLog ?? null)
+  const log = jobLog?.jobId === selectedJobId ? jobLog?.log ?? null : null
   const [logLoading, setLogLoading] = useState(false)
-  const [logError, setLogError] = useState<string | null>(null)
+  const [logError, setLogError] = useState<ForgeLoadError | null>(null)
   const [pendingAction, setPendingAction] = useState<ForgeCiRunAction | null>(null)
+  const cachedDetailId = useRef(cached?.detail?.id)
+  const cachedLogJobId = useRef(cached?.jobLog?.jobId)
 
   const listSeqRef = useRef(0)
   const listScrollRef = useRef<HTMLDivElement>(null)
@@ -272,19 +289,26 @@ export function CiView() {
 
   const apiSupported = Boolean(forgeTarget?.ciApiSupported)
 
-  const describeError = useCallback(
-    (error: FriendlyGitError | undefined) =>
-      error
-        ? locale === 'en-US'
-          ? `${error.titleEn} — ${error.hintEn}`
-          : `${error.titleZh}：${error.hintZh}`
-        : 'Failed to load',
-    [locale]
-  )
+  useLayoutEffect(() => {
+    if (!forgeTarget || loadedQuery !== queryKey || loadingList) return
+    const currentDetail = detail?.id === selectedRunId ? detail : null
+    saveForgeViewSnapshot(cacheKey, forgeTarget.provider, {
+      statusFilter,
+      branch,
+      nextPage,
+      runs,
+      selectedRunId,
+      detail: currentDetail,
+      selectedJobId: currentDetail ? selectedJobId : null,
+      jobLog: currentDetail && jobLog?.jobId === selectedJobId ? jobLog : null
+    })
+  }, [cacheKey, forgeTarget, loadedQuery, queryKey, loadingList, statusFilter, branch, nextPage,
+    runs, selectedRunId, detail, selectedJobId, jobLog])
 
   const loadList = useCallback(async () => {
     if (!forgeTarget || !apiSupported) return
     const seq = ++listSeqRef.current
+    setLoadedQuery(null)
     setLoadingList(true)
     setListError(null)
     setLoadingMore(false)
@@ -298,7 +322,7 @@ export function CiView() {
       })
       if (seq !== listSeqRef.current) return
       if (!res.ok || !res.data) {
-        setListError(describeError(res.error))
+        setListError({ error: res.error })
         setRuns([])
         return
       }
@@ -308,10 +332,11 @@ export function CiView() {
       setSelectedRunId((prev) =>
         prev && list.some((r) => r.id === prev) ? prev : (list[0]?.id ?? null)
       )
+      setLoadedQuery(queryKey)
     } finally {
       if (seq === listSeqRef.current) setLoadingList(false)
     }
-  }, [forgeTarget, apiSupported, statusFilter, branch, describeError])
+  }, [forgeTarget, apiSupported, statusFilter, branch, queryKey])
 
   const loadMore = useCallback(async () => {
     if (!forgeTarget || nextPage === null || loadingMore || loadingList) return
@@ -327,7 +352,7 @@ export function CiView() {
       })
       if (seq !== listSeqRef.current) return
       if (!res.ok || !res.data) {
-        setLoadMoreError(describeError(res.error))
+        setLoadMoreError({ error: res.error })
         return
       }
       const page = res.data
@@ -339,24 +364,26 @@ export function CiView() {
     } finally {
       if (seq === listSeqRef.current) setLoadingMore(false)
     }
-  }, [forgeTarget, statusFilter, branch, nextPage, loadingMore, loadingList, describeError])
+  }, [forgeTarget, statusFilter, branch, nextPage, loadingMore, loadingList])
 
   const maybeLoadMore = useCallback(() => {
     const el = listScrollRef.current
-    if (!el || nextPage === null || loadingList || loadingMore || loadMoreError) return
+    if (!el || loadedQuery !== queryKey || nextPage === null || loadingList || loadingMore || loadMoreError) return
     if (el.scrollHeight - el.scrollTop - el.clientHeight < CI_LOAD_MORE_THRESHOLD) {
       void loadMore()
     }
-  }, [nextPage, loadingList, loadingMore, loadMoreError, loadMore])
+  }, [loadedQuery, queryKey, nextPage, loadingList, loadingMore, loadMoreError, loadMore])
 
   useEffect(() => {
     maybeLoadMore()
   }, [maybeLoadMore, runs.length])
 
   useEffect(() => {
+    if (cachedQuery.current === queryKey) return
+    cachedQuery.current = null
     setSelectedRunId(null)
     void loadList()
-  }, [loadList, forgeTokens])
+  }, [loadList, queryKey])
 
   useEffect(() => {
     const context = assistantJump?.context
@@ -384,7 +411,7 @@ export function CiView() {
         if (!res.ok || !res.data) {
           if (!silent) {
             setDetail(null)
-            setDetailError(describeError(res.error))
+            setDetailError({ error: res.error })
           }
           return
         }
@@ -398,16 +425,20 @@ export function CiView() {
         if (!silent && selectedRunIdRef.current === runId) setDetailLoading(false)
       }
     },
-    [forgeTarget, describeError]
+    [forgeTarget]
   )
 
   useEffect(() => {
+    if (cachedDetailId.current === selectedRunId) return
+    cachedDetailId.current = undefined
+    cachedLogJobId.current = undefined
     setDetail(null)
     setDetailError(null)
     setSelectedJobId(null)
-    setLog(null)
+    setJobLog(null)
     setLogError(null)
     if (selectedRunId) void loadDetail(selectedRunId, false)
+    else setDetailLoading(false)
   }, [selectedRunId, loadDetail])
 
   const detailActive = detail ? isActiveStatus(detail.status) : false
@@ -428,16 +459,16 @@ export function CiView() {
         const res = await window.gitDesktop.forgeGetCiJobLog(forgeTarget, jobId)
         if (seq !== logSeqRef.current) return
         if (!res.ok || !res.data) {
-          setLog(null)
-          setLogError(describeError(res.error))
+          setJobLog(null)
+          setLogError({ error: res.error })
           return
         }
-        setLog(res.data)
+        setJobLog({ jobId, log: res.data })
       } finally {
         if (seq === logSeqRef.current) setLogLoading(false)
       }
     },
-    [forgeTarget, describeError]
+    [forgeTarget]
   )
 
   // No log to fetch yet: a queued job has not started on any forge, and GitHub only serves
@@ -448,11 +479,16 @@ export function CiView() {
     (selectedJobStatus === 'in_progress' && forgeTarget?.provider === 'github')
 
   useEffect(() => {
-    setLog(null)
+    if (cachedLogJobId.current === selectedJobId && !logPending) return
+    cachedLogJobId.current = undefined
+    setJobLog(null)
     setLogError(null)
     setLogJump(null)
     if (selectedJobId && !logPending) void loadLog(selectedJobId)
-    else logSeqRef.current += 1
+    else {
+      logSeqRef.current += 1
+      setLogLoading(false)
+    }
   }, [selectedJobId, logPending, loadLog])
 
   const handleAction = async (action: ForgeCiRunAction) => {
@@ -566,6 +602,7 @@ export function CiView() {
               maxLength={255}
               inlineClassName="max-w-[260px]"
               onDebouncedChange={setBranch}
+              initialValue={cached?.branch}
             />
             <Button size="sm" onClick={() => void loadList()} disabled={loadingList} title={t.ci.refresh}>
               <RefreshCw className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')} />
@@ -629,7 +666,7 @@ export function CiView() {
               ) : listError ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <AlertCircle className="h-7 w-7 text-status-modified" />
-                  <p className="text-xs text-fg-secondary leading-relaxed">{listError}</p>
+                  <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(listError, locale)}</p>
                   <Button size="sm" variant="primary" onClick={() => setSettingsModalOpen(true, 'forge')}>
                     <KeyRound className="h-3.5 w-3.5" />
                     {t.forge.goToForgeSettings}
@@ -690,8 +727,8 @@ export function CiView() {
                     </span>
                   ) : loadMoreError ? (
                     <>
-                      <span className="min-w-0 truncate" title={loadMoreError}>
-                        {loadMoreError}
+                      <span className="min-w-0 truncate" title={describeForgeLoadError(loadMoreError, locale)}>
+                        {describeForgeLoadError(loadMoreError, locale)}
                       </span>
                       <Button size="xs" onClick={() => void loadMore()}>
                         {t.forge.retry}
@@ -721,7 +758,7 @@ export function CiView() {
             ) : detailError ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                 <AlertCircle className="h-7 w-7 text-status-modified" />
-                <p className="text-xs text-fg-secondary leading-relaxed">{detailError}</p>
+                <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(detailError, locale)}</p>
                 {selectedRunId && (
                   <Button size="sm" onClick={() => void loadDetail(selectedRunId, false)}>
                     {t.forge.retry}
@@ -966,7 +1003,7 @@ export function CiView() {
                         ) : logError ? (
                           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                             <AlertCircle className="h-6 w-6 text-status-modified" />
-                            <p className="text-xs text-fg-secondary leading-relaxed">{logError}</p>
+                            <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(logError, locale)}</p>
                             <Button size="sm" onClick={() => void loadLog(selectedJob.id)}>
                               {t.forge.retry}
                             </Button>

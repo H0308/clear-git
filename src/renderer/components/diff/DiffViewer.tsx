@@ -187,6 +187,7 @@ export const DiffViewer = React.memo(function DiffViewer({
   const clearDiffLineSelection = useAppStore((s) => s.clearDiffLineSelection)
 
   const [expandedCollapsed, setExpandedCollapsed] = useState<Record<string, boolean>>({})
+  const [showLoading, setShowLoading] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const selectedSet = useMemo(() => new Set(selectedLineIds), [selectedLineIds])
 
@@ -376,12 +377,34 @@ export const DiffViewer = React.memo(function DiffViewer({
     virtualizer.measure()
   }, [lineHeightPx, diffViewMode, wordWrap, diff?.path, virtualizer])
 
-  if (loading) {
+  const diffFileKey = diff ? `${staged ? 'S' : 'U'}:${diff.path}:${diff.oldPath ?? ''}` : null
+  const prevDiffFileKeyRef = useRef<string | null>(diffFileKey)
+  useEffect(() => {
+    if (loading) return
+    if (prevDiffFileKeyRef.current !== diffFileKey) {
+      prevDiffFileKeyRef.current = diffFileKey
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0
+        scrollRef.current.scrollLeft = 0
+      }
+    }
+  }, [diffFileKey, loading])
+
+  useEffect(() => {
+    if (!loading) {
+      setShowLoading(false)
+      return
+    }
+    const timer = setTimeout(() => setShowLoading(true), 140)
+    return () => clearTimeout(timer)
+  }, [loading])
+
+  if (loading && !diff) {
     return (
       <div className="flex h-full items-center justify-center bg-bg-app text-xs text-fg-muted">
         <div className="flex items-center gap-2">
           <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-border-strong border-t-accent" />
-          <span>Loading diff...</span>
+          <span>{t.diff.loading}</span>
         </div>
       </div>
     )
@@ -427,11 +450,12 @@ export const DiffViewer = React.memo(function DiffViewer({
         )}
       </div>
 
-      {( (interactive && diff && assistantAvailable) || (canPatch && onHunkAction) ) && (
+      {((interactive && diff && assistantAvailable) || (canPatch && onHunkAction)) && (
         <div className="flex items-center gap-1 shrink-0 font-sans">
           {interactive && diff && assistantAvailable && (
             <button
               type="button"
+              disabled={loading}
               title={t.ai.attachContext}
               onClick={() =>
                 attachAssistantContext(
@@ -441,7 +465,10 @@ export const DiffViewer = React.memo(function DiffViewer({
                     .join('\n')
                 )
               }
-              className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover"
+              className={cn(
+                'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover disabled:pointer-events-none',
+                loading && showLoading && 'opacity-50'
+              )}
             >
               <Bot className="h-3 w-3 shrink-0 text-accent" />
               <span className="diff-hunk-btn-label">{t.ai.askAi}</span>
@@ -450,9 +477,13 @@ export const DiffViewer = React.memo(function DiffViewer({
           {canPatch && onHunkAction && (staged ? (
             <button
               type="button"
+              disabled={loading}
               title={t.diff.unstageHunk}
               onClick={() => onHunkAction('unstage', hunk.index)}
-              className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover"
+              className={cn(
+                'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-border-default bg-bg-elevated px-1.5 text-[11px] font-medium text-fg-primary hover:bg-bg-hover disabled:pointer-events-none',
+                loading && showLoading && 'opacity-50'
+              )}
             >
               <Minus className="h-3 w-3 shrink-0 text-status-modified" />
               <span className="diff-hunk-btn-label">{t.diff.unstageHunk}</span>
@@ -461,18 +492,26 @@ export const DiffViewer = React.memo(function DiffViewer({
             <>
               <button
                 type="button"
+                disabled={loading}
                 title={t.diff.stageHunk}
                 onClick={() => onHunkAction('stage', hunk.index)}
-                className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-status-added/35 bg-status-addedBg px-1.5 text-[11px] font-medium text-status-added hover:brightness-110"
+                className={cn(
+                  'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-status-added/35 bg-status-addedBg px-1.5 text-[11px] font-medium text-status-added hover:brightness-110 disabled:pointer-events-none',
+                  loading && showLoading && 'opacity-50'
+                )}
               >
                 <Plus className="h-3 w-3 shrink-0" />
                 <span className="diff-hunk-btn-label">{t.diff.stageHunk}</span>
               </button>
               <button
                 type="button"
+                disabled={loading}
                 title={t.diff.discardHunk}
                 onClick={() => onHunkAction('discard', hunk.index)}
-                className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-status-deleted/30 bg-status-deletedBg px-1.5 text-[11px] font-medium text-status-deleted hover:brightness-110"
+                className={cn(
+                  'inline-flex h-5 items-center gap-1 whitespace-nowrap rounded border border-status-deleted/30 bg-status-deletedBg px-1.5 text-[11px] font-medium text-status-deleted hover:brightness-110 disabled:pointer-events-none',
+                  loading && showLoading && 'opacity-50'
+                )}
               >
                 <RotateCcw className="h-3 w-3 shrink-0" />
                 <span className="diff-hunk-btn-label">{t.diff.discardHunk}</span>
@@ -485,7 +524,7 @@ export const DiffViewer = React.memo(function DiffViewer({
   )
 
   return (
-    <div className="diff-pane-container flex h-full flex-col bg-bg-app min-w-0">
+    <div className="diff-pane-container flex h-full flex-col bg-bg-app min-w-0" aria-busy={loading}>
       {/* Diff Header Bar */}
       <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border-subtle bg-bg-sidebar/60 px-3">
         <div className="flex items-center gap-2 min-w-0">
@@ -503,6 +542,13 @@ export const DiffViewer = React.memo(function DiffViewer({
 
         {/* Diff View Controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {loading && showLoading && (
+            <span
+              role="status"
+              aria-label={t.diff.loading}
+              className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-border-strong border-t-accent"
+            />
+          )}
           <OpenWorkingFileButton path={diff.path} />
           {/* Split / Unified switcher */}
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5">
@@ -605,6 +651,7 @@ export const DiffViewer = React.memo(function DiffViewer({
             {diff && assistantAvailable && (
               <Button
                 size="xs"
+                disabled={loading}
                 title={t.ai.attachContext}
                 onClick={() =>
                   attachAssistantContext(
@@ -634,6 +681,7 @@ export const DiffViewer = React.memo(function DiffViewer({
               <Button
                 size="xs"
                 variant="primary"
+                disabled={loading}
                 onClick={() => onLinesAction('unstage', selectedByHunk)}
               >
                 <Minus className="h-3 w-3" />
@@ -644,6 +692,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                 <Button
                   size="xs"
                   variant="primary"
+                  disabled={loading}
                   onClick={() => onLinesAction('stage', selectedByHunk)}
                 >
                   <Plus className="h-3 w-3" />
@@ -652,6 +701,7 @@ export const DiffViewer = React.memo(function DiffViewer({
                 <Button
                   size="xs"
                   variant="danger"
+                  disabled={loading}
                   onClick={() => onLinesAction('discard', selectedByHunk)}
                 >
                   <RotateCcw className="h-3 w-3" />
@@ -805,10 +855,12 @@ export const DiffViewer = React.memo(function DiffViewer({
                         >
                           {/* Selection checkbox gutter for changed lines */}
                           <div
-                            onClick={() => canPatch && isChanged && toggleDiffLineSelection(line.id)}
+                            onClick={() =>
+                              !loading && canPatch && isChanged && toggleDiffLineSelection(line.id)
+                            }
                             className={cn(
                               'diff-gutter select-none flex w-6 shrink-0 items-center justify-center border-r border-border-subtle',
-                              canPatch && isChanged && 'cursor-pointer hover:bg-bg-hover'
+                              !loading && canPatch && isChanged && 'cursor-pointer hover:bg-bg-hover'
                             )}
                           >
                             {canPatch && isChanged && (
@@ -869,11 +921,18 @@ export const DiffViewer = React.memo(function DiffViewer({
                           >
                             <div
                               onClick={() =>
-                                canPatch && left && leftChanged && toggleDiffLineSelection(left.id)
+                                !loading &&
+                                canPatch &&
+                                left &&
+                                leftChanged &&
+                                toggleDiffLineSelection(left.id)
                               }
                               className={cn(
                                 'diff-gutter select-none flex w-6 shrink-0 items-center justify-center border-r border-border-subtle',
-                                canPatch && leftChanged && 'cursor-pointer hover:bg-bg-hover'
+                                !loading &&
+                                  canPatch &&
+                                  leftChanged &&
+                                  'cursor-pointer hover:bg-bg-hover'
                               )}
                             >
                               {canPatch && leftChanged && (
@@ -913,11 +972,18 @@ export const DiffViewer = React.memo(function DiffViewer({
                           >
                             <div
                               onClick={() =>
-                                canPatch && right && rightChanged && toggleDiffLineSelection(right.id)
+                                !loading &&
+                                canPatch &&
+                                right &&
+                                rightChanged &&
+                                toggleDiffLineSelection(right.id)
                               }
                               className={cn(
                                 'diff-gutter select-none flex w-6 shrink-0 items-center justify-center border-r border-border-subtle',
-                                canPatch && rightChanged && 'cursor-pointer hover:bg-bg-hover'
+                                !loading &&
+                                  canPatch &&
+                                  rightChanged &&
+                                  'cursor-pointer hover:bg-bg-hover'
                               )}
                             >
                               {canPatch && rightChanged && (

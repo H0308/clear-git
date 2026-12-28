@@ -136,6 +136,7 @@ export const enUS: TranslationSchema = {
     revertingBanner: 'Revert conflict in progress. Resolve conflicts or abort.'
   },
   diff: {
+    loading: 'Loading diff…',
     splitView: 'Side-by-side',
     unifiedView: 'Unified',
     ignoreWhitespace: 'Ignore Whitespace',

@@ -41,6 +41,7 @@ import {
   type ColorThemeId,
   type CommitActionMode,
   type CustomColorSeeds,
+  type ForgeTokensConfig,
   type MonoFontPreset,
   type RepoColorStyle,
   type TerminalPreference,
@@ -219,6 +220,56 @@ function formatIsoTime(iso: string, locale: string, includeTime = false): string
       })
 }
 
+const ForgeCredentialInput = memo(function ForgeCredentialInput({
+  field,
+  value,
+  type,
+  placeholder,
+  className,
+  onCommit
+}: {
+  field: keyof ForgeTokensConfig
+  value: string
+  type: 'text' | 'password'
+  placeholder: string
+  className: string
+  onCommit: (field: keyof ForgeTokensConfig, value: string) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  const pending = useRef<string | null>(null)
+  const commitDraft = useCallback(() => {
+    if (pending.current === null) return
+    const next = pending.current
+    pending.current = null
+    onCommit(field, next)
+  }, [field, onCommit])
+
+  useEffect(() => {
+    if (pending.current === null) setDraft(value)
+  }, [value])
+  useEffect(() => commitDraft, [commitDraft])
+  return (
+    <input
+      type={type}
+      value={draft}
+      maxLength={4096}
+      placeholder={placeholder}
+      className={className}
+      onChange={(event) => {
+        pending.current = event.currentTarget.value
+        setDraft(event.currentTarget.value)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commitDraft()
+        }
+      }}
+      onBlur={commitDraft}
+    />
+  )
+})
+
 export function SettingsModal() {
   const { t, fmt, locale } = useI18n()
   const open = useAppStore((s) => s.settingsModalOpen)
@@ -231,6 +282,12 @@ export function SettingsModal() {
   const reloadActiveDiff = useAppStore((s) => s.reloadActiveDiff)
   const loadCommitGraph = useAppStore((s) => s.loadCommitGraph)
   const detectForgeTarget = useAppStore((s) => s.detectForgeTarget)
+  const commitForgeCredential = useCallback(async (field: keyof ForgeTokensConfig, value: string) => {
+    const tokens = useAppStore.getState().settings.forgeTokens
+    if (tokens[field] === value) return
+    await updateSettings({ forgeTokens: { ...tokens, [field]: value } })
+    if (field === 'gitlabHosts') await detectForgeTarget()
+  }, [updateSettings, detectForgeTarget])
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const pushToast = useAppStore((s) => s.pushToast)
   const setOnboardingModalOpen = useAppStore((s) => s.setOnboardingModalOpen)
@@ -1745,7 +1802,8 @@ export function SettingsModal() {
                             onClick={async () => {
                               setTestingForge(item.id)
                               try {
-                                const res = await window.gitDesktop.forgeTestAuth(item.id, val)
+                                const token = useAppStore.getState().settings.forgeTokens[item.field]
+                                const res = await window.gitDesktop.forgeTestAuth(item.id, token)
                                 setForgeStatusMsg((prev) => ({
                                   ...prev,
                                   [item.id]: {
@@ -1769,18 +1827,11 @@ export function SettingsModal() {
                         <p className="text-2xs text-fg-muted leading-relaxed">{item.desc}</p>
 
                         <div className="relative">
-                          <input
+                          <ForgeCredentialInput
+                            field={item.field}
                             type={isVisible ? 'text' : 'password'}
                             value={val}
-                            onChange={(e) => {
-                              const nextVal = e.target.value
-                              void updateSettings({
-                                forgeTokens: {
-                                  ...(settings.forgeTokens ?? DEFAULT_SETTINGS.forgeTokens),
-                                  [item.field]: nextVal
-                                }
-                              })
-                            }}
+                            onCommit={commitForgeCredential}
                             placeholder={t.settings.forgeTokenPlaceholder}
                             className="w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 pr-8 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
                           />
@@ -1804,18 +1855,11 @@ export function SettingsModal() {
                             <label className="block text-2xs font-medium text-fg-secondary mb-1">
                               {t.settings.forgeGitlabHostsLabel}
                             </label>
-                            <input
+                            <ForgeCredentialInput
+                              field="gitlabHosts"
                               type="text"
                               value={tokens.gitlabHosts ?? ''}
-                              onChange={(e) => {
-                                const nextHosts = e.target.value
-                                void updateSettings({
-                                  forgeTokens: {
-                                    ...(settings.forgeTokens ?? DEFAULT_SETTINGS.forgeTokens),
-                                    gitlabHosts: nextHosts
-                                  }
-                                }).then(() => detectForgeTarget())
-                              }}
+                              onCommit={commitForgeCredential}
                               placeholder={t.settings.forgeGitlabHostsPlaceholder}
                               className="w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
                             />
