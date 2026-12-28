@@ -895,24 +895,24 @@ const MessageView = React.memo(function MessageView({
               type="button"
               size="xs"
               variant="ghost"
-              className="h-5 w-5 p-0 text-fg-muted hover:text-fg-primary"
+              className="w-6 px-0"
               title={t.ai.copyMessage}
               aria-label={t.ai.copyMessage}
               onClick={() => void copyUserMessage()}
             >
-              <Copy className="h-3 w-3" aria-hidden="true" />
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
             {!planDisabled && (
               <Button
                 type="button"
                 size="xs"
                 variant="ghost"
-                className="h-5 w-5 p-0 text-fg-muted hover:text-fg-primary"
+                className="w-6 px-0"
                 title={t.ai.assistantEdit}
                 aria-label={t.ai.assistantEdit}
                 onClick={() => setEditing(message.content)}
               >
-                <Pencil className="h-3 w-3" aria-hidden="true" />
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
           </div>
@@ -998,6 +998,7 @@ const MessageView = React.memo(function MessageView({
               type="button"
               size="xs"
               variant="ghost"
+              className="w-6 px-0"
               onClick={() => onResend('', '')}
               title={t.ai.regenerate}
               aria-label={t.ai.regenerate}

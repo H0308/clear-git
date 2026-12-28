@@ -21,6 +21,7 @@ export function CopyAiReplyButton({ text }: { text: string }) {
       type="button"
       size="xs"
       variant="ghost"
+      className="w-6 px-0"
       onClick={copy}
       title={t.ai.copyReply}
       aria-label={t.ai.copyReply}

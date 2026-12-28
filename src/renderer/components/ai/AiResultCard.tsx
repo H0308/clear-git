@@ -55,23 +55,38 @@ export const AiResultCard = React.memo(function AiResultCard({
         </span>
         <span className="flex shrink-0 items-center gap-0.5">
           {!state.running && text && onContinueInAssistant && (
-            <Button size="xs" variant="ghost" title={t.ai.continueInAssistant} aria-label={t.ai.continueInAssistant}
-              onClick={() => onContinueInAssistant(text)}><Sparkles className="h-3 w-3" /></Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="w-6 px-0"
+              title={t.ai.continueInAssistant}
+              aria-label={t.ai.continueInAssistant}
+              onClick={() => onContinueInAssistant(text)}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+            </Button>
           )}
           {copyable && text && <CopyAiReplyButton text={text} />}
           {state.running ? (
-            <Button size="xs" variant="ghost" onClick={onStop} title={t.ai.stop}>
-              <Square className="h-3 w-3" />
+            <Button size="xs" variant="ghost" onClick={onStop}>
+              <Square className="h-3.5 w-3.5 shrink-0" />
               {t.ai.stop}
             </Button>
           ) : (
-            <Button size="xs" variant="ghost" onClick={onRegenerate} title={t.ai.regenerate}>
-              <RotateCw className="h-3 w-3" />
+            <Button size="xs" variant="ghost" onClick={onRegenerate}>
+              <RotateCw className="h-3.5 w-3.5 shrink-0" />
               {t.ai.regenerate}
             </Button>
           )}
           {onClose && (
-            <Button size="xs" variant="ghost" onClick={onClose} title={t.ai.close}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="w-6 px-0"
+              onClick={onClose}
+              title={t.ai.close}
+              aria-label={t.ai.close}
+            >
               <X className="h-3.5 w-3.5" />
             </Button>
           )}

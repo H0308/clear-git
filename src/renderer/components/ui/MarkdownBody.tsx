@@ -10,10 +10,12 @@ import {
   Lightbulb,
   MessageSquareWarning,
   OctagonAlert,
+  Terminal,
   X
 } from 'lucide-react'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { cn } from '@renderer/utils/cn'
+import { Button } from './primitives'
 
 const REMARK_PLUGINS = [remarkGfm]
 
@@ -83,32 +85,32 @@ const MarkdownCodeBlock = React.memo(function MarkdownCodeBlock({
 
   return (
     <div className="group relative my-2 overflow-hidden rounded-lg border border-border-subtle bg-bg-sidebar">
-      <div className="flex h-7 items-center justify-between border-b border-border-subtle bg-bg-sidebar/80 px-3">
-        <span className="font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle select-none">
+      <div className="flex h-7 items-center justify-between gap-2 border-b border-border-subtle bg-bg-sidebar/80 px-3">
+        <span className="min-w-0 truncate font-mono text-[10.5px] uppercase tracking-wider text-fg-subtle select-none">
           {displayLang || 'code'}
         </span>
-        {onTerminalCommand && /^(shell|bash|sh|zsh|pwsh|powershell|ps1)$/.test(displayLang) &&
-          rawCode.trim() && !/[\x00-\x1f\x7f-\x9f]/.test(rawCode) && (
-            <button type="button" className="ml-auto px-1.5 text-2xs text-accent hover:underline"
-              onClick={() => onTerminalCommand(rawCode)}>{t.ai.assistantInsertTerminal}</button>
-          )}
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-fg-muted hover:bg-bg-hover hover:text-fg-primary transition-colors select-none"
-        >
-          {copied ? (
-            <>
-              <Check className="h-3 w-3 text-status-added" />
-              <span className="text-status-added">{locale === 'en-US' ? 'Copied' : '已复制'}</span>
-            </>
-          ) : (
-            <>
-              <Copy className="h-3 w-3" />
-              <span>{locale === 'en-US' ? 'Copy' : '复制'}</span>
-            </>
-          )}
-        </button>
+        <div className="flex shrink-0 items-center gap-0.5 select-none">
+          {onTerminalCommand && /^(shell|bash|sh|zsh|pwsh|powershell|ps1)$/.test(displayLang) &&
+            rawCode.trim() && !/[\x00-\x1f\x7f-\x9f]/.test(rawCode) && (
+              <Button type="button" size="xs" variant="ghost" onClick={() => onTerminalCommand(rawCode)}>
+                <Terminal className="h-3 w-3 shrink-0" />
+                {t.ai.assistantInsertTerminal}
+              </Button>
+            )}
+          <Button type="button" size="xs" variant="ghost" onClick={handleCopy}>
+            {copied ? (
+              <>
+                <Check className="h-3 w-3 shrink-0 text-status-added" />
+                <span className="text-status-added">{locale === 'en-US' ? 'Copied' : '已复制'}</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3 shrink-0" />
+                <span>{locale === 'en-US' ? 'Copy' : '复制'}</span>
+              </>
+            )}
+          </Button>
+        </div>
       </div>
       <pre className="code-diff-text overflow-x-auto p-3 m-0 text-[12px] leading-[1.6] text-fg-primary">
         <code className="font-code" dangerouslySetInnerHTML={{ __html: html }} />

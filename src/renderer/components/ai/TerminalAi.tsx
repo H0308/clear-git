@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Copy, CornerDownLeft, Loader2, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Copy, Loader2, Sparkles, Terminal, X } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { Button } from '@renderer/components/ui/primitives'
@@ -108,7 +108,7 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
         />
         {state.running ? (
           <Button size="xs" variant="ghost" onClick={cancel}>
-            <Loader2 className="h-3 w-3 animate-spin" />
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
             {t.ai.stop}
           </Button>
         ) : (
@@ -116,7 +116,14 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
             {t.ai.terminalGenerate}
           </Button>
         )}
-        <Button size="xs" variant="ghost" onClick={onClose} title={t.ai.close}>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="w-6 px-0"
+          onClick={onClose}
+          title={t.ai.close}
+          aria-label={t.ai.close}
+        >
           <X className="h-3.5 w-3.5" />
         </Button>
       </div>
@@ -138,10 +145,14 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
             </p>
           )}
           {command && !state.running && (
-            <div className="flex items-center justify-end gap-1.5">
-              <Button size="xs" variant="ghost" title={t.ai.continueInAssistant}
-                onClick={() => attachAssistantContext({ kind: 'terminal', shell }, `${prompt}\n\n${command}`, t.ai.assistantFollowUp)}>
-                <Sparkles className="h-3 w-3" />
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => attachAssistantContext({ kind: 'terminal', shell }, `${prompt}\n\n${command}`, t.ai.assistantFollowUp)}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                {t.ai.continueInAssistant}
               </Button>
               <Button
                 size="xs"
@@ -151,7 +162,7 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
                   pushToast({ kind: 'info', title: t.toast.copied })
                 }}
               >
-                <Copy className="h-3 w-3" />
+                <Copy className="h-3.5 w-3.5 shrink-0" />
                 {t.ai.copy}
               </Button>
               <Button
@@ -161,7 +172,7 @@ export const TerminalCommandPanel = React.memo(function TerminalCommandPanel({
                 onClick={() => onInsert(command)}
                 title={t.ai.terminalInsertHint}
               >
-                <CornerDownLeft className="h-3 w-3" />
+                <Terminal className="h-3.5 w-3.5 shrink-0" />
                 {risky ? t.ai.terminalInsertAnyway : t.ai.terminalInsert}
               </Button>
             </div>
