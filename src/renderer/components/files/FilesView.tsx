@@ -790,7 +790,6 @@ export function FilesView({ active }: { active: boolean }) {
                     <button
                       key={entry.relPath}
                       type="button"
-                      title={entry.relPath}
                       onClick={() => openFileTab(entry.relPath)}
                       onContextMenu={(e) => {
                         e.preventDefault()
@@ -858,6 +857,7 @@ export function FilesView({ active }: { active: boolean }) {
                       <button
                         key={entry.relPath}
                         type="button"
+                        data-tooltip-kind="content"
                         title={entry.relPath}
                         onClick={() => (isDir ? toggleDir(entry.relPath) : openFileTab(entry.relPath))}
                         onContextMenu={(e) => {
@@ -1070,20 +1070,8 @@ export function FilesView({ active }: { active: boolean }) {
                   const fileSeg = segments[segments.length - 1]
                   const parentSegs = segments.slice(0, -1)
                   const parentPath = parentSegs.join('/')
-                  const fullTooltip = [
-                    currentFile.relPath,
-                    `${currentFile.language}${
-                      currentLineCount !== undefined
-                        ? ` · ${currentLineCount} ${t.files.linesUnit}`
-                        : ''
-                    } · ${formatBytes(currentFile.size)}`
-                  ].join('\n')
-
                   return (
-                    <div
-                      title={fullTooltip}
-                      className="flex flex-1 min-w-0 items-center gap-1 overflow-hidden text-xs"
-                    >
+                    <div className="flex flex-1 min-w-0 items-center gap-1 overflow-hidden text-xs">
                       {parentSegs.length > 0 && (
                         <>
                           <span className="files-crumb-parents inline-flex items-center gap-1 min-w-0 overflow-hidden shrink">
@@ -1109,6 +1097,8 @@ export function FilesView({ active }: { active: boolean }) {
 
                           <button
                             type="button"
+                            aria-label={currentFile.relPath}
+                            title={currentFile.relPath}
                             onClick={() => void revealDirPath(parentPath)}
                             className="files-crumb-collapsed shrink-0 items-center gap-0.5 rounded px-1 font-mono text-fg-muted hover:bg-bg-hover hover:text-accent transition-colors"
                           >
@@ -1118,7 +1108,10 @@ export function FilesView({ active }: { active: boolean }) {
                         </>
                       )}
 
-                      <span className="min-w-[60px] truncate font-mono font-medium text-fg-primary">
+                      <span
+                        data-tooltip-truncated={currentFile.relPath}
+                        className="min-w-[60px] truncate font-mono font-medium text-fg-primary"
+                      >
                         {fileSeg}
                       </span>
 
@@ -1438,7 +1431,6 @@ export function FilesView({ active }: { active: boolean }) {
                 <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-auto p-6 bg-bg-app">
                   <div
                     onClick={() => setImageZoomActual((v) => !v)}
-                    title={imageZoomActual ? t.files.fitWindow : t.files.actualSize}
                     className="cursor-zoom-in rounded-xl border border-border-default bg-bg-surface p-4 shadow-sm"
                   >
                     <img

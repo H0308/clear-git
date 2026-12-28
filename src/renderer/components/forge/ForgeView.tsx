@@ -1886,7 +1886,6 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
                         </span>
                         <div className="min-w-0 flex-1">
                           <div
-                            title={`#${item.number} ${item.title}`}
                             className="text-xs font-medium text-fg-primary leading-snug line-clamp-2"
                           >
                             {item.title}
@@ -1917,7 +1916,7 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
                               {item.commentsCount}
                             </span>
                           )}
-                          <span>{formatRelativeTime(item.updatedAt, locale)}</span>
+                          <span title={item.updatedAt}>{formatRelativeTime(item.updatedAt, locale)}</span>
                         </span>
                       </div>
                     </button>

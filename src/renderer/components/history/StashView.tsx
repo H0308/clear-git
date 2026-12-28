@@ -121,7 +121,8 @@ export function StashView() {
                   <button
                     key={file.path}
                     type="button"
-                    title={file.path}
+                    data-tooltip-kind="content"
+                    title={file.oldPath ? `${file.oldPath} → ${file.path}` : undefined}
                     onClick={() => void selectStashFile(file.path)}
                     className={cn(
                       'flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-left transition-colors',
@@ -132,8 +133,14 @@ export function StashView() {
                   >
                     <StatusBadge status={file.status} />
                     <FileTypeIcon name={name} className="h-3.5 w-3.5" />
-                    <span className="truncate font-medium text-fg-primary">{name}</span>
-                    {dir && <span className="truncate text-2xs text-fg-muted flex-1">{dir}</span>}
+                    <span data-tooltip-truncated={file.path} className="truncate font-medium text-fg-primary">
+                      {name}
+                    </span>
+                    {dir && (
+                      <span data-tooltip-truncated={file.path} className="truncate text-2xs text-fg-muted flex-1">
+                        {dir}
+                      </span>
+                    )}
                   </button>
                 )
               })}

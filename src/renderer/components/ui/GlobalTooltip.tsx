@@ -3,17 +3,29 @@ import { createPortal } from 'react-dom'
 import { cn } from '@renderer/utils/cn'
 
 interface ActiveTooltip {
+  host: HTMLElement
   text: string
   x: number
   y: number
 }
 
-const SHOW_DELAY_MS = 320
+interface TooltipTarget {
+  host: HTMLElement
+  title?: string
+  text: string
+  kind: 'control' | 'content'
+}
+
+const CONTROL_DELAY_MS = 350
+const CONTENT_DELAY_MS = 550
 const WARM_DELAY_MS = 80
 const WARM_WINDOW_MS = 450
+const MOVE_THRESHOLD_PX = 4
 const MAX_TOOLTIP_CHARS = 900
 const VIEWPORT_PAD = 10
-const OFFSET_Y = 7
+const ANCHOR_MAX_HEIGHT = 44
+const ANCHOR_GAP = 6
+const POINTER_OFFSET_Y = 16
 
 function isTextTruncated(element: HTMLElement): boolean {
   const style = window.getComputedStyle(element)
@@ -48,17 +60,19 @@ export function GlobalTooltip() {
     ready: false
   })
   const tipRef = useRef<HTMLDivElement>(null)
-  const hoveredElRef = useRef<HTMLElement | null>(null)
-  const hoveredTextRef = useRef('')
-  const pointer = useRef({ x: 0, y: 0 })
-  const timerRef = useRef<number | null>(null)
-  const lastClosedAtRef = useRef<number>(0)
 
   useEffect(() => {
+    let hovered: TooltipTarget | null = null
+    let pointer = { x: 0, y: 0 }
+    let timerOrigin = pointer
+    let timer: number | null = null
+    let controlVisible = false
+    let lastControlClosedAt = -Infinity
+
     const clearTimer = () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current)
-        timerRef.current = null
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
       }
     }
 
@@ -75,65 +89,76 @@ export function GlobalTooltip() {
 
     const hideTooltip = () => {
       clearTimer()
-      setActive((prev) => {
-        if (prev) lastClosedAtRef.current = Date.now()
-        return null
-      })
+      if (controlVisible) lastControlClosedAt = performance.now()
+      controlVisible = false
+      setActive(null)
     }
 
     const hideNow = () => {
       hideTooltip()
-      restoreElement(hoveredElRef.current)
-      hoveredElRef.current = null
-      hoveredTextRef.current = ''
+      restoreElement(hovered?.host ?? null)
+      hovered = null
     }
 
-    const findTooltipTarget = (
-      target: EventTarget | null
-    ): { host: HTMLElement; title?: string; text: string } | null => {
-      const start =
-        target instanceof HTMLElement ? target : (target as Node | null)?.parentElement ?? null
+    const findTooltipTarget = (target: EventTarget | null): TooltipTarget | null => {
+      let start = target instanceof Element ? target : null
+      while (start && !(start instanceof HTMLElement)) start = start.parentElement
       if (!start) return null
 
-      const allowTruncation = !start.closest('.xterm, .code-diff-text, pre, textarea, input')
-      let titleHost: HTMLElement | null = null
-      let title: string | undefined
+      const editor = start.closest(
+        'input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
+      )
+      const allowTruncation = !editor && !start.closest('.xterm, .code-diff-text, pre')
       let node: HTMLElement | null = start
       while (node && node !== document.body) {
         const value = node.getAttribute('title')
         if (value !== null) {
-          title = (value || node.dataset.origTitle)?.trim()
+          const title = (value || node.dataset.origTitle)?.trim()
           if (title) {
-            // Responsive controls can keep hidden label text in the DOM.
-            if (normalizeText(title) !== normalizeText(node.innerText ?? '')) {
-              return { host: node, title, text: title }
+            const explicitKind = node.dataset.tooltipKind
+            const hasExplicitKind = explicitKind === 'control' || explicitKind === 'content'
+            const defaultKind = node.matches('button, [role="button"], a[href]') ? 'control' : 'content'
+            const kind = hasExplicitKind ? explicitKind : defaultKind
+            if (
+              editor &&
+              (node !== editor || !hasExplicitKind || editor.hasAttribute('placeholder'))
+            ) {
+              return { host: node, title, text: '', kind }
             }
-            titleHost = node
+            // A visible action label can be accompanied by a badge or count.
+            const label = node.querySelector<HTMLElement>('[data-tooltip-label]')
+            if (
+              label &&
+              !node.matches(':disabled, [aria-disabled="true"]') &&
+              label.getClientRects().length &&
+              !isTextTruncated(label)
+            ) {
+              return { host: node, title, text: '', kind }
+            }
+            if (normalizeText(title) !== normalizeText(node.innerText ?? '')) {
+              return { host: node, title, text: title, kind }
+            }
+            let child: HTMLElement | null = start
+            while (allowTruncation && child) {
+              if (isTextTruncated(child)) return { host: node, title, text: title, kind: 'content' }
+              if (child === node) break
+              child = child.parentElement
+            }
+            // Capture redundant titles so Chromium doesn't show a native tooltip.
+            return { host: node, title, text: '', kind }
           }
           break
         }
         node = node.parentElement
       }
 
-      // A title that repeats the label is useful only if the label is actually clipped.
-      if (titleHost && title) {
-        node = start
-        while (node) {
-          if (allowTruncation && isTextTruncated(node)) return { host: titleHost, title, text: title }
-          if (node === titleHost) break
-          node = node.parentElement
-        }
-        // Still capture the title so Chromium doesn't show the redundant native tooltip instead.
-        return { host: titleHost, title, text: '' }
-      }
-
       if (!allowTruncation) return null
       node = start
       for (let depth = 0; node && node !== document.body && depth < 5; depth += 1) {
         if (node.tagName !== 'SELECT' && isTextTruncated(node)) {
-          const fullText = (node.textContent || '').trim()
+          const fullText = (node.dataset.tooltipTruncated ?? node.textContent ?? '').trim()
           if (fullText.length > 1) {
-            return { host: node, text: fullText }
+            return { host: node, text: fullText, kind: 'content' }
           }
         }
         node = node.parentElement
@@ -142,20 +167,38 @@ export function GlobalTooltip() {
       return null
     }
 
+    const scheduleTooltip = () => {
+      clearTimer()
+      if (!hovered?.text) return
+      const { host, kind } = hovered
+      const isWarm = performance.now() - lastControlClosedAt < WARM_WINDOW_MS
+      const delay = kind === 'content' ? CONTENT_DELAY_MS : isWarm ? WARM_DELAY_MS : CONTROL_DELAY_MS
+      timerOrigin = pointer
+
+      timer = window.setTimeout(() => {
+        timer = null
+        if (!host.isConnected || !host.getClientRects().length) return
+        const current = findTooltipTarget(document.elementFromPoint(pointer.x, pointer.y))
+        if (current?.host !== host || current.kind !== kind || !current.text) return
+        controlVisible = kind === 'control'
+        setCoords((c) => ({ ...c, ready: false }))
+        setActive({ host, text: clampText(current.text), ...pointer })
+      }, delay)
+    }
+
     const onPointerOver = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return
-      pointer.current = { x: e.clientX, y: e.clientY }
+      pointer = { x: e.clientX, y: e.clientY }
       const found = findTooltipTarget(e.target)
       if (!found) {
-        if (hoveredElRef.current) hideNow()
+        if (hovered) hideNow()
         return
       }
-      const { host, text: rawText, title } = found
-      if (host === hoveredElRef.current && rawText === hoveredTextRef.current) return
+      const { host, text, title, kind } = found
+      if (host === hovered?.host && text === hovered.text && kind === hovered.kind) return
 
       hideNow()
-      hoveredElRef.current = host
-      hoveredTextRef.current = rawText
+      hovered = found
 
       const originalTitle = host.getAttribute('title')
       if (title && originalTitle) {
@@ -163,37 +206,25 @@ export function GlobalTooltip() {
         host.setAttribute('title', '')
       }
 
-      if (!rawText) return
-
-      const text = clampText(rawText)
-      const isWarm = Date.now() - lastClosedAtRef.current < WARM_WINDOW_MS
-      const delay = isWarm ? WARM_DELAY_MS : SHOW_DELAY_MS
-
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null
-        if (hoveredElRef.current !== host || !host.isConnected) return
-        if (!host.getClientRects().length) return
-        setCoords((c) => ({ ...c, ready: false }))
-        setActive({ text, ...pointer.current })
-      }, delay)
+      scheduleTooltip()
     }
 
     const onPointerMove = (e: PointerEvent) => {
-      if (timerRef.current !== null && e.pointerType !== 'touch') {
-        pointer.current = { x: e.clientX, y: e.clientY }
-      }
+      if (timer === null || e.pointerType === 'touch') return
+      pointer = { x: e.clientX, y: e.clientY }
+      const distance = Math.abs(pointer.x - timerOrigin.x) + Math.abs(pointer.y - timerOrigin.y)
+      if (distance > MOVE_THRESHOLD_PX) scheduleTooltip()
     }
 
     const onPointerOut = (e: PointerEvent) => {
-      const host = hoveredElRef.current
+      const host = hovered?.host
       if (!host) return
-      const related = e.relatedTarget as Node | null
-      if (related && host.contains(related)) return
+      if (e.relatedTarget instanceof Node && host.contains(e.relatedTarget)) return
       hideNow()
     }
 
     const onDismiss = () => {
-      if (hoveredTextRef.current) hideTooltip()
+      if (hovered?.text) hideTooltip()
     }
 
     document.addEventListener('pointerover', onPointerOver, true)
@@ -207,7 +238,7 @@ export function GlobalTooltip() {
 
     return () => {
       clearTimer()
-      restoreElement(hoveredElRef.current)
+      restoreElement(hovered?.host ?? null)
       document.removeEventListener('pointerover', onPointerOver, true)
       document.removeEventListener('pointermove', onPointerMove, true)
       document.removeEventListener('pointerout', onPointerOut, true)
@@ -226,20 +257,14 @@ export function GlobalTooltip() {
     const tipH = tip.offsetHeight
     const vw = window.innerWidth
     const vh = window.innerHeight
-    const { x, y } = active
-
-    // Prefer below target; flip above if bottom overflows
-    let top = y + OFFSET_Y
-    if (top + tipH > vh - VIEWPORT_PAD) {
-      const above = y - tipH - OFFSET_Y
-      if (above >= VIEWPORT_PAD) {
-        top = above
-      } else {
-        top = Math.max(VIEWPORT_PAD, vh - tipH - VIEWPORT_PAD)
-      }
-    }
-
-    const left = Math.max(VIEWPORT_PAD, Math.min(x + OFFSET_Y, vw - tipW - VIEWPORT_PAD))
+    const { host, x, y } = active
+    const rect = host.getBoundingClientRect()
+    const anchorToElement = rect.height <= ANCHOR_MAX_HEIGHT
+    const below = anchorToElement ? rect.bottom + ANCHOR_GAP : y + POINTER_OFFSET_Y
+    const above = (anchorToElement ? rect.top - ANCHOR_GAP : y - POINTER_OFFSET_Y) - tipH
+    const maxTop = vh - tipH - VIEWPORT_PAD
+    const top = Math.max(VIEWPORT_PAD, Math.min(below > maxTop ? above : below, maxTop))
+    const left = Math.max(VIEWPORT_PAD, Math.min(x + ANCHOR_GAP, vw - tipW - VIEWPORT_PAD))
 
     setCoords({ left: Math.round(left), top: Math.round(top), ready: true })
   }, [active])
@@ -260,7 +285,7 @@ export function GlobalTooltip() {
       className={cn(
         'ui-tooltip-anim pointer-events-none fixed z-[90] rounded-lg border border-border-default bg-bg-elevated text-2xs text-fg-primary shadow-popover',
         isMultilineOrLong
-          ? 'max-w-[360px] max-h-[240px] overflow-hidden px-3 py-2 whitespace-pre-wrap break-words leading-relaxed font-normal'
+          ? 'max-w-[360px] max-h-[160px] overflow-hidden px-3 py-2 whitespace-pre-wrap break-words leading-relaxed font-normal'
           : 'whitespace-nowrap px-2.5 py-1 font-medium leading-snug'
       )}
     >

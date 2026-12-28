@@ -136,6 +136,8 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
     : discardableCount === 0
       ? t.toolbar.discardEmptyHint
       : fmt(t.toolbar.discardWithCount, { count: discardableCount })
+  const remoteActionTitle = (label: string) =>
+    !busy && !hasRemote ? t.modals.noRemotesHint : actionTitle(label)
   const showForcePush = toolbar.moreActions !== false
   const showPushGroup = toolbar.push || showForcePush
   const showSyncGroup = toolbar.fetch || toolbar.pull || showPushGroup
@@ -295,7 +297,7 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                   className={cn(actionBtnCls, 'hover:enabled:text-status-deleted')}
                 >
                   <Undo2 className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1360px]:inline">{t.toolbar.discard}</span>
+                  <span data-tooltip-label className="hidden min-[1360px]:inline">{t.toolbar.discard}</span>
                 </button>
               )}
             </div>
@@ -329,12 +331,13 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                 <button
                   type="button"
                   disabled={busy || !hasRemote}
-                  title={actionTitle(t.toolbar.pull)}
+                  aria-label={t.toolbar.pull}
+                  title={remoteActionTitle(t.toolbar.pull)}
                   onClick={() => void doPull()}
                   className={actionBtnCls}
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden min-[1360px]:inline">{t.toolbar.pull}</span>
+                  <span data-tooltip-label className="hidden min-[1360px]:inline">{t.toolbar.pull}</span>
                   {(status?.behind ?? 0) > 0 && (
                     <span className="rounded bg-status-modifiedBg px-1 text-[10px] font-mono font-semibold text-status-modified">
                       ↓{status?.behind}
@@ -348,12 +351,13 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                     <button
                       type="button"
                       disabled={busy || !hasRemote}
-                      title={actionTitle(t.toolbar.push)}
+                      aria-label={t.toolbar.push}
+                      title={remoteActionTitle(t.toolbar.push)}
                       onClick={() => void doPush(false)}
                       className={cn(actionBtnCls, showForcePush && 'rounded-r-none')}
                     >
                       <ArrowUpFromLine className="h-3.5 w-3.5 shrink-0" />
-                      <span className="hidden min-[1360px]:inline">{t.toolbar.push}</span>
+                      <span data-tooltip-label className="hidden min-[1360px]:inline">{t.toolbar.push}</span>
                       {(status?.ahead ?? 0) > 0 && (
                         <span className="rounded bg-accent-soft px-1 text-[10px] font-mono font-semibold text-accent">
                           ↑{status?.ahead}

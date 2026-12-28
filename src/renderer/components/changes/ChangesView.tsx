@@ -162,7 +162,8 @@ function VirtualFileList({
               <div
                 role="button"
                 tabIndex={0}
-                title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+                data-tooltip-kind="content"
+                title={file.oldPath ? `${file.oldPath} → ${file.path}` : undefined}
                 onClick={() => onSelect(file)}
                 onContextMenu={(e) => {
                   e.preventDefault()
@@ -180,9 +181,13 @@ function VirtualFileList({
               >
                 <StatusBadge status={file.status} />
                 <FileTypeIcon name={name} className="h-3.5 w-3.5" />
-                <span className="truncate font-medium text-fg-primary">{name}</span>
+                <span data-tooltip-truncated={file.path} className="truncate font-medium text-fg-primary">
+                  {name}
+                </span>
                 {dir && (
-                  <span className="truncate text-2xs text-fg-muted flex-1">{dir}</span>
+                  <span data-tooltip-truncated={file.path} className="truncate text-2xs text-fg-muted flex-1">
+                    {dir}
+                  </span>
                 )}
 
                 {/* Hover quick buttons (native title avoids mounting Radix Tooltip per virtualized row) */}
@@ -626,7 +631,6 @@ const CommitFormPanel = memo(function CommitFormPanel({
               void handleCommit()
             }
           }}
-          title={t.changes.commitSummaryHint}
           placeholder={t.changes.commitSummaryPlaceholder}
           className="min-w-0 flex-1 bg-transparent text-xs text-fg-primary placeholder:text-fg-subtle focus:outline-none"
         />
@@ -678,7 +682,6 @@ const CommitFormPanel = memo(function CommitFormPanel({
             void handleCommit()
           }
         }}
-        title={t.changes.commitBodyPlaceholder}
         placeholder={t.changes.commitBodyPlaceholder}
         className="w-full h-[96px] resize-none rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs leading-relaxed text-fg-primary [overflow-wrap:anywhere] placeholder:text-fg-subtle focus:border-accent focus:outline-none"
       />

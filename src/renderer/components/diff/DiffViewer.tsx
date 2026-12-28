@@ -22,7 +22,7 @@ import {
 import type { DiffHunk, DiffLine, FileDiff } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { AppTooltip, Button, StatusBadge } from '@renderer/components/ui/primitives'
+import { Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
 import { cn, formatBytes } from '@renderer/utils/cn'
 
@@ -552,89 +552,89 @@ export const DiffViewer = React.memo(function DiffViewer({
           <OpenWorkingFileButton path={diff.path} />
           {/* Split / Unified switcher */}
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5">
-            <AppTooltip content={t.diff.splitView}>
-              <button
-                type="button"
-                onClick={() => void setDiffViewMode('split')}
-                className={cn(
-                  'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors',
-                  diffViewMode === 'split'
-                    ? 'bg-bg-active text-fg-primary'
-                    : 'text-fg-muted hover:text-fg-secondary'
-                )}
-              >
-                <Columns2 className="h-3 w-3 shrink-0" />
-                <span className="diff-mode-label">{t.diff.splitView}</span>
-              </button>
-            </AppTooltip>
-            <AppTooltip content={t.diff.unifiedView}>
-              <button
-                type="button"
-                onClick={() => void setDiffViewMode('unified')}
-                className={cn(
-                  'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors',
-                  diffViewMode === 'unified'
-                    ? 'bg-bg-active text-fg-primary'
-                    : 'text-fg-muted hover:text-fg-secondary'
-                )}
-              >
-                <Rows3 className="h-3 w-3 shrink-0" />
-                <span className="diff-mode-label">{t.diff.unifiedView}</span>
-              </button>
-            </AppTooltip>
+            <button
+              type="button"
+              aria-label={t.diff.splitView}
+              title={t.diff.splitView}
+              onClick={() => void setDiffViewMode('split')}
+              className={cn(
+                'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors',
+                diffViewMode === 'split'
+                  ? 'bg-bg-active text-fg-primary'
+                  : 'text-fg-muted hover:text-fg-secondary'
+              )}
+            >
+              <Columns2 className="h-3 w-3 shrink-0" />
+              <span className="diff-mode-label">{t.diff.splitView}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={t.diff.unifiedView}
+              title={t.diff.unifiedView}
+              onClick={() => void setDiffViewMode('unified')}
+              className={cn(
+                'inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-2 text-[11px] font-medium transition-colors',
+                diffViewMode === 'unified'
+                  ? 'bg-bg-active text-fg-primary'
+                  : 'text-fg-muted hover:text-fg-secondary'
+              )}
+            >
+              <Rows3 className="h-3 w-3 shrink-0" />
+              <span className="diff-mode-label">{t.diff.unifiedView}</span>
+            </button>
           </div>
 
-          <AppTooltip content={t.diff.wordWrap}>
-            <button
-              type="button"
-              onClick={() => void toggleWordWrap()}
-              className={cn(
-                'ui-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] border',
-                wordWrap
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
-              )}
-            >
-              <WrapText className="h-3.5 w-3.5 shrink-0" />
-              <span className="diff-toggle-label">{t.diff.wordWrap}</span>
-            </button>
-          </AppTooltip>
+          <button
+            type="button"
+            aria-label={t.diff.wordWrap}
+            title={t.diff.wordWrap}
+            onClick={() => void toggleWordWrap()}
+            className={cn(
+              'ui-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] border',
+              wordWrap
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+            )}
+          >
+            <WrapText className="h-3.5 w-3.5 shrink-0" />
+            <span className="diff-toggle-label">{t.diff.wordWrap}</span>
+          </button>
 
-          <AppTooltip content={t.diff.collapseUnchanged}>
-            <button
-              type="button"
-              onClick={() => void toggleCollapseUnchanged()}
-              className={cn(
-                'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] transition-colors border',
-                collapseUnchanged
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
-              )}
-            >
-              {collapseUnchanged ? (
-                <UnfoldVertical className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <FoldVertical className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span className="diff-toggle-label">{t.diff.collapseUnchanged}</span>
-            </button>
-          </AppTooltip>
+          <button
+            type="button"
+            aria-label={t.diff.collapseUnchanged}
+            title={t.diff.collapseUnchanged}
+            onClick={() => void toggleCollapseUnchanged()}
+            className={cn(
+              'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] transition-colors border',
+              collapseUnchanged
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+            )}
+          >
+            {collapseUnchanged ? (
+              <UnfoldVertical className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <FoldVertical className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="diff-toggle-label">{t.diff.collapseUnchanged}</span>
+          </button>
 
-          <AppTooltip content={t.diff.ignoreWhitespace}>
-            <button
-              type="button"
-              onClick={() => void toggleIgnoreWhitespace()}
-              className={cn(
-                'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] transition-colors border',
-                ignoreWhitespace
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
-              )}
-            >
-              <Space className="h-3.5 w-3.5 shrink-0" />
-              <span className="diff-toggle-label">{t.diff.ignoreWhitespace}</span>
-            </button>
-          </AppTooltip>
+          <button
+            type="button"
+            aria-label={t.diff.ignoreWhitespace}
+            title={t.diff.ignoreWhitespace}
+            onClick={() => void toggleIgnoreWhitespace()}
+            className={cn(
+              'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] transition-colors border',
+              ignoreWhitespace
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-transparent text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+            )}
+          >
+            <Space className="h-3.5 w-3.5 shrink-0" />
+            <span className="diff-toggle-label">{t.diff.ignoreWhitespace}</span>
+          </button>
         </div>
       </div>
 

@@ -337,7 +337,6 @@ const CommitRow = React.memo(function CommitRow({
         })()}
 
         <span
-          title={node.body ? `${node.subject}\n\n${node.body}` : node.subject}
           className={cn(
             'flex-1 min-w-0 truncate',
             isSelected || node.isHead ? 'font-medium text-fg-primary' : 'text-fg-primary/90'
@@ -367,7 +366,10 @@ const CommitRow = React.memo(function CommitRow({
       >
         {formatRelativeTime(node.authorDate, locale)}
       </div>
-      <div className="hist-col-hash shrink-0 pl-2 text-right font-mono text-2xs text-fg-muted">
+      <div
+        className="hist-col-hash shrink-0 pl-2 text-right font-mono text-2xs text-fg-muted"
+        title={node.hash}
+      >
         {node.shortHash}
       </div>
     </div>
@@ -1128,7 +1130,6 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
         <div className="shrink-0 max-h-[48%] overflow-y-auto border-b border-border-subtle p-3 space-y-2 selectable">
           <div className="flex flex-wrap items-start justify-between gap-1.5">
             <h3
-              title={selectedCommitDetail.subject}
               className="min-w-[140px] flex-1 break-words text-xs font-semibold text-fg-primary leading-snug"
             >
               {selectedCommitDetail.subject}
@@ -1170,10 +1171,7 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
 
           <div className="grid grid-cols-[60px_1fr] items-center gap-x-2 gap-y-1 text-2xs text-fg-muted">
             <span className="whitespace-nowrap">{t.history.author}</span>
-            <div
-              className="flex items-center gap-1.5 min-w-0"
-              title={`${selectedCommitDetail.authorName} <${selectedCommitDetail.authorEmail}>`}
-            >
+            <div className="flex items-center gap-1.5 min-w-0">
               <AuthorAvatar
                 name={selectedCommitDetail.authorName}
                 email={selectedCommitDetail.authorEmail}
@@ -1189,10 +1187,7 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
               </span>
             </div>
             <span className="whitespace-nowrap">{t.history.date}</span>
-            <span
-              className="truncate text-fg-secondary font-mono text-2xs"
-              title={new Date(selectedCommitDetail.authorDate).toLocaleString()}
-            >
+            <span className="truncate text-fg-secondary font-mono text-2xs">
               {new Date(selectedCommitDetail.authorDate).toLocaleString()}
             </span>
             {selectedCommitDetail.parents.length > 0 && (
@@ -1231,7 +1226,8 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
                 key={file.path}
                 role="button"
                 tabIndex={0}
-                title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+                data-tooltip-kind="content"
+                title={file.oldPath ? `${file.oldPath} → ${file.path}` : undefined}
                 onClick={() => void selectCommitFile(file.path)}
                 onContextMenu={(event) => {
                   if (!assistantAvailable) return
@@ -1248,8 +1244,14 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
               >
                 <StatusBadge status={file.status} />
                 <FileTypeIcon name={name} className="h-3.5 w-3.5" />
-                <span className="truncate font-medium text-fg-primary">{name}</span>
-                {dir && <span className="truncate text-[11px] text-fg-muted flex-1">{dir}</span>}
+                <span data-tooltip-truncated={file.path} className="truncate font-medium text-fg-primary">
+                  {name}
+                </span>
+                {dir && (
+                  <span data-tooltip-truncated={file.path} className="truncate text-[11px] text-fg-muted flex-1">
+                    {dir}
+                  </span>
+                )}
                 <button
                   type="button"
                   title={t.changes.fileHistory}

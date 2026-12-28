@@ -31,6 +31,12 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 对话框、弹出面板和上下文菜单使用共享液态玻璃控件样式。保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。
 
+## 悬停提示
+
+- 普通截断文本由 `GlobalTooltip` 自动补全。需要在截断时显示不同的完整内容（例如面包屑文件名对应的完整路径）时，在截断元素上使用 `data-tooltip-truncated`。
+- 可点击列表行如果有显式 `title`，使用 `data-tooltip-kind="content"`，让行内提示使用内容延迟。行内图标操作按钮可以保留独立的控件提示。
+- 按钮带角标或计数时，可在响应式文字标签上添加 `data-tooltip-label`。按钮可用且标签完整可见时，抑制重复提示。输入控件默认抑制提示，只有控件自身同时声明 `title`、`data-tooltip-kind` 且没有 `placeholder` 时才允许显示。
+
 ## 字体回退栈
 
 两套等宽字体栈都必须在 `monospace` 之前追加当前 UI 字体栈，防止中文字符回退到 Windows 宋体（SimSun）。
