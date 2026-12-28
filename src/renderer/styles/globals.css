@@ -949,6 +949,27 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
+@keyframes assistantPromptIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-prompt-enter {
+    animation: assistantPromptIn 240ms var(--ease-out) backwards;
+  }
+
+  li + li > .assistant-prompt-enter {
+    animation-delay: 45ms;
+  }
+}
+
 .ui-overlay-anim {
   animation: uiFadeIn 150ms var(--ease-out) backwards;
 }

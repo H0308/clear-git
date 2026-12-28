@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
@@ -501,6 +501,26 @@ const AssistantComposer = React.memo(function AssistantComposer({
   const focusPulse = useAiAssistantStore((s) => s.chats[repoKey]?.focusPulse)
   const suggestedPrompt = useAiAssistantStore((s) => s.chats[repoKey]?.suggestedPrompt)
   const hasMessages = useAiAssistantStore((s) => Boolean(s.chats[repoKey]?.messages.length))
+  const showPrompts = !text && !busy && (pending.length > 0 || !hasMessages)
+  const promptList = useRef<HTMLUListElement>(null)
+  const [hasPromptsToLeft, setHasPromptsToLeft] = useState(false)
+  const [hasPromptsToRight, setHasPromptsToRight] = useState(false)
+  const updatePromptOverflow = useCallback(() => {
+    const list = promptList.current
+    const lastPrompt = list?.lastElementChild
+    if (list && lastPrompt) {
+      setHasPromptsToLeft(list.scrollLeft > 1)
+      setHasPromptsToRight(lastPrompt.getBoundingClientRect().right > list.getBoundingClientRect().right + 1)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const list = promptList.current
+    if (!showPrompts || !list) return
+    updatePromptOverflow()
+    const observer = new ResizeObserver(updatePromptOverflow)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [showPrompts, updatePromptOverflow])
   const [fileMatches, setFileMatches] = useState<AiAssistantContext[]>([])
   const [mentionIndex, setMentionIndex] = useState(0)
   const mention = /(?:^|\s)@([^\s@]*)$/.exec(text)
@@ -579,26 +599,36 @@ const AssistantComposer = React.memo(function AssistantComposer({
   const sendDisabled = !busy && ((!text.trim() && !pending.length) || !canSend)
   return (
     <div className="min-w-0">
-      {!text && !busy && (pending.length > 0 || !hasMessages) && (
-        <ul
-          aria-label={t.ai.assistantExamples}
-          className="pointer-events-auto mb-1 flex w-full min-w-0 gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          onWheel={(event) => {
-            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-              event.currentTarget.scrollLeft += event.deltaY
-            }
-          }}
-        >
-          {prompts.map((prompt) => (
-            <li key={prompt} className="w-40 max-w-full shrink-0">
-              <button type="button"
-                className="assistant-float-surface flex w-full items-center rounded-full border border-border-subtle px-2.5 py-1 text-left text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent [--glass-reflection:none]"
-                onClick={() => fillPrompt(prompt)}>
-                <span className="truncate">{prompt}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {showPrompts && (
+        <div className="relative mb-1">
+          <ul
+            ref={promptList}
+            aria-label={t.ai.assistantExamples}
+            className="pointer-events-auto flex w-full min-w-0 gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            onScroll={updatePromptOverflow}
+            onWheel={(event) => {
+              if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+                event.currentTarget.scrollLeft += event.deltaY
+              }
+            }}
+          >
+            {prompts.map((prompt) => (
+              <li key={prompt} className="w-40 max-w-full shrink-0">
+                <button type="button"
+                  className="assistant-float-surface assistant-prompt-enter flex w-full items-center rounded-full border border-border-subtle px-2.5 py-1 text-left text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent [--glass-reflection:none]"
+                  onClick={() => fillPrompt(prompt)}>
+                  <span className="truncate">{prompt}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {hasPromptsToLeft && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-bg-app to-transparent" />
+          )}
+          {hasPromptsToRight && (
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-bg-app to-transparent" />
+          )}
+        </div>
       )}
       <div className="assistant-float-surface pointer-events-auto rounded-[22px] border border-border-subtle px-2.5 pb-2 pt-3 shadow-[0_2px_5px_#0f172a14,0_8px_20px_-3px_#0f172a29] transition-colors focus-within:border-border-default dark:shadow-[0_2px_6px_#0000004d,0_8px_20px_-3px_#00000066]">
         {pending.length > 0 && <div className="mb-1.5 flex max-h-20 flex-wrap gap-1 overflow-auto">
