@@ -294,6 +294,17 @@ export interface GitDesktopAPI {
     content: string,
     options?: { expectedMtimeMs?: number; force?: boolean }
   ) => Promise<IpcResult<{ size: number; lineCount: number; mtimeMs: number }>>
+  fsCreateFile: (repoPath: string, relPath: string) => Promise<IpcResult<{ relPath: string }>>
+  fsCreateDir: (repoPath: string, relPath: string) => Promise<IpcResult<{ relPath: string }>>
+  fsRenameEntry: (
+    repoPath: string,
+    oldRelPath: string,
+    newRelPath: string
+  ) => Promise<IpcResult<{ oldRelPath: string; newRelPath: string; kind: 'file' | 'dir' }>>
+  fsDeleteEntry: (
+    repoPath: string,
+    relPath: string
+  ) => Promise<IpcResult<{ relPath: string; kind: 'file' | 'dir' }>>
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) PR & Issue operations
   listForgeCloneRepositories: (source: ForgeCloneSource, page: number) => Promise<IpcResult<ForgeListPage<ForgeCloneRepository>>>

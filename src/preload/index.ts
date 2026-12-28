@@ -166,6 +166,11 @@ const api: GitDesktopAPI = {
   fsReadFile: (repoPath, relPath) => ipcRenderer.invoke('fs:readFile', repoPath, relPath),
   fsWriteFile: (repoPath, relPath, content, options) =>
     ipcRenderer.invoke('fs:writeFile', repoPath, relPath, content, options),
+  fsCreateFile: (repoPath, relPath) => ipcRenderer.invoke('fs:createFile', repoPath, relPath),
+  fsCreateDir: (repoPath, relPath) => ipcRenderer.invoke('fs:createDir', repoPath, relPath),
+  fsRenameEntry: (repoPath, oldRelPath, newRelPath) =>
+    ipcRenderer.invoke('fs:renameEntry', repoPath, oldRelPath, newRelPath),
+  fsDeleteEntry: (repoPath, relPath) => ipcRenderer.invoke('fs:deleteEntry', repoPath, relPath),
 
   forgeDetectRepo: (repoPath, remoteDetails) =>
     ipcRenderer.invoke('forge:detectRepo', repoPath, remoteDetails),

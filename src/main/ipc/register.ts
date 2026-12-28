@@ -699,6 +699,22 @@ export function registerIpcHandlers(
     ) => wrapIpc(() => repoFsService.writeFileContent(repoPath, relPath, content, options))
   )
 
+  ipcMain.handle('fs:createFile', (_e, repoPath: string, relPath: string) =>
+    wrapIpc(() => repoFsService.createFile(repoPath, relPath))
+  )
+
+  ipcMain.handle('fs:createDir', (_e, repoPath: string, relPath: string) =>
+    wrapIpc(() => repoFsService.createDirectory(repoPath, relPath))
+  )
+
+  ipcMain.handle('fs:renameEntry', (_e, repoPath: string, oldRelPath: string, newRelPath: string) =>
+    wrapIpc(() => repoFsService.renameEntry(repoPath, oldRelPath, newRelPath))
+  )
+
+  ipcMain.handle('fs:deleteEntry', (_e, repoPath: string, relPath: string) =>
+    wrapIpc(() => repoFsService.deleteEntry(repoPath, relPath))
+  )
+
   // Multi-forge (GitHub / Gitee / GitLab / extensible) handlers
   ipcMain.handle('forge:detectRepo', (_e, repoPath: string, remoteDetails?: RemoteInfo[]) =>
     wrapIpc(async () => {

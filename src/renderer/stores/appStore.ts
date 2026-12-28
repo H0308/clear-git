@@ -1457,7 +1457,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     if (result.error) {
       const { title, detail } = formatErrorForLocale(result.error, get().settings.locale)
-      const isFsError = result.error.code === 'FS_NOT_FOUND' || result.error.code === 'FS_CONFLICT'
+      const isFsError =
+        result.error.code === 'FS_NOT_FOUND' ||
+        result.error.code === 'FS_CONFLICT' ||
+        result.error.code === 'FS_TRASH_FAILED' ||
+        result.error.rawMessage.startsWith('TRASH_FAILED:')
       get().pushToast({
         kind: 'error',
         title,

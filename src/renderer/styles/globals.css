@@ -781,7 +781,7 @@ html[data-glass] .glass-pane-tint {
   display: none;
 }
 
-@container files-explorer (max-width: 144px) {
+@container files-explorer (max-width: 228px) {
   .files-explorer-header {
     gap: 0.25rem;
     padding-inline: 0.375rem;

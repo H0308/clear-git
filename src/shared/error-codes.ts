@@ -14,6 +14,7 @@ export type GitErrorCode =
   | 'NOTHING_TO_COMMIT'
   | 'FS_CONFLICT'
   | 'FS_NOT_FOUND'
+  | 'FS_TRASH_FAILED'
   | 'UNKNOWN'
 
 export interface FriendlyGitError {
@@ -248,6 +249,21 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
     }
   }
 
+  if (rawMessage.startsWith('FS_TRASH_FAILED:')) {
+    const rest = rawMessage.slice('FS_TRASH_FAILED:'.length)
+    const isDir = rest.startsWith('dir:')
+    const detail = (isDir || rest.startsWith('file:') ? rest.slice(rest.indexOf(':') + 1) : rest).trim()
+    return {
+      code: 'FS_TRASH_FAILED',
+      titleZh: isDir ? '无法将文件夹移入系统回收站' : '无法将文件移入系统回收站',
+      titleEn: isDir ? 'Could not move folder to Trash' : 'Could not move file to Trash',
+      hintZh: `为防止不可逆误删，已中止操作。请检查${isDir ? '文件夹内是否有文件' : '文件是否'}被占用，或当前磁盘是否支持并启用了回收站。${detail ? `详情：${detail}` : ''}`,
+      hintEn: `Operation aborted instead of permanently deleting the ${isDir ? 'folder' : 'file'}. Check if ${isDir ? 'any file inside is' : 'it is'} in use or if Trash is enabled for this drive. ${detail}`,
+      rawMessage,
+      command
+    }
+  }
+
   if (rawMessage.startsWith('TRASH_FAILED:')) {
     const detail = rawMessage.slice('TRASH_FAILED:'.length).trim()
     return {
@@ -469,6 +485,44 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
       titleEn: `File not found: ${fileName}`,
       hintZh: '该文件可能已在当前版本中删除或重命名，或仅存在于历史提交中。',
       hintEn: 'It may have been deleted or renamed in the current version, or only exist in commit history.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_INVALID_NAME:')) {
+    const name = rawMessage.slice('FS_INVALID_NAME:'.length).trim()
+    return {
+      code: 'FS_CONFLICT',
+      titleZh: `名称不合法：${name}`,
+      titleEn: `Invalid name: ${name}`,
+      hintZh: '请避免包含空字符、.git、路径越界或 Windows 非法字符及保留名。',
+      hintEn: 'Avoid empty names, .git, traversal segments, or reserved/invalid characters.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_EXISTS:')) {
+    const name = rawMessage.slice('FS_EXISTS:'.length).trim()
+    return {
+      code: 'FS_CONFLICT',
+      titleZh: `目标已存在：${name}`,
+      titleEn: `Already exists: ${name}`,
+      hintZh: '为避免覆盖已有文件或目录，操作已取消，请换一个名称。',
+      hintEn: 'Operation canceled to avoid overwriting an existing file or folder. Choose another name.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_SAME_PATH:')) {
+    return {
+      code: 'FS_CONFLICT',
+      titleZh: '名称未发生变化',
+      titleEn: 'Name unchanged',
+      hintZh: '请输入不同的文件或目录名称。',
+      hintEn: 'Enter a different file or folder name.',
       rawMessage,
       command
     }

@@ -1,5 +1,6 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, join, relative, resolve, sep } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { RepoFileContent, RepoFsEntry } from '@shared/git-types'
 import { detectLanguage, getImageMime, isImageFile } from '../git/parsers/diff'
 import { resolveSafeRepoPath } from './path-guard'
@@ -65,7 +66,59 @@ function looksBinary(buf: Buffer): boolean {
   return false
 }
 
+const WINDOWS_INVALID_NAME_RE = /[<>:"/\\|?*\x00-\x1f]/
+const WINDOWS_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+export interface RepoFsServiceOptions {
+  trashItem?: (absPath: string) => Promise<void>
+}
+
+function validateEntrySegment(segment: string): void {
+  if (!segment || segment === '.' || segment === '..') {
+    throw new Error(`FS_INVALID_NAME:${segment || '(empty)'}`)
+  }
+  if (segment.toLowerCase() === '.git') {
+    throw new Error(`FS_INVALID_NAME:${segment}`)
+  }
+  if (WINDOWS_INVALID_NAME_RE.test(segment)) {
+    throw new Error(`FS_INVALID_NAME:${segment}`)
+  }
+  if (/[. ]$/.test(segment)) {
+    throw new Error(`FS_INVALID_NAME:${segment}`)
+  }
+  if (WINDOWS_RESERVED_NAME_RE.test(segment)) {
+    throw new Error(`FS_INVALID_NAME:${segment}`)
+  }
+}
+
+function normalizeAndValidateRelPath(relPath: string): string {
+  const cleaned = relPath.trim().replace(/^[/\\]+|[/\\]+$/g, '')
+  if (!cleaned) {
+    throw new Error('FS_INVALID_NAME:(empty)')
+  }
+  const parts = cleaned.split(/[/\\]+/)
+  for (const part of parts) {
+    validateEntrySegment(part)
+  }
+  return parts.join('/')
+}
+
+async function pathExistsNoFollow(absPath: string): Promise<boolean> {
+  try {
+    await lstat(absPath)
+    return true
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return false
+    throw err
+  }
+}
+
 export class RepoFsService {
+  private readonly trashItem?: (absPath: string) => Promise<void>
+
+  constructor(options?: RepoFsServiceOptions) {
+    this.trashItem = options?.trashItem
+  }
   async readDirectory(repoPath: string, relPath = ''): Promise<RepoFsEntry[]> {
     const root = resolve(repoPath)
     const dirAbs = resolveSafePath(root, relPath)
@@ -311,5 +364,148 @@ export class RepoFsService {
       lineCount: content.length === 0 ? 0 : content.split(/\r?\n/).length,
       mtimeMs: info.mtimeMs
     }
+  }
+
+  async createFile(repoPath: string, relPath: string): Promise<{ relPath: string }> {
+    const root = resolve(repoPath)
+    const cleanRel = normalizeAndValidateRelPath(relPath)
+    const absPath = resolveSafeRepoPath(root, cleanRel, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: true
+    })
+    const parentAbs = dirname(absPath)
+    const parentRel = toPosix(relative(root, parentAbs))
+    if (parentRel) {
+      resolveSafeRepoPath(root, parentRel, {
+        allowRoot: false,
+        allowGitDir: false,
+        followFinalSymlink: true
+      })
+    }
+    await mkdir(parentAbs, { recursive: true })
+    const checkedAbs = resolveSafeRepoPath(root, cleanRel, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: true
+    })
+    try {
+      const handle = await open(checkedAbs, 'wx')
+      await handle.close()
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        throw new Error(`FS_EXISTS:${cleanRel}`)
+      }
+      throw err
+    }
+    return { relPath: cleanRel }
+  }
+
+  async createDirectory(repoPath: string, relPath: string): Promise<{ relPath: string }> {
+    const root = resolve(repoPath)
+    const cleanRel = normalizeAndValidateRelPath(relPath)
+    const absPath = resolveSafeRepoPath(root, cleanRel, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: true
+    })
+    if (await pathExistsNoFollow(absPath)) {
+      throw new Error(`FS_EXISTS:${cleanRel}`)
+    }
+    await mkdir(absPath, { recursive: true })
+    return { relPath: cleanRel }
+  }
+
+  async renameEntry(
+    repoPath: string,
+    oldRelPath: string,
+    newRelPath: string
+  ): Promise<{ oldRelPath: string; newRelPath: string; kind: 'file' | 'dir' }> {
+    const root = resolve(repoPath)
+    const oldClean = oldRelPath.replace(/^[/\\]+|[/\\]+$/g, '').split(/[/\\]+/).join('/')
+    const newClean = normalizeAndValidateRelPath(newRelPath)
+
+    const oldAbs = resolveSafeRepoPath(root, oldClean, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: false
+    })
+    let oldStat
+    try {
+      oldStat = await lstat(oldAbs)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(`FS_NOT_FOUND:${oldClean}`)
+      }
+      throw err
+    }
+    const kind: 'file' | 'dir' = oldStat.isDirectory() ? 'dir' : 'file'
+
+    const newAbs = resolveSafeRepoPath(root, newClean, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: false
+    })
+    if (oldAbs === newAbs) {
+      throw new Error(`FS_SAME_PATH:${newClean}`)
+    }
+    if (kind === 'dir' && newClean.toLowerCase().startsWith(`${oldClean.toLowerCase()}/`)) {
+      throw new Error(`FS_INVALID_NAME:${newClean}`)
+    }
+
+    const caseOnly =
+      process.platform !== 'linux' && oldAbs.toLowerCase() === newAbs.toLowerCase()
+    if (!caseOnly && (await pathExistsNoFollow(newAbs))) {
+      throw new Error(`FS_EXISTS:${newClean}`)
+    }
+
+    await mkdir(dirname(newAbs), { recursive: true })
+    if (caseOnly) {
+      const tempAbs = join(dirname(oldAbs), `.cleargit-rename-${randomUUID()}`)
+      await rename(oldAbs, tempAbs)
+      try {
+        await rename(tempAbs, newAbs)
+      } catch (err) {
+        await rename(tempAbs, oldAbs).catch(() => {})
+        throw err
+      }
+    } else {
+      await rename(oldAbs, newAbs)
+    }
+
+    return { oldRelPath: oldClean, newRelPath: newClean, kind }
+  }
+
+  async deleteEntry(
+    repoPath: string,
+    relPath: string
+  ): Promise<{ relPath: string; kind: 'file' | 'dir' }> {
+    const root = resolve(repoPath)
+    const cleanRel = relPath.replace(/^[/\\]+|[/\\]+$/g, '').split(/[/\\]+/).join('/')
+    const absPath = resolveSafeRepoPath(root, cleanRel, {
+      allowRoot: false,
+      allowGitDir: false,
+      followFinalSymlink: false
+    })
+    let info
+    try {
+      info = await lstat(absPath)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        throw new Error(`FS_NOT_FOUND:${cleanRel}`)
+      }
+      throw err
+    }
+    const kind: 'file' | 'dir' = info.isDirectory() ? 'dir' : 'file'
+    if (!this.trashItem) {
+      throw new Error(`FS_TRASH_FAILED:${kind}:系统回收站接口不可用 (${cleanRel})`)
+    }
+    try {
+      await this.trashItem(absPath)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      throw new Error(`FS_TRASH_FAILED:${kind}:${msg}`)
+    }
+    return { relPath: cleanRel, kind }
   }
 }

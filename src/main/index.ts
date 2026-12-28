@@ -266,7 +266,9 @@ if (!singleInstanceLock) {
   const terminalManager = new IntegratedTerminalManager()
   const avatarService = new AvatarService()
   const forgeService = new ForgeService()
-  const repoFsService = new RepoFsService()
+  const repoFsService = new RepoFsService({
+    trashItem: (targetPath) => shell.trashItem(targetPath)
+  })
   const updaterService = new UpdaterService({
     onBeforeInstall: () => {
       isQuitting = true

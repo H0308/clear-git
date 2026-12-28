@@ -17,16 +17,20 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
+  FilePlus,
   FileWarning,
   FolderOpen,
+  FolderPlus,
   FolderTree,
   History,
   Loader2,
   MoreHorizontal,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Trash2,
   WrapText,
   X
 } from 'lucide-react'
@@ -71,10 +75,132 @@ function joinNativePath(repoPath: string, relPath: string): string {
   return cleanRel ? `${cleanRoot}${sep}${cleanRel}` : cleanRoot
 }
 
-interface FlatTreeNode {
-  entry: RepoFsEntry
-  depth: number
+type FlatTreeNode =
+  | { kind: 'entry'; entry: RepoFsEntry; depth: number }
+  | { kind: 'draft'; draftKind: 'file' | 'dir'; parentDir: string; depth: number }
+
+type TreeEditState =
+  | { mode: 'create-file' | 'create-dir'; parentDir: string }
+  | { mode: 'rename'; entry: RepoFsEntry }
+
+const CLIENT_INVALID_NAME_RE = /[<>:"/\\|?*\x00-\x1f]/
+const CLIENT_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
+
+function isValidEntryName(raw: string, allowSlashes: boolean): boolean {
+  const trimmed = raw.trim().replace(/^[/\\]+|[/\\]+$/g, '')
+  if (!trimmed) return false
+  const parts = allowSlashes ? trimmed.split(/[/\\]+/) : [trimmed]
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..') return false
+    if (part.toLowerCase() === '.git') return false
+    if (CLIENT_INVALID_NAME_RE.test(part)) return false
+    if (/[. ]$/.test(part)) return false
+    if (CLIENT_RESERVED_NAME_RE.test(part)) return false
+  }
+  return true
 }
+
+function matchesRelPath(path: string, target: string, isDir: boolean): boolean {
+  return path === target || (isDir && path.startsWith(`${target}/`))
+}
+
+function remapRelPath(path: string, oldRel: string, newRel: string, isDir: boolean): string {
+  if (path === oldRel) return newRel
+  if (isDir && path.startsWith(`${oldRel}/`)) return `${newRel}${path.slice(oldRel.length)}`
+  return path
+}
+
+/** Isolated inline editor so typing inside the virtualized tree never re-renders the whole list */
+const InlineTreeInput = React.memo(function InlineTreeInput({
+  initialValue,
+  selectStem,
+  allowSlashes,
+  placeholder,
+  invalidMessage,
+  onCommit,
+  onCancel
+}: {
+  initialValue: string
+  selectStem: boolean
+  allowSlashes: boolean
+  placeholder?: string
+  invalidMessage: string
+  onCommit: (value: string) => void | Promise<void>
+  onCancel: () => void
+}) {
+  const [draft, setDraft] = useState(initialValue)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const settledRef = useRef(false)
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    const frame = requestAnimationFrame(() => {
+      el.focus()
+      if (selectStem && initialValue) {
+        const dot = initialValue.lastIndexOf('.')
+        el.setSelectionRange(0, dot > 0 ? dot : initialValue.length)
+      } else {
+        el.select()
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [initialValue, selectStem])
+
+  const trimmed = draft.trim()
+  const invalid = trimmed !== '' && !isValidEntryName(trimmed, allowSlashes)
+
+  const submit = (cancelIfInvalid: boolean) => {
+    if (settledRef.current) return
+    const value = draft.trim().replace(/^[/\\]+|[/\\]+$/g, '')
+    if (!value || (initialValue && value === initialValue)) {
+      settledRef.current = true
+      onCancel()
+      return
+    }
+    if (!isValidEntryName(value, allowSlashes)) {
+      if (cancelIfInvalid) {
+        settledRef.current = true
+        onCancel()
+      }
+      return
+    }
+    settledRef.current = true
+    void onCommit(value)
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      maxLength={500}
+      spellCheck={false}
+      value={draft}
+      placeholder={placeholder}
+      title={invalid ? invalidMessage : undefined}
+      aria-invalid={invalid || undefined}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => submit(true)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault()
+          submit(false)
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          settledRef.current = true
+          onCancel()
+        }
+      }}
+      className={cn(
+        'h-[22px] min-w-0 flex-1 rounded border bg-bg-app px-1.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:outline-none',
+        invalid ? 'border-status-deleted' : 'border-accent'
+      )}
+    />
+  )
+})
 
 export function FilesView({ active }: { active: boolean }) {
   const { t, fmt } = useI18n()
@@ -102,10 +228,12 @@ export function FilesView({ active }: { active: boolean }) {
   const [searchResults, setSearchResults] = useState<RepoFsEntry[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [treeCtxMenu, setTreeCtxMenu] = useState<{
-    entry: RepoFsEntry
+    entry: RepoFsEntry | null
     x: number
     y: number
   } | null>(null)
+  const [treeEdit, setTreeEdit] = useState<TreeEditState | null>(null)
+  const [selectedTreePath, setSelectedTreePath] = useState<string | null>(null)
 
   // Multi-tab editor state
   const [openTabs, setOpenTabs] = useState<string[]>([])
@@ -423,6 +551,7 @@ export function FilesView({ active }: { active: boolean }) {
     if (!active) {
       setTreeCtxMenu(null)
       setTabCtxMenu(null)
+      setTreeEdit(null)
     }
   }, [active])
 
@@ -567,14 +696,374 @@ export function FilesView({ active }: { active: boolean }) {
     }
   }, [expandedDirs, loadDirectory, activeFile, isTabDirty, loadFile])
 
+  const entryByPath = useMemo(() => {
+    const map = new Map<string, RepoFsEntry>()
+    for (const entries of Object.values(dirCache)) {
+      for (const entry of entries) map.set(entry.relPath, entry)
+    }
+    if (searchResults) {
+      for (const entry of searchResults) map.set(entry.relPath, entry)
+    }
+    return map
+  }, [dirCache, searchResults])
+
+  const hasFsMutationBridge = useCallback((): boolean => {
+    if (
+      typeof window.gitDesktop.fsCreateFile !== 'function' ||
+      typeof window.gitDesktop.fsCreateDir !== 'function' ||
+      typeof window.gitDesktop.fsRenameEntry !== 'function' ||
+      typeof window.gitDesktop.fsDeleteEntry !== 'function'
+    ) {
+      pushToast({ kind: 'error', title: t.files.fsWriteBridgeRestartHint })
+      return false
+    }
+    return true
+  }, [pushToast, t.files.fsWriteBridgeRestartHint])
+
+  const refreshAncestors = useCallback(
+    async (relPath: string, expandAll = false) => {
+      const parts = relPath.split('/').filter(Boolean)
+      const dirs = new Set<string>([''])
+      let acc = ''
+      for (let i = 0; i < parts.length; i += 1) {
+        acc = acc ? `${acc}/${parts[i]}` : parts[i]
+        dirs.add(acc)
+      }
+      await Promise.all(Array.from(dirs).map((d) => loadDirectory(d)))
+      if (expandAll) {
+        setExpandedDirs((prev) => {
+          const next = new Set(prev)
+          for (const d of dirs) {
+            if (d) next.add(d)
+          }
+          return next
+        })
+      }
+    },
+    [loadDirectory]
+  )
+
+  const startCreateEntry = useCallback(
+    async (mode: 'create-file' | 'create-dir', parentDir: string) => {
+      if (!hasFsMutationBridge()) return
+      setTreeCtxMenu(null)
+      setSearchQuery('')
+      setSearchResults(null)
+      if (parentDir) {
+        await revealDirPath(parentDir)
+      } else if (!dirCache['']) {
+        await loadDirectory('')
+      }
+      setTreeEdit({ mode, parentDir })
+    },
+    [hasFsMutationBridge, revealDirPath, dirCache, loadDirectory]
+  )
+
+  const startRenameEntry = useCallback(
+    (entry: RepoFsEntry) => {
+      if (!hasFsMutationBridge()) return
+      setTreeCtxMenu(null)
+      setSelectedTreePath(entry.relPath)
+      setTreeEdit({ mode: 'rename', entry })
+    },
+    [hasFsMutationBridge]
+  )
+
+  const handleCommitTreeEdit = useCallback(
+    async (rawValue: string) => {
+      const edit = treeEdit
+      setTreeEdit(null)
+      if (!edit || !repoPath) return
+
+      if (edit.mode === 'create-file' || edit.mode === 'create-dir') {
+        const targetRel = edit.parentDir ? `${edit.parentDir}/${rawValue}` : rawValue
+        const res =
+          edit.mode === 'create-file'
+            ? await window.gitDesktop.fsCreateFile(repoPath, targetRel)
+            : await window.gitDesktop.fsCreateDir(repoPath, targetRel)
+        if (!res.ok || !res.data) {
+          handleGitResult(res)
+          return
+        }
+        const createdRel = res.data.relPath
+        const parentOfCreated = splitFilePath(createdRel).dir
+        await refreshAncestors(parentOfCreated, true)
+        if (edit.mode === 'create-dir') {
+          await loadDirectory(createdRel)
+          setExpandedDirs((prev) => new Set(prev).add(createdRel))
+        } else {
+          openFileTab(createdRel, undefined, true)
+        }
+        setSelectedTreePath(createdRel)
+        pushToast({ kind: 'success', title: fmt(t.files.entryCreated, { name: splitFilePath(createdRel).name }) })
+        void refreshActiveRepo(['status'])
+        return
+      }
+
+      const { entry } = edit
+      const parentDir = splitFilePath(entry.relPath).dir
+      const nextRel = parentDir ? `${parentDir}/${rawValue}` : rawValue
+      const res = await window.gitDesktop.fsRenameEntry(repoPath, entry.relPath, nextRel)
+      if (!res.ok || !res.data) {
+        handleGitResult(res)
+        return
+      }
+      const { oldRelPath, newRelPath, kind } = res.data
+      const isDir = kind === 'dir'
+
+      // Remap CodeMirror immutable doc refs
+      const remapMap = (map: Map<string, Text>) => {
+        const updates: Array<[string, Text]> = []
+        for (const [key, doc] of Array.from(map.entries())) {
+          if (matchesRelPath(key, oldRelPath, isDir)) {
+            map.delete(key)
+            updates.push([remapRelPath(key, oldRelPath, newRelPath, isDir), doc])
+          }
+        }
+        for (const [key, doc] of updates) map.set(key, doc)
+      }
+      remapMap(savedDocs.current)
+      remapMap(editedDocs.current)
+
+      setOpenTabs((prev) => prev.map((p) => remapRelPath(p, oldRelPath, newRelPath, isDir)))
+      setActiveFile((prev) => (prev ? remapRelPath(prev, oldRelPath, newRelPath, isDir) : prev))
+      setSelectedTreePath((prev) => (prev ? remapRelPath(prev, oldRelPath, newRelPath, isDir) : prev))
+      setFileCache((prev) => {
+        let changed = false
+        const next: Record<string, RepoFileContent> = {}
+        for (const [key, value] of Object.entries(prev)) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) {
+            changed = true
+            next[newKey] = { ...value, relPath: newKey, name: splitFilePath(newKey).name }
+          } else {
+            next[key] = value
+          }
+        }
+        return changed ? next : prev
+      })
+      setDraftMetadata((prev) => {
+        let changed = false
+        const next: typeof prev = {}
+        for (const [key, value] of Object.entries(prev)) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) changed = true
+          next[newKey] = value
+        }
+        return changed ? next : prev
+      })
+      setEolCache((prev) => {
+        let changed = false
+        const next: typeof prev = {}
+        for (const [key, value] of Object.entries(prev)) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) changed = true
+          next[newKey] = value
+        }
+        return changed ? next : prev
+      })
+      setExternalConflictFiles((prev) => {
+        const next = new Set<string>()
+        let changed = false
+        for (const key of prev) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) changed = true
+          next.add(newKey)
+        }
+        return changed ? next : prev
+      })
+      if (isDir) {
+        setExpandedDirs((prev) => {
+          const next = new Set<string>()
+          for (const key of prev) next.add(remapRelPath(key, oldRelPath, newRelPath, true))
+          return next
+        })
+        setDirCache((prev) => {
+          const next: Record<string, RepoFsEntry[]> = {}
+          for (const [key, entries] of Object.entries(prev)) {
+            const newDirKey = remapRelPath(key, oldRelPath, newRelPath, true)
+            next[newDirKey] = entries.map((item) => {
+              const newItemRel = remapRelPath(item.relPath, oldRelPath, newRelPath, true)
+              if (newItemRel === item.relPath) return item
+              return { ...item, relPath: newItemRel, name: splitFilePath(newItemRel).name }
+            })
+          }
+          return next
+        })
+      }
+      await loadDirectory(parentDir)
+      if (searchResults !== null) {
+        setSearchResults((prev) =>
+          prev
+            ? prev.map((item) => {
+                const newItemRel = remapRelPath(item.relPath, oldRelPath, newRelPath, isDir)
+                return newItemRel === item.relPath
+                  ? item
+                  : { ...item, relPath: newItemRel, name: splitFilePath(newItemRel).name }
+              })
+            : prev
+        )
+      }
+      pushToast({ kind: 'success', title: fmt(t.files.entryRenamed, { name: splitFilePath(newRelPath).name }) })
+      void refreshActiveRepo(['status'])
+    },
+    [
+      treeEdit,
+      repoPath,
+      handleGitResult,
+      refreshAncestors,
+      loadDirectory,
+      openFileTab,
+      pushToast,
+      fmt,
+      t.files.entryCreated,
+      t.files.entryRenamed,
+      refreshActiveRepo,
+      searchResults
+    ]
+  )
+
+  const confirmDeleteEntry = useCallback(
+    (entry: RepoFsEntry) => {
+      if (!repoPath || !hasFsMutationBridge()) return
+      setTreeCtxMenu(null)
+      const isDir = entry.kind === 'dir'
+      const dirtyCount = openTabs.filter((p) => matchesRelPath(p, entry.relPath, isDir) && isTabDirty(p)).length
+      const baseDesc = fmt(isDir ? t.files.deleteFolderDesc : t.files.deleteFileDesc, { path: entry.relPath })
+      const desc = dirtyCount > 0 ? `${baseDesc}\n${fmt(t.files.deleteUnsavedWarning, { count: dirtyCount })}` : baseDesc
+
+      openConfirm({
+        title: isDir ? t.files.deleteFolderTitle : t.files.deleteFileTitle,
+        description: desc,
+        confirmLabel: t.files.deleteConfirm,
+        danger: true,
+        onConfirm: async () => {
+          const res = await window.gitDesktop.fsDeleteEntry(repoPath, entry.relPath)
+          if (!res.ok || !res.data) {
+            handleGitResult(res)
+            return
+          }
+          const deletedRel = res.data.relPath
+          const deletedIsDir = res.data.kind === 'dir'
+
+          for (const key of Array.from(savedDocs.current.keys())) {
+            if (matchesRelPath(key, deletedRel, deletedIsDir)) savedDocs.current.delete(key)
+          }
+          for (const key of Array.from(editedDocs.current.keys())) {
+            if (matchesRelPath(key, deletedRel, deletedIsDir)) editedDocs.current.delete(key)
+          }
+
+          setOpenTabs((prev) => {
+            const next = prev.filter((p) => !matchesRelPath(p, deletedRel, deletedIsDir))
+            if (activeFile && matchesRelPath(activeFile, deletedRel, deletedIsDir)) {
+              const oldIdx = prev.indexOf(activeFile)
+              const fallback = next[Math.min(oldIdx, next.length - 1)] ?? null
+              setActiveFile(fallback)
+              if (fallback) void loadFile(fallback)
+              else setFindOpen(false)
+            }
+            return next
+          })
+          setFileCache((prev) => {
+            const next: Record<string, RepoFileContent> = {}
+            for (const [k, v] of Object.entries(prev)) {
+              if (!matchesRelPath(k, deletedRel, deletedIsDir)) next[k] = v
+            }
+            return next
+          })
+          setDraftMetadata((prev) => {
+            const next: typeof prev = {}
+            for (const [k, v] of Object.entries(prev)) {
+              if (!matchesRelPath(k, deletedRel, deletedIsDir)) next[k] = v
+            }
+            return next
+          })
+          setEolCache((prev) => {
+            const next: typeof prev = {}
+            for (const [k, v] of Object.entries(prev)) {
+              if (!matchesRelPath(k, deletedRel, deletedIsDir)) next[k] = v
+            }
+            return next
+          })
+          setExternalConflictFiles((prev) => {
+            const next = new Set<string>()
+            for (const k of prev) {
+              if (!matchesRelPath(k, deletedRel, deletedIsDir)) next.add(k)
+            }
+            return next
+          })
+          if (deletedIsDir) {
+            setExpandedDirs((prev) => {
+              const next = new Set<string>()
+              for (const k of prev) {
+                if (!matchesRelPath(k, deletedRel, true)) next.add(k)
+              }
+              return next
+            })
+            setDirCache((prev) => {
+              const next: Record<string, RepoFsEntry[]> = {}
+              for (const [k, v] of Object.entries(prev)) {
+                if (!matchesRelPath(k, deletedRel, true)) next[k] = v
+              }
+              return next
+            })
+          }
+          setSelectedTreePath((prev) => (prev && matchesRelPath(prev, deletedRel, deletedIsDir) ? null : prev))
+          await loadDirectory(splitFilePath(deletedRel).dir)
+          if (searchResults !== null) {
+            setSearchResults((prev) =>
+              prev ? prev.filter((item) => !matchesRelPath(item.relPath, deletedRel, deletedIsDir)) : prev
+            )
+          }
+          pushToast({ kind: 'success', title: fmt(t.files.entryDeleted, { name: entry.name }) })
+          void refreshActiveRepo(['status'])
+        }
+      })
+    },
+    [
+      repoPath,
+      hasFsMutationBridge,
+      openTabs,
+      isTabDirty,
+      activeFile,
+      loadFile,
+      loadDirectory,
+      openConfirm,
+      handleGitResult,
+      pushToast,
+      fmt,
+      t.files,
+      searchResults,
+      refreshActiveRepo
+    ]
+  )
+
+  const targetCreateParent = useMemo(() => {
+    if (!selectedTreePath) return ''
+    const selected = entryByPath.get(selectedTreePath)
+    if (!selected) return ''
+    return selected.kind === 'dir' ? selected.relPath : splitFilePath(selected.relPath).dir
+  }, [selectedTreePath, entryByPath])
+
   // Flatten visible directory tree for virtualized rendering
   const flatNodes = useMemo<FlatTreeNode[]>(() => {
     const out: FlatTreeNode[] = []
     const walk = (parentRel: string, depth: number) => {
+      if (
+        (treeEdit?.mode === 'create-file' || treeEdit?.mode === 'create-dir') &&
+        treeEdit.parentDir === parentRel
+      ) {
+        out.push({
+          kind: 'draft',
+          draftKind: treeEdit.mode === 'create-file' ? 'file' : 'dir',
+          parentDir: parentRel,
+          depth
+        })
+      }
       const children = dirCache[parentRel]
       if (!children) return
       for (const entry of children) {
-        out.push({ entry, depth })
+        out.push({ kind: 'entry', entry, depth })
         if (entry.kind === 'dir' && expandedDirs.has(entry.relPath)) {
           walk(entry.relPath, depth + 1)
         }
@@ -582,7 +1071,7 @@ export function FilesView({ active }: { active: boolean }) {
     }
     walk('', 0)
     return out
-  }, [dirCache, expandedDirs])
+  }, [dirCache, expandedDirs, treeEdit])
 
   const treeVirtualizer = useVirtualizer({
     count: flatNodes.length,
@@ -590,6 +1079,18 @@ export function FilesView({ active }: { active: boolean }) {
     estimateSize: () => 28,
     overscan: 16
   })
+
+  useEffect(() => {
+    if (!treeEdit || searchResults !== null) return
+    const targetIdx = flatNodes.findIndex((node) =>
+      treeEdit.mode === 'rename'
+        ? node.kind === 'entry' && node.entry.relPath === treeEdit.entry.relPath
+        : node.kind === 'draft'
+    )
+    if (targetIdx >= 0) {
+      treeVirtualizer.scrollToIndex(targetIdx, { align: 'auto' })
+    }
+  }, [treeEdit, flatNodes, searchResults, treeVirtualizer])
 
   // Disambiguate duplicate tab filenames (just like VS Code)
   const duplicateTabNames = useMemo(() => {
@@ -662,6 +1163,8 @@ export function FilesView({ active }: { active: boolean }) {
   if (!repoPath) return null
 
   const treeActions = [
+    { label: t.files.newFile, icon: FilePlus, run: () => void startCreateEntry('create-file', targetCreateParent) },
+    { label: t.files.newFolder, icon: FolderPlus, run: () => void startCreateEntry('create-dir', targetCreateParent) },
     { label: t.files.collapseAll, icon: ChevronsDownUp, run: () => setExpandedDirs(new Set()) },
     { label: t.files.refresh, icon: RefreshCw, run: () => void refreshTree() },
     {
@@ -786,13 +1289,37 @@ export function FilesView({ active }: { active: boolean }) {
                   const badge = getStatusBadgeInfo(fileStatusMap.get(entry.relPath))
                   const isAct = activeFile === entry.relPath
                   const dirty = isTabDirty(entry.relPath)
+                  const isRenaming = treeEdit?.mode === 'rename' && treeEdit.entry.relPath === entry.relPath
+                  if (isRenaming) {
+                    return (
+                      <div
+                        key={entry.relPath}
+                        className="flex w-full items-center gap-2 rounded-md bg-bg-selected px-2 py-1 text-xs"
+                      >
+                        <FileTypeIcon name={entry.name} />
+                        <InlineTreeInput
+                          initialValue={entry.name}
+                          selectStem={entry.kind === 'file'}
+                          allowSlashes={false}
+                          invalidMessage={t.files.invalidEntryName}
+                          onCommit={handleCommitTreeEdit}
+                          onCancel={() => setTreeEdit(null)}
+                        />
+                      </div>
+                    )
+                  }
                   return (
                     <button
                       key={entry.relPath}
                       type="button"
-                      onClick={() => openFileTab(entry.relPath)}
+                      onClick={() => {
+                        setSelectedTreePath(entry.relPath)
+                        openFileTab(entry.relPath)
+                      }}
                       onContextMenu={(e) => {
                         e.preventDefault()
+                        e.stopPropagation()
+                        setSelectedTreePath(entry.relPath)
                         setTabCtxMenu(null)
                         setTreeCtxMenu({ entry, x: e.clientX, y: e.clientY })
                       }}
@@ -826,7 +1353,29 @@ export function FilesView({ active }: { active: boolean }) {
               )}
             </div>
           ) : (
-            <div ref={treeScrollRef} className="flex-1 overflow-y-auto py-1.5 select-none">
+            <div
+              ref={treeScrollRef}
+              tabIndex={-1}
+              onKeyDown={(e) => {
+                if (treeEdit || !selectedTreePath) return
+                const target = entryByPath.get(selectedTreePath)
+                if (!target) return
+                if (e.key === 'F2') {
+                  e.preventDefault()
+                  startRenameEntry(target)
+                } else if (e.key === 'Delete') {
+                  e.preventDefault()
+                  confirmDeleteEntry(target)
+                }
+              }}
+              onContextMenu={(e) => {
+                if (e.defaultPrevented) return
+                e.preventDefault()
+                setTabCtxMenu(null)
+                setTreeCtxMenu({ entry: null, x: e.clientX, y: e.clientY })
+              }}
+              className="flex-1 overflow-y-auto py-1.5 select-none focus:outline-none"
+            >
               {loadingDirs.has('') && flatNodes.length === 0 ? (
                 <div className="flex items-center justify-center gap-2 py-8 text-xs text-fg-muted">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
@@ -844,14 +1393,110 @@ export function FilesView({ active }: { active: boolean }) {
                   }}
                 >
                   {treeVirtualizer.getVirtualItems().map((vRow) => {
-                    const { entry, depth } = flatNodes[vRow.index]
+                    const node = flatNodes[vRow.index]
+                    if (node.kind === 'draft') {
+                      const isDraftDir = node.draftKind === 'dir'
+                      return (
+                        <div
+                          key={`__draft__:${node.parentDir}:${node.draftKind}`}
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 6,
+                            width: 'calc(100% - 12px)',
+                            height: 26,
+                            transform: `translateY(${vRow.start + 1}px)`,
+                            paddingLeft: 6 + node.depth * 14
+                          }}
+                          className="relative flex items-center gap-1.5 rounded-md bg-bg-selected pr-2 text-xs"
+                        >
+                          {node.depth > 0 &&
+                            Array.from({ length: node.depth }).map((_, level) => (
+                              <span
+                                key={level}
+                                style={{ left: 12 + level * 14 }}
+                                className="pointer-events-none absolute top-0 bottom-0 w-px bg-border-subtle"
+                              />
+                            ))}
+                          <span className="w-3 shrink-0" />
+                          {isDraftDir ? (
+                            <FolderTypeIcon name="" open={false} />
+                          ) : (
+                            <FileTypeIcon name="" />
+                          )}
+                          <InlineTreeInput
+                            initialValue=""
+                            selectStem={false}
+                            allowSlashes
+                            placeholder={isDraftDir ? t.files.newFolderPlaceholder : t.files.newFilePlaceholder}
+                            invalidMessage={t.files.invalidEntryName}
+                            onCommit={handleCommitTreeEdit}
+                            onCancel={() => setTreeEdit(null)}
+                          />
+                        </div>
+                      )
+                    }
+
+                    const { entry, depth } = node
                     const isDir = entry.kind === 'dir'
                     const isOpen = isDir && expandedDirs.has(entry.relPath)
                     const isLoadingDir = isDir && loadingDirs.has(entry.relPath)
                     const isAct = !isDir && activeFile === entry.relPath
+                    const isTreeSelected = selectedTreePath === entry.relPath
                     const dirty = !isDir && isTabDirty(entry.relPath)
                     const badge = !isDir ? getStatusBadgeInfo(fileStatusMap.get(entry.relPath)) : null
                     const hasDirtyChildren = isDir && dirtyFolders.has(entry.relPath)
+                    const isRenaming = treeEdit?.mode === 'rename' && treeEdit.entry.relPath === entry.relPath
+
+                    if (isRenaming) {
+                      return (
+                        <div
+                          key={entry.relPath}
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 6,
+                            width: 'calc(100% - 12px)',
+                            height: 26,
+                            transform: `translateY(${vRow.start + 1}px)`,
+                            paddingLeft: 6 + depth * 14
+                          }}
+                          className="relative flex items-center gap-1.5 rounded-md bg-bg-selected pr-2 text-xs"
+                        >
+                          {depth > 0 &&
+                            Array.from({ length: depth }).map((_, level) => (
+                              <span
+                                key={level}
+                                style={{ left: 12 + level * 14 }}
+                                className="pointer-events-none absolute top-0 bottom-0 w-px bg-border-subtle"
+                              />
+                            ))}
+                          {isDir ? (
+                            <ChevronRight
+                              className={cn(
+                                'h-3 w-3 shrink-0 text-fg-muted',
+                                isOpen && 'rotate-90'
+                              )}
+                            />
+                          ) : (
+                            <span className="w-3 shrink-0" />
+                          )}
+                          {isDir ? (
+                            <FolderTypeIcon name={entry.name} open={isOpen} />
+                          ) : (
+                            <FileTypeIcon name={entry.name} />
+                          )}
+                          <InlineTreeInput
+                            initialValue={entry.name}
+                            selectStem={!isDir}
+                            allowSlashes={false}
+                            invalidMessage={t.files.invalidEntryName}
+                            onCommit={handleCommitTreeEdit}
+                            onCancel={() => setTreeEdit(null)}
+                          />
+                        </div>
+                      )
+                    }
 
                     return (
                       <button
@@ -859,9 +1504,15 @@ export function FilesView({ active }: { active: boolean }) {
                         type="button"
                         data-tooltip-kind="content"
                         title={entry.relPath}
-                        onClick={() => (isDir ? toggleDir(entry.relPath) : openFileTab(entry.relPath))}
+                        onClick={() => {
+                          setSelectedTreePath(entry.relPath)
+                          if (isDir) toggleDir(entry.relPath)
+                          else openFileTab(entry.relPath)
+                        }}
                         onContextMenu={(e) => {
                           e.preventDefault()
+                          e.stopPropagation()
+                          setSelectedTreePath(entry.relPath)
                           setTabCtxMenu(null)
                           setTreeCtxMenu({ entry, x: e.clientX, y: e.clientY })
                         }}
@@ -878,7 +1529,9 @@ export function FilesView({ active }: { active: boolean }) {
                           'group relative flex items-center gap-1.5 rounded-md pr-2 text-left text-xs transition-colors',
                           isAct
                             ? 'bg-bg-selected text-fg-primary font-medium'
-                            : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary',
+                            : isTreeSelected
+                              ? 'bg-bg-hover text-fg-primary'
+                              : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary',
                           entry.muted && !isAct && 'opacity-60'
                         )}
                       >
@@ -1680,101 +2333,151 @@ export function FilesView({ active }: { active: boolean }) {
           )
         })()}
 
-      {/* Tree Row Context Menu */}
-      {treeCtxMenu && (
-        <div
-          style={{
-            position: 'fixed',
-            left: Math.min(treeCtxMenu.x, window.innerWidth - 210),
-            top: Math.min(treeCtxMenu.y, window.innerHeight - 220)
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="ui-context-anim z-50 min-w-[196px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-        >
-          {treeCtxMenu.entry.kind === 'file' && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  openFileTab(treeCtxMenu.entry.relPath)
-                  setTreeCtxMenu(null)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-              >
-                <FileCode2 className="h-3.5 w-3.5 text-accent" />
-                {t.files.openInViewer}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void openFileHistory(treeCtxMenu.entry.relPath)
-                  setTreeCtxMenu(null)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-              >
-                <History className="h-3.5 w-3.5 text-fg-muted" />
-                {t.changes.fileHistory}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void window.gitDesktop.openFileInSystem(repoPath, treeCtxMenu.entry.relPath)
-                  setTreeCtxMenu(null)
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-fg-muted" />
-                {t.changes.openFile}
-              </button>
-              {assistantAvailable && (
-                <>
-                  <div className="my-1 h-px bg-border-subtle" />
-                  <AssistantMenuItem
-                    context={{ kind: 'file', path: treeCtxMenu.entry.relPath }}
-                    onDone={() => setTreeCtxMenu(null)}
-                  />
-                </>
-              )}
-              <div className="my-1 h-px bg-border-subtle" />
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              void window.gitDesktop.showInExplorer(
-                joinNativePath(repoPath, treeCtxMenu.entry.relPath)
-              )
-              setTreeCtxMenu(null)
+      {/* Tree Row / Root Background Context Menu */}
+      {treeCtxMenu && (() => {
+        const entry = treeCtxMenu.entry
+        const targetParent = entry ? (entry.kind === 'dir' ? entry.relPath : splitFilePath(entry.relPath).dir) : ''
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              left: Math.max(8, Math.min(treeCtxMenu.x, window.innerWidth - 210)),
+              top: Math.max(8, Math.min(treeCtxMenu.y, window.innerHeight - 360))
             }}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="ui-context-anim z-50 min-w-[196px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
           >
-            <FolderOpen className="h-3.5 w-3.5 text-fg-muted" />
-            {t.toolbar.showInExplorer}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void copyText(treeCtxMenu.entry.relPath)
-              setTreeCtxMenu(null)
-            }}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-          >
-            <Copy className="h-3.5 w-3.5 text-fg-muted" />
-            {t.files.copyRelPath}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void copyText(joinNativePath(repoPath, treeCtxMenu.entry.relPath))
-              setTreeCtxMenu(null)
-            }}
-            className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
-          >
-            <Copy className="h-3.5 w-3.5 text-fg-muted" />
-            {t.files.copyFullPath}
-          </button>
-        </div>
-      )}
+            {entry?.kind === 'file' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openFileTab(entry.relPath)
+                    setTreeCtxMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <FileCode2 className="h-3.5 w-3.5 text-accent" />
+                  {t.files.openInViewer}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void openFileHistory(entry.relPath)
+                    setTreeCtxMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <History className="h-3.5 w-3.5 text-fg-muted" />
+                  {t.changes.fileHistory}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void window.gitDesktop.openFileInSystem(repoPath, entry.relPath)
+                    setTreeCtxMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-fg-muted" />
+                  {t.changes.openFile}
+                </button>
+                <div className="my-1 h-px bg-border-subtle" />
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void startCreateEntry('create-file', targetParent)}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <FilePlus className="h-3.5 w-3.5 text-fg-muted" />
+              {t.files.newFile}
+            </button>
+            <button
+              type="button"
+              onClick={() => void startCreateEntry('create-dir', targetParent)}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <FolderPlus className="h-3.5 w-3.5 text-fg-muted" />
+              {t.files.newFolder}
+            </button>
+
+            {entry && (
+              <>
+                <div className="my-1 h-px bg-border-subtle" />
+                <button
+                  type="button"
+                  onClick={() => startRenameEntry(entry)}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-fg-muted" />
+                  {t.files.renameEntry}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => confirmDeleteEntry(entry)}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-status-deleted hover:bg-bg-hover"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {t.files.deleteEntry}
+                </button>
+              </>
+            )}
+
+            {entry?.kind === 'file' && assistantAvailable && (
+              <>
+                <div className="my-1 h-px bg-border-subtle" />
+                <AssistantMenuItem
+                  context={{ kind: 'file', path: entry.relPath }}
+                  onDone={() => setTreeCtxMenu(null)}
+                />
+              </>
+            )}
+
+            <div className="my-1 h-px bg-border-subtle" />
+            <button
+              type="button"
+              onClick={() => {
+                void window.gitDesktop.showInExplorer(
+                  entry ? joinNativePath(repoPath, entry.relPath) : repoPath
+                )
+                setTreeCtxMenu(null)
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+            >
+              <FolderOpen className="h-3.5 w-3.5 text-fg-muted" />
+              {t.toolbar.showInExplorer}
+            </button>
+            {entry && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyText(entry.relPath)
+                    setTreeCtxMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <Copy className="h-3.5 w-3.5 text-fg-muted" />
+                  {t.files.copyRelPath}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyText(joinNativePath(repoPath, entry.relPath))
+                    setTreeCtxMenu(null)
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"
+                >
+                  <Copy className="h-3.5 w-3.5 text-fg-muted" />
+                  {t.files.copyFullPath}
+                </button>
+              </>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }
