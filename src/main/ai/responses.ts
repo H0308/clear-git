@@ -29,6 +29,9 @@ export function responseEvents(
 
 export function responseEventHasProgress(event: OpenAI.Responses.ResponseStreamEvent): boolean {
   switch (event.type) {
+    case 'response.created':
+    case 'response.queued':
+    case 'response.in_progress':
     case 'response.output_item.added':
     case 'response.output_item.done':
       return true

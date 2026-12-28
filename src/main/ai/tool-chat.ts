@@ -114,7 +114,7 @@ function openAiSession(
       for await (const chunk of stream) {
         const delta = chunk.choices[0]?.delta
         if (!delta) continue
-        if (openAiDeltaHasProgress(delta)) reportProgress()
+        if (delta.role || openAiDeltaHasProgress(delta)) reportProgress()
         if (delta.content) {
           text += delta.content
           onText(delta.content)
@@ -247,7 +247,11 @@ function anthropicSession(
         { signal }
       )
       for await (const event of stream) {
-        if (event.type === 'content_block_start' || event.type === 'content_block_delta') {
+        if (
+          event.type === 'message_start' ||
+          event.type === 'content_block_start' ||
+          event.type === 'content_block_delta'
+        ) {
           reportProgress()
         }
         if (event.type === 'content_block_start' && event.content_block.type === 'text') {

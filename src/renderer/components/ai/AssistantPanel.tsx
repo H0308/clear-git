@@ -1024,7 +1024,14 @@ export function AssistantPanel() {
   // The conversation and its running reply live in the store: closing the panel only hides them
   const repoKey = repoPath ? aiRepoKey(repoPath) : ''
   const chat = useAiAssistantStore((s) => s.chats[repoKey] ?? EMPTY_ASSISTANT_CHAT)
-  const { messages, busy, runningPlan, error, loaded, selection } = chat
+  const { messages, busy, activity, runningPlan, error, loaded, selection } = chat
+  const canSend = loaded && !runningPlan && (!selection || Boolean(selection.model))
+  const activityText = {
+    waiting: t.ai.assistantWaiting,
+    active: t.ai.assistantThinking,
+    delayed: t.ai.assistantDelayed,
+    tool: t.ai.assistantReading
+  }[activity ?? 'waiting']
   const [rename, setRename] = useState<string | null>(null)
   const [isCompact, setIsCompact] = useState(false)
   const [outlineOpen, setOutlineOpen] = useState(false)
@@ -1376,12 +1383,23 @@ export function AssistantPanel() {
                 ))
               )}
               {busy && (
-                <div className="flex items-center gap-2 text-2xs text-fg-muted">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
-                  {t.ai.assistantThinking}
+                <div role="status" className="flex items-start gap-2 text-2xs text-fg-muted">
+                  <span className="flex h-[1lh] shrink-0 items-center">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                  </span>
+                  {activityText}
                 </div>
               )}
-              {error && <p className="text-xs leading-relaxed text-status-deleted [overflow-wrap:anywhere]">{error}</p>}
+              {error && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-xs leading-relaxed text-status-deleted [overflow-wrap:anywhere]">{error}</p>
+                  {canSend && !busy && !repoDisabled && (
+                    <Button size="xs" variant="ghost" onClick={() => resend('', '')}>
+                      {t.ai.assistantRetry}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             {!repoDisabled && repoPath && (
@@ -1403,7 +1421,7 @@ export function AssistantPanel() {
                   repoKey={repoKey}
                   repoPath={repoPath}
                   busy={busy}
-                  canSend={loaded && !runningPlan && (!selection || Boolean(selection.model))}
+                  canSend={canSend}
                   onSend={send}
                   onStop={stop}
                 />

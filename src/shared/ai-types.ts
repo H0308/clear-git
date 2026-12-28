@@ -309,8 +309,11 @@ export interface AiAssistantMessage {
   createdAt: number
 }
 
+export type AiAssistantActivity = 'waiting' | 'active' | 'delayed'
+
 export type AiTaskEvent =
   | { taskId: string; kind: 'delta'; text: string }
+  | { taskId: string; kind: 'activity'; activity: AiAssistantActivity }
   /** The assistant ran a read-only tool; `label` is a short description such as "git status" */
   | { taskId: string; kind: 'tool'; label: string }
   /** The assistant proposed write operations; nothing has run yet */

@@ -40,7 +40,7 @@ import { AiSummaryCache, buildItemSummaryChat } from './item-summary'
 import { getAiStream, listAiModels, type AiChatRequest, type AiRuntimeProvider } from './providers'
 import type { AiSecretStore } from './secrets'
 import { buildTerminalCommandChat, buildTerminalExplainChat } from './terminal'
-import { createToolSession, type AiToolResult } from './tool-chat'
+import { createToolSession, type AiToolNextOptions, type AiToolResult } from './tool-chat'
 
 type AiEventListener = (event: AiTaskEvent) => void
 
@@ -48,6 +48,7 @@ const TASK_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/
 const TEST_TIMEOUT_MS = 30_000
 const MODEL_LIST_TTL_MS = 5 * 60_000
 const AI_GENERATION_IDLE_TIMEOUT_MS = 120_000
+const ASSISTANT_DELAYED_NOTICE_MS = 120_000
 const MAX_ASSISTANT_ROUNDS = 16
 const MAX_ASSISTANT_TOOL_CALLS = 40
 
@@ -478,30 +479,45 @@ export class AiService {
         maxTokens: 4096
       })
       let produced = false
+      const next = async (options?: AiToolNextOptions) => {
+        let active = false
+        const notice = setTimeout(() => {
+          if (signal.aborted) return
+          active = false
+          this.emit({ taskId, kind: 'activity', activity: 'delayed' })
+        }, ASSISTANT_DELAYED_NOTICE_MS)
+        try {
+          this.emit({ taskId, kind: 'activity', activity: 'waiting' })
+          return await session.next(
+            signal,
+            (text) => {
+              if (signal.aborted || !text) return
+              produced = true
+              this.emit({ taskId, kind: 'delta', text })
+            },
+            () => {
+              if (signal.aborted) return
+              notice.refresh()
+              if (active) return
+              active = true
+              this.emit({ taskId, kind: 'activity', activity: 'active' })
+            },
+            options
+          )
+        } finally {
+          clearTimeout(notice)
+        }
+      }
       let toolCallsCount = 0
       let exhausted = false
       for (let round = 0; round < MAX_ASSISTANT_ROUNDS && !signal.aborted; round++) {
-        const calls = await withProgressTimeout(
-          AI_GENERATION_IDLE_TIMEOUT_MS,
-          aiError('TIMEOUT'),
-          (timeoutSignal, reportProgress) => {
-            const requestSignal = AbortSignal.any([signal, timeoutSignal])
-            return session.next(
-              requestSignal,
-              (text) => {
-                if (requestSignal.aborted) return
-                produced = true
-                this.emit({ taskId, kind: 'delta', text })
-              },
-              reportProgress
-            )
-          }
-        )
+        const calls = await next()
         if (calls.length === 0 || signal.aborted) break
 
         const results: AiToolResult[] = []
         let planShown = false
         for (const call of calls) {
+          signal.throwIfAborted()
           if (call.name === PROPOSE_PLAN_TOOL) {
             if (planShown) {
               results.push({ id: call.id, name: call.name, output: 'Only one plan per answer.', isError: true })
@@ -567,23 +583,7 @@ export class AiService {
             ? '已达到只读检查轮次上限，请不要再调用任何工具。严格基于以上已经收集的工具结果，直接给出清晰结论与可行步骤；如果信息仍不足，明确指出还缺少什么。'
             : 'The read-only inspection limit has been reached. Do not call any more tools. Based strictly on the gathered results above, give your concise final answer and next steps; if anything is still missing, state what is missing.'
         )
-        await withProgressTimeout(
-          AI_GENERATION_IDLE_TIMEOUT_MS,
-          aiError('TIMEOUT'),
-          (timeoutSignal, reportProgress) => {
-            const requestSignal = AbortSignal.any([signal, timeoutSignal])
-            return session.next(
-              requestSignal,
-              (text) => {
-                if (requestSignal.aborted) return
-                produced = true
-                this.emit({ taskId, kind: 'delta', text })
-              },
-              reportProgress,
-              { disableTools: true }
-            )
-          }
-        )
+        await next({ disableTools: true })
       }
       if (!produced && !signal.aborted) {
         throw aiError(toolCallsCount > 0 ? 'EMPTY_AFTER_TOOLS' : 'EMPTY')

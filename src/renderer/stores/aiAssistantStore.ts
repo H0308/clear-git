@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantAttachment, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
+import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantActivity, type AiAssistantAttachment, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
 import type { ForcePushLease } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
@@ -19,6 +19,7 @@ export interface AssistantChat {
   /** The saved conversation has been read from disk */
   loaded: boolean
   busy: boolean
+  activity?: AiAssistantActivity | 'tool'
   runningPlan: boolean
   error: string
   selection?: AiAssistantSelection
@@ -297,6 +298,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       patchChat(key, () => ({
         messages: [...history, reply], busy: true, error: '', pending: previous >= 0 ? chat.pending : [],
         suggestedPrompt: undefined,
+        activity: 'waiting',
         turnAttachments: Object.fromEntries([
           ...Object.entries(chat.turnAttachments).filter(([id]) => id !== messageId),
           [userMsg.id, attachments]
@@ -327,8 +329,11 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
             pending = text
             if (frame === null) frame = requestAnimationFrame(flush)
           },
-          onTool: (label) =>
-            patchMessage(key, replyId, (m) => ({ ...m, tools: [...(m.tools ?? []), label] })),
+          onActivity: (activity) => patchChat(key, () => ({ activity })),
+          onTool: (label) => {
+            patchChat(key, () => ({ activity: 'tool' }))
+            patchMessage(key, replyId, (m) => ({ ...m, tools: [...(m.tools ?? []), label] }))
+          },
           onPlan: (plan) => patchMessage(key, replyId, (m) => ({ ...m, plan }))
         }
       )
@@ -340,6 +345,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
         flush()
         patchChat(key, (c) => ({
           busy: false,
+          activity: undefined,
           error: res.ok ? '' : friendlyAiErrorText(res.error, locale),
           // Drop an empty reply (error or immediate stop) so history stays clean
           messages: c.messages
