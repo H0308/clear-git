@@ -811,7 +811,8 @@ html[data-glass] .glass-pane-tint {
 }
 
 @container (max-width: 460px) {
-  .files-crumb-parents {
+  .files-crumb-parents,
+  .files-mode-label {
     display: none;
   }
   .files-crumb-collapsed {

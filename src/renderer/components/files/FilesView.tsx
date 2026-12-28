@@ -1064,7 +1064,7 @@ export function FilesView({ active }: { active: boolean }) {
             <>
               {/* Breadcrumb & Editor Controls */}
               <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border-subtle bg-bg-sidebar/25 px-3">
-                {/* Priority-ordered Clickable Breadcrumbs (filename always preserved) */}
+                {/* Clickable file breadcrumbs */}
                 {(() => {
                   const segments = currentFile.relPath.split('/')
                   const fileSeg = segments[segments.length - 1]
@@ -1110,7 +1110,7 @@ export function FilesView({ active }: { active: boolean }) {
 
                       <span
                         data-tooltip-truncated={currentFile.relPath}
-                        className="min-w-[60px] truncate font-mono font-medium text-fg-primary"
+                        className="min-w-0 truncate font-mono font-medium text-fg-primary"
                       >
                         {fileSeg}
                       </span>
@@ -1168,6 +1168,8 @@ export function FilesView({ active }: { active: boolean }) {
                     <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5 mx-0.5">
                       <button
                         type="button"
+                        aria-label={t.files.modePreview}
+                        title={t.files.modePreview}
                         onClick={() => setPreviewMode('preview')}
                         className={cn(
                           'inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors',
@@ -1176,11 +1178,13 @@ export function FilesView({ active }: { active: boolean }) {
                             : 'text-fg-muted hover:text-fg-secondary'
                         )}
                       >
-                        <Eye className="h-3 w-3" />
-                        {t.files.modePreview}
+                        <Eye className="h-3 w-3 shrink-0" />
+                        <span className="files-mode-label">{t.files.modePreview}</span>
                       </button>
                       <button
                         type="button"
+                        aria-label={t.files.modeSource}
+                        title={t.files.modeSource}
                         onClick={() => setPreviewMode('source')}
                         className={cn(
                           'inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors',
@@ -1189,8 +1193,8 @@ export function FilesView({ active }: { active: boolean }) {
                             : 'text-fg-muted hover:text-fg-secondary'
                         )}
                       >
-                        <Code2 className="h-3 w-3" />
-                        {t.files.modeSource}
+                        <Code2 className="h-3 w-3 shrink-0" />
+                        <span className="files-mode-label">{t.files.modeSource}</span>
                       </button>
                     </div>
                   )}
