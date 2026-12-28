@@ -565,10 +565,42 @@ const AssistantComposer = React.memo(function AssistantComposer({
     onSend(value)
     setText('')
   }
+  const fillPrompt = (prompt: string) => {
+    setText(prompt)
+    textarea.current?.focus()
+  }
+  const prompts = pending.length > 0
+    ? [
+        pending.some(({ context }) => context.kind === 'ciJob') ? t.ai.assistantDiagnose :
+          pending.some(({ context }) => context.kind === 'reflog') ? t.ai.assistantRecover : t.ai.assistantExplain,
+        t.ai.assistantReview
+      ]
+    : [t.ai.assistantExample1, t.ai.assistantExample2]
   const sendDisabled = !busy && ((!text.trim() && !pending.length) || !canSend)
   return (
-    <div className="pointer-events-auto">
-      <div className="assistant-float-surface rounded-[22px] border border-border-subtle px-2.5 pb-2 pt-3 shadow-[0_2px_5px_#0f172a14,0_8px_20px_-3px_#0f172a29] transition-colors focus-within:border-border-default dark:shadow-[0_2px_6px_#0000004d,0_8px_20px_-3px_#00000066]">
+    <div className="min-w-0">
+      {!text && !busy && (pending.length > 0 || !hasMessages) && (
+        <ul
+          aria-label={t.ai.assistantExamples}
+          className="pointer-events-auto mb-1 flex w-full min-w-0 gap-1.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          onWheel={(event) => {
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+              event.currentTarget.scrollLeft += event.deltaY
+            }
+          }}
+        >
+          {prompts.map((prompt) => (
+            <li key={prompt} className="w-40 max-w-full shrink-0">
+              <button type="button"
+                className="assistant-float-surface flex w-full items-center rounded-full border border-border-subtle px-2.5 py-1 text-left text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent [--glass-reflection:none]"
+                onClick={() => fillPrompt(prompt)}>
+                <span className="truncate">{prompt}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="assistant-float-surface pointer-events-auto rounded-[22px] border border-border-subtle px-2.5 pb-2 pt-3 shadow-[0_2px_5px_#0f172a14,0_8px_20px_-3px_#0f172a29] transition-colors focus-within:border-border-default dark:shadow-[0_2px_6px_#0000004d,0_8px_20px_-3px_#00000066]">
         {pending.length > 0 && <div className="mb-1.5 flex max-h-20 flex-wrap gap-1 overflow-auto">
           {pending.map((item, index) => <button key={index} type="button"
             className="inline-flex max-w-full items-center gap-1 rounded-md border border-border-subtle bg-bg-sidebar px-1.5 py-0.5 text-2xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary"
@@ -618,19 +650,6 @@ const AssistantComposer = React.memo(function AssistantComposer({
             className={cn('block w-full truncate px-2 py-1 text-left text-xs hover:bg-bg-hover', index === mentionIndex % options.length && 'bg-bg-selected')}
             onClick={() => choose(option)}>{assistantContextLabel(option)}</button>)}
         </div>}
-        {!text && !busy && (pending.length > 0 || !hasMessages) && (
-          <div className="mb-1 flex flex-wrap gap-1 px-1">
-            {(pending.length ? [
-              pending.some(({ context }) => context.kind === 'ciJob') ? t.ai.assistantDiagnose :
-                pending.some(({ context }) => context.kind === 'reflog') ? t.ai.assistantRecover : t.ai.assistantExplain,
-              t.ai.assistantReview
-            ] : [t.ai.assistantExample1, t.ai.assistantExample2, t.ai.assistantExample3]).map((prompt) =>
-              <button key={prompt} type="button"
-                className="rounded-md border border-border-subtle bg-bg-sidebar px-2 py-0.5 text-left text-2xs text-fg-secondary transition-colors hover:bg-bg-hover hover:text-fg-primary"
-                onClick={() => { setText(prompt); textarea.current?.focus() }}>{prompt}</button>
-            )}
-          </div>
-        )}
         <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
           <button type="button" title={t.ai.attachCurrent} aria-label={t.ai.attachCurrent}
             className="ui-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40" onClick={attachCurrent}
