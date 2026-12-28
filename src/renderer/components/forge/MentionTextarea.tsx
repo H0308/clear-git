@@ -267,7 +267,7 @@ export const MentionTextarea = React.memo(function MentionTextarea({
         }}
         placeholder={placeholder}
         className={cn(
-          'w-full resize-y rounded-lg border border-border-default bg-bg-app px-3 py-2.5 text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none',
+          'w-full resize-none rounded-lg border border-border-default bg-bg-app px-3 py-2.5 text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none',
           minHeightClass,
           maxHeightClass,
           className

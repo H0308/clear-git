@@ -576,11 +576,11 @@ function CreateTagModal() {
                 {t.modals.tagMessageLabel}
               </label>
               <textarea
-                rows={2}
+                rows={3}
                 value={message}
                 disabled={localTagCreated}
                 onChange={(e) => setMessage(e.target.value)}
-                className="w-full resize-none rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
+                className="w-full resize-none rounded-md border border-border-default bg-bg-app px-2.5 py-1.5 text-xs leading-relaxed text-fg-primary focus:border-accent focus:outline-none"
               />
             </div>
 

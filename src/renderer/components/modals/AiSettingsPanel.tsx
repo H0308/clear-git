@@ -333,17 +333,17 @@ const AcpProviderFields = memo(function AcpProviderFields({
         <div className="space-y-2.5 border-t border-border-subtle px-3 py-2.5">
           <label className="block space-y-1">
             <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpArgs}</span>
-            <textarea rows={2} maxLength={8192} value={args} onChange={(event) => setArgs(event.target.value)}
+            <textarea rows={4} maxLength={8192} value={args} onChange={(event) => setArgs(event.target.value)}
               onBlur={() => {
                 const lines = args === '' ? [] : args.replace(/\r/g, '').split('\n')
                 if (args !== argsText) changeConfig({ args: lines })
               }}
-              className={cn(textareaCls, 'font-mono resize-y')} spellCheck={false} />
+              className={cn(textareaCls, 'font-mono resize-none leading-relaxed')} spellCheck={false} />
           </label>
           <label className="block space-y-1">
             <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpEnv}</span>
             <span className="block text-2xs text-fg-muted">{t.ai.acpEnvHint}</span>
-            <textarea rows={2} maxLength={8192} value={env} onChange={(event) => setEnv(event.target.value)}
+            <textarea rows={4} maxLength={8192} value={env} onChange={(event) => setEnv(event.target.value)}
               onBlur={() => {
                 const lines = env.split(/\r?\n/).filter(Boolean)
                 const parsed = lines.map((line) => /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line))
@@ -353,7 +353,7 @@ const AcpProviderFields = memo(function AcpProviderFields({
                   changeConfig({ env: Object.fromEntries(parsed.flatMap((line) => line ? [[line[1], line[2]]] : [])) })
                 }
               }}
-              aria-invalid={envInvalid} className={cn(textareaCls, 'font-mono resize-y')} spellCheck={false} />
+              aria-invalid={envInvalid} className={cn(textareaCls, 'font-mono resize-none leading-relaxed')} spellCheck={false} />
           </label>
           {envInvalid && <p role="alert" className="text-2xs text-status-deleted">{t.ai.acpEnvInvalid}</p>}
         </div>
