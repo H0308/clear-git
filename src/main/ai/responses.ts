@@ -8,10 +8,11 @@ export function responseEvents(
   input: OpenAI.Responses.ResponseInput,
   signal: AbortSignal,
   tools?: OpenAI.Responses.FunctionTool[],
-  toolChoice?: OpenAI.Responses.ToolChoiceOptions
+  toolChoice?: OpenAI.Responses.ToolChoiceOptions,
+  omitReasoning = false
 ) {
   type Reasoning = NonNullable<OpenAI.Responses.ResponseCreateParamsStreaming['reasoning']>
-  const effort = config.reasoningEffort as Reasoning['effort']
+  const effort = omitReasoning ? undefined : (config.reasoningEffort as Reasoning['effort'])
   const params: OpenAI.Responses.ResponseCreateParamsStreaming = {
     model: config.model,
     instructions: request.system,

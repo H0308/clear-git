@@ -57,7 +57,7 @@ const TEST_TIMEOUT_MS = 30_000
 const MODEL_LIST_TTL_MS = 5 * 60_000
 const AI_GENERATION_IDLE_TIMEOUT_MS = 120_000
 const ASSISTANT_DELAYED_NOTICE_MS = 120_000
-const MAX_ASSISTANT_ROUNDS = 16
+const MAX_ASSISTANT_ROUNDS = 32
 
 /** Drops `<think>` blocks before a summary is cached; Markdown (and its code fences) stays */
 function stripModelWrappingKeepMarkdown(text: string): string {
@@ -524,7 +524,13 @@ export class AiService {
       signal.throwIfAborted()
       const last = history[history.length - 1]
       const limit = config.inputTokenLimit
-      const maxTokens = limit === undefined ? 4096 : Math.max(1, Math.min(4096, Math.floor(limit / 4)))
+      const targetMaxTokens =
+        config.reasoningEffort || config.nativeTransport === 'responses' || config.adaptiveThinking
+          ? 16_384
+          : 8192
+      const maxTokens = limit === undefined
+        ? targetMaxTokens
+        : Math.max(1, Math.min(targetMaxTokens, Math.floor(limit / 4)))
       let inputBudget = limit === undefined ? undefined : Math.min(limit - maxTokens, Math.floor(limit * 0.85))
       const startSession = (messages: AiChatRequest['messages']) => createToolSession(config, apiKey, {
         system: buildAssistantSystem(request.repoPath, request.locale) +
@@ -573,6 +579,7 @@ export class AiService {
         })
       }
       let produced = false
+      const hasVisibleOutput = () => produced || stripModelWrappingKeepMarkdown(draft).length > 0
       const runRound = async (options?: AiToolNextOptions) => {
         let active = false
         const notice = setTimeout(() => {
@@ -588,7 +595,6 @@ export class AiService {
             signal,
             (text) => {
               if (signal.aborted || !text) return
-              produced = true
               let chunk = text
               if (needsContinuationSeparator) {
                 needsContinuationSeparator = false
@@ -597,6 +603,7 @@ export class AiService {
                 }
               }
               draft += chunk
+              if (stripModelWrappingKeepMarkdown(draft).length > 0) produced = true
               this.emit({ taskId, kind: 'delta', text: chunk })
             },
             () => {
@@ -728,14 +735,35 @@ export class AiService {
           break
         }
       }
-      if (exhausted && !produced && !signal.aborted) {
-        finalInstruction = request.locale === 'zh-CN'
-          ? '已达到只读检查轮次上限，请不要再调用任何工具。严格基于以上已经收集的工具结果，直接给出清晰结论与可行步骤；如果信息仍不足，明确指出还缺少什么。'
-          : 'The read-only inspection limit has been reached. Do not call any more tools. Based strictly on the gathered results above, give your concise final answer and next steps; if anything is still missing, state what is missing.'
+      if ((exhausted || toolCallsCount > 0) && !hasVisibleOutput() && !signal.aborted) {
+        const closeUnclosedThink = () => {
+          if (/<think>(?![\s\S]*<\/think>)/i.test(draft)) {
+            const close = '</think>\n\n'
+            draft += close
+            this.emit({ taskId, kind: 'delta', text: close })
+          }
+        }
+        finalInstruction = exhausted
+          ? (request.locale === 'zh-CN'
+              ? '已达到只读检查轮次上限，请不要再调用任何工具。严格基于以上已经收集的工具结果，直接给出清晰结论与可行步骤；如果信息仍不足，明确指出还缺少什么。'
+              : 'The read-only inspection limit has been reached. Do not call any more tools. Based strictly on the gathered results above, give your concise final answer and next steps; if anything is still missing, state what is missing.')
+          : (request.locale === 'zh-CN'
+              ? '请不要再调用任何工具，也不要输出过长推理。直接基于以上已经收集的工具结果，给出清晰简洁的最终结论与修复建议。'
+              : 'Do not call any more tools and keep reasoning brief. Based on the gathered tool results above, directly provide your concise final answer and actionable recommendations.')
+        closeUnclosedThink()
         session.addUserMessage(finalInstruction)
         await next({ disableTools: true })
+        if (!hasVisibleOutput() && !signal.aborted && (config.reasoningEffort || config.adaptiveThinking)) {
+          closeUnclosedThink()
+          session.addUserMessage(
+            request.locale === 'zh-CN'
+              ? '请立即输出面向用户的最终正文回答。'
+              : 'Output the final user-facing answer directly now.'
+          )
+          await next({ disableTools: true, omitReasoning: true })
+        }
       }
-      if (!produced && !signal.aborted) {
+      if (!hasVisibleOutput() && !signal.aborted) {
         throw aiError(toolCallsCount > 0 ? 'EMPTY_AFTER_TOOLS' : 'EMPTY')
       }
       this.emit({ taskId, kind: 'done', durationMs: Date.now() - startedAt })

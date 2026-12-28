@@ -42,6 +42,7 @@ export interface AiToolChatRequest {
 
 export interface AiToolNextOptions {
   disableTools?: boolean
+  omitReasoning?: boolean
 }
 
 /**
@@ -119,7 +120,9 @@ function openAiSession(
         const stream = await client.chat.completions.create(
           {
             model: config.model,
-            reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'],
+            ...(options?.omitReasoning
+              ? {}
+              : { reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'] }),
             stream: true,
             ...(withUsage ? { stream_options: { include_usage: true } } : {}),
             messages,
@@ -227,7 +230,8 @@ function responsesSession(
         input,
         signal,
         tools,
-        options?.disableTools ? 'none' : undefined
+        options?.disableTools ? 'none' : undefined,
+        options?.omitReasoning
       )
       let completed: OpenAI.Responses.Response | undefined
       for await (const event of stream) {
@@ -290,7 +294,7 @@ function anthropicSession(
         {
           model: config.model,
           max_tokens: request.maxTokens,
-          ...anthropicReasoning(config),
+          ...(options?.omitReasoning ? {} : anthropicReasoning(config)),
           system: request.system,
           messages,
           tools,
