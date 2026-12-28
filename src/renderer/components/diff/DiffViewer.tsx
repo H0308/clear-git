@@ -1,5 +1,5 @@
 import { attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import hljs from 'highlight.js'
 import { diffWordsWithSpace } from 'diff'
@@ -359,10 +359,29 @@ export const DiffViewer = React.memo(function DiffViewer({
   }, [wordWrap, diffViewMode, maxVisualCols, codeFontSize])
 
   const activeRows = diffViewMode === 'split' ? splitRows : unifiedRows
+  const diffVersionRef = useRef(0)
+  const diffVersion = useMemo(() => {
+    diffVersionRef.current += 1
+    return diffVersionRef.current
+  }, [diff])
+
+  const getItemKey = useCallback(
+    (index: number) => {
+      const row = activeRows[index]
+      const prefix = `${diffVersion}:${diffViewMode}:${wordWrap ? 1 : 0}:${lineHeightPx}:${codeFontSize}:${tabSize}`
+      if (!row) return `${prefix}:empty:${index}`
+      if (row.kind === 'hunk') return `${prefix}:h:${row.hunk.index}`
+      if (row.kind === 'collapsed') return `${prefix}:c:${row.key}`
+      if (row.kind === 'line') return `${prefix}:u:${row.hunkIndex}:${row.line.id}`
+      return `${prefix}:s:${row.hunkIndex}:${row.left?.id ?? ''}:${row.right?.id ?? ''}`
+    },
+    [activeRows, diffVersion, diffViewMode, wordWrap, lineHeightPx, codeFontSize, tabSize]
+  )
 
   const virtualizer = useVirtualizer({
     count: activeRows.length,
     getScrollElement: () => scrollRef.current,
+    getItemKey,
     estimateSize: (index) => {
       const row = activeRows[index]
       if (!row) return lineHeightPx
@@ -373,9 +392,14 @@ export const DiffViewer = React.memo(function DiffViewer({
     overscan: 10
   })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     virtualizer.measure()
-  }, [lineHeightPx, diffViewMode, wordWrap, diff?.path, virtualizer])
+    if (!wordWrap) return
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const nodes = scroller.querySelectorAll<HTMLElement>('[data-index]')
+    nodes.forEach((node) => virtualizer.measureElement(node))
+  }, [diffVersion, lineHeightPx, codeFontSize, tabSize, diffViewMode, wordWrap, virtualizer])
 
   const diffFileKey = diff ? `${staged ? 'S' : 'U'}:${diff.path}:${diff.oldPath ?? ''}` : null
   const prevDiffFileKeyRef = useRef<string | null>(diffFileKey)
