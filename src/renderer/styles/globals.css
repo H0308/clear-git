@@ -543,6 +543,35 @@ html[data-glass] .glass-pane-tint {
   background-color: color-mix(in srgb, var(--bg-sidebar) 14%, transparent);
 }
 
+@media not ((prefers-reduced-transparency: reduce) or (prefers-contrast: more)) {
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim) .bg-bg-app {
+    --glass-control-color: var(--bg-app);
+  }
+
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim) .bg-bg-sidebar {
+    --glass-control-color: var(--bg-sidebar);
+  }
+
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim) .bg-bg-surface {
+    --glass-control-color: var(--bg-surface);
+  }
+
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim) .bg-bg-elevated {
+    --glass-control-color: var(--bg-elevated);
+  }
+
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim)
+    :is(.bg-bg-app, .bg-bg-sidebar, .bg-bg-surface, .bg-bg-elevated):not(.glass-pane-clear, .glass-pane-tint, .ui-dialog-anim, .ui-popover-anim, .ui-context-anim) {
+    --glass-control-opacity: calc(15% + var(--glass-surface-tint) * 0.85);
+    background-color: color-mix(in srgb, var(--glass-control-color) var(--glass-control-opacity), transparent);
+  }
+
+  html[data-glass='liquid'] :is(.ui-dialog-anim, .ui-popover-anim, .ui-context-anim)
+    :is(button, input, textarea, select, a):not(:disabled):is(:hover, :focus-visible) {
+    --glass-control-opacity: calc(40% + var(--glass-surface-tint) * 0.6);
+  }
+}
+
 /* Custom crisp slider for glass intensity control */
 .glass-slider {
   -webkit-appearance: none;

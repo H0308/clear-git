@@ -29,6 +29,8 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 液态玻璃是普通磨砂 100% 之后的独立档位，通过 `data-glass='liquid'` 设置反光、透明度和背景滤镜。折射使用渲染页内的 SVG 位移滤镜，只作用于浮层后方的内容。系统要求降低透明度或提高对比度时，该档位使用实色背景。
 
+对话框、弹出面板和上下文菜单使用共享液态玻璃控件样式。保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。
+
 ## 字体回退栈
 
 两套等宽字体栈都必须在 `monospace` 之前追加当前 UI 字体栈，防止中文字符回退到 Windows 宋体（SimSun）。
