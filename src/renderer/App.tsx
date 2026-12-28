@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import { Compass, Download, FolderPlus, Plus } from 'lucide-react'
 import { useAppStore } from '@renderer/stores/appStore'
@@ -423,6 +423,88 @@ export function App() {
   const sidebarCollapsed = Boolean(settings.sidebarCollapsed)
   const useRepoTabs = settings.repoNavPosition === 'tabs'
   const assistantVisible = assistantOpen && aiEnabled
+  const [assistantMounted, setAssistantMounted] = useState(assistantVisible)
+  const [assistantExpanded, setAssistantExpanded] = useState(assistantVisible)
+  const [assistantLockedWidth, setAssistantLockedWidth] = useState<number | null>(null)
+  const assistantMountedRef = useRef(assistantMounted)
+  assistantMountedRef.current = assistantMounted
+  const assistantLayoutRef = useRef({ assistantWidth, isIslands })
+  assistantLayoutRef.current = { assistantWidth, isIslands }
+
+  useEffect(() => {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    if (assistantVisible) {
+      const { assistantWidth: curWidth, isIslands: curIslands } = assistantLayoutRef.current
+      const gapPx = curIslands ? 8 : 0
+      const workspaceW =
+        mainViewRef.current?.parentElement?.getBoundingClientRect().width ?? window.innerWidth
+      const preferredW = Math.max(
+        ASSISTANT_MIN_WIDTH,
+        Math.min(curWidth, Math.floor((window.innerWidth * ASSISTANT_MAX_VW) / 100))
+      )
+      const maxAllowedW = Math.min(
+        Math.max(0, workspaceW - gapPx),
+        Math.max(ASSISTANT_MIN_WIDTH, workspaceW - gapPx - MAIN_VIEW_PREFERRED_WIDTH)
+      )
+      const targetPx = Math.max(ASSISTANT_MIN_WIDTH, Math.round(Math.min(preferredW, maxAllowedW)))
+
+      if (!reducedMotion) {
+        setAssistantLockedWidth(targetPx)
+      }
+
+      if (!assistantMountedRef.current) {
+        setAssistantMounted(true)
+      } else {
+        setAssistantExpanded(true)
+      }
+
+      if (!reducedMotion) {
+        timer = setTimeout(() => {
+          setAssistantLockedWidth(null)
+        }, 280)
+      }
+    } else if (assistantMountedRef.current) {
+      if (
+        document.activeElement instanceof HTMLElement &&
+        assistantElRef.current?.contains(document.activeElement)
+      ) {
+        document.activeElement.blur()
+      }
+      const curW = Math.round(assistantElRef.current?.getBoundingClientRect().width ?? 0)
+      if (!reducedMotion && curW > 0) {
+        setAssistantLockedWidth(curW)
+      }
+      setAssistantExpanded(false)
+      timer = setTimeout(
+        () => {
+          setAssistantMounted(false)
+          setAssistantLockedWidth(null)
+        },
+        reducedMotion ? 130 : 250
+      )
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer)
+    }
+  }, [assistantVisible])
+
+  // Start the expand transition only after the collapsed shell has committed to the DOM and laid out.
+  useLayoutEffect(() => {
+    if (!assistantVisible || !assistantMounted || assistantExpanded) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setAssistantExpanded(true)
+      return
+    }
+    const shell = assistantElRef.current
+    if (shell) void shell.offsetWidth
+    const raf = requestAnimationFrame(() => {
+      setAssistantExpanded(true)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [assistantVisible, assistantMounted, assistantExpanded])
   const expandedRail = !useRepoTabs && !railCollapsed
   const expandedNavCount = Number(expandedRail) + Number(!sidebarCollapsed)
   let navigationMaxWidth: string | undefined
@@ -623,41 +705,69 @@ export function App() {
                 </div>
 
                 {/* Zone 3b: AI assistant side panel */}
-                {assistantVisible && (
+                {assistantMounted && (
                   <>
                     {/* Resize handle / Islands gap between main workspace and the assistant */}
                     <div
                       role="separator"
                       aria-orientation="vertical"
-                      onPointerDown={startAssistantResize}
-                      style={{ width: assistantGap }}
+                      onPointerDown={assistantExpanded ? startAssistantResize : undefined}
+                      style={{ width: assistantExpanded ? assistantGap : '0px' }}
                       className={cn(
-                        'group relative z-20 shrink-0 cursor-col-resize select-none',
-                        isIslands
-                          ? 'bg-transparent'
-                          : 'before:absolute before:inset-y-0 before:-left-[3px] before:-right-[4px] before:content-[""]'
+                        'group relative z-20 shrink-0 select-none',
+                        !draggingAssistant && 'ui-assistant-handle',
+                        assistantExpanded
+                          ? cn(
+                              'cursor-col-resize opacity-100',
+                              isIslands
+                                ? 'bg-transparent'
+                                : 'before:absolute before:inset-y-0 before:-left-[3px] before:-right-[4px] before:content-[""]'
+                            )
+                          : 'pointer-events-none opacity-0'
                       )}
                     >
-                      <span
-                        className={cn(
-                          'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
-                          isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
-                          draggingAssistant ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
-                        )}
-                      />
+                      {assistantExpanded && (
+                        <span
+                          className={cn(
+                            'pointer-events-none absolute inset-y-0 left-1/2 my-auto -translate-x-1/2 rounded-full transition-colors duration-150',
+                            isIslands ? 'h-9 w-[2px]' : 'h-full w-[2px]',
+                            draggingAssistant ? 'bg-accent' : 'bg-transparent group-hover:bg-accent'
+                          )}
+                        />
+                      )}
                     </div>
                     <div
                       ref={assistantElRef}
-                      className="h-full shrink-0"
+                      aria-hidden={!assistantExpanded}
+                      className={cn(
+                        'h-full shrink-0 overflow-x-clip overflow-y-visible',
+                        !draggingAssistant && 'ui-assistant-shell'
+                      )}
                       style={{
-                        width: assistantWidthCss(assistantWidth),
+                        width: assistantExpanded
+                          ? assistantLockedWidth
+                            ? `${assistantLockedWidth}px`
+                            : assistantWidthCss(assistantWidth)
+                          : '0px',
                         maxWidth: `min(
                           calc(100% - ${assistantGap}),
                           max(${ASSISTANT_MIN_WIDTH}px, calc(100% - ${assistantGap} - ${MAIN_VIEW_PREFERRED_WIDTH}px))
                         )`
                       }}
                     >
-                      <AssistantPanel />
+                      <div
+                        style={{
+                          width: assistantLockedWidth ? `${assistantLockedWidth}px` : '100%'
+                        }}
+                        className={cn(
+                          'ui-assistant-panel h-full',
+                          assistantExpanded
+                            ? 'opacity-100 translate-x-0'
+                            : 'opacity-0 translate-x-4 pointer-events-none'
+                        )}
+                      >
+                        <AssistantPanel />
+                      </div>
                     </div>
                   </>
                 )}

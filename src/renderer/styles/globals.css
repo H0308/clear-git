@@ -1078,6 +1078,22 @@ html[data-glass] .glass-pane-tint {
   transform: scale(0.97);
 }
 
+.ui-assistant-shell {
+  transition: width 240ms var(--ease-out);
+}
+
+.ui-assistant-handle {
+  transition:
+    width 240ms var(--ease-out),
+    opacity 240ms var(--ease-out);
+}
+
+.ui-assistant-panel {
+  transition:
+    transform 240ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-overlay-anim,
   .ui-dialog-anim,
@@ -1091,6 +1107,16 @@ html[data-glass] .glass-pane-tint {
   .ui-nav-rail-enter,
   .ui-nav-tabs-enter {
     animation-duration: 0.01ms !important;
+  }
+
+  .ui-assistant-shell,
+  .ui-assistant-handle {
+    transition-duration: 0.01ms !important;
+  }
+
+  .ui-assistant-panel {
+    transition: opacity 120ms ease !important;
+    transform: none !important;
   }
 
   .ui-press:active:not(:disabled) {
