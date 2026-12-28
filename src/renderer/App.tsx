@@ -43,7 +43,7 @@ function RetainedFilesView({ active }: { active: boolean }) {
   }, [active])
   if (!active && !visited) return null
   return (
-    <div className={active ? 'ui-view-enter h-full w-full' : 'hidden'}>
+    <div className={active ? 'h-full w-full' : 'hidden'}>
       <FilesView active={active} />
     </div>
   )
@@ -476,14 +476,17 @@ export function App() {
       if (!reducedMotion && curW > 0) {
         setAssistantLockedWidth(curW)
       }
-      setAssistantExpanded(false)
-      timer = setTimeout(
-        () => {
+      if (reducedMotion) {
+        setAssistantExpanded(false)
+        setAssistantMounted(false)
+        setAssistantLockedWidth(null)
+      } else {
+        setAssistantExpanded(false)
+        timer = setTimeout(() => {
           setAssistantMounted(false)
           setAssistantLockedWidth(null)
-        },
-        reducedMotion ? 130 : 250
-      )
+        }, 250)
+      }
     }
 
     return () => {
@@ -633,19 +636,14 @@ export function App() {
                 style={{ width: sidebarCollapsed ? 0 : sidebarWidth, maxWidth: navigationMaxWidth }}
                 className={cn(
                   'h-full shrink-0 overflow-x-clip overflow-y-visible',
-                  !draggingSidebar &&
-                    'transition-[width] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+                  !draggingSidebar && 'ui-assistant-shell'
                 )}
               >
                 <div
                   ref={sidebarInnerRef}
+                  aria-hidden={sidebarCollapsed}
                   style={{ width: sidebarWidth, maxWidth: navigationMaxWidth }}
-                  className={cn(
-                    'h-full transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
-                    sidebarCollapsed
-                      ? 'opacity-0 -translate-x-4 pointer-events-none'
-                      : 'opacity-100 translate-x-0'
-                  )}
+                  className={cn('h-full', sidebarCollapsed && 'pointer-events-none')}
                 >
                   <RepoSidebar protectedBranches={protectedBranches} />
                 </div>
@@ -682,7 +680,7 @@ export function App() {
                 <div ref={mainViewRef} className="h-full min-w-0 flex-1">
                   <RetainedFilesView key={activeRepoPath} active={activeView === 'files'} />
                   {activeView !== 'files' && (
-                    <div key={activeView} className="ui-view-enter h-full w-full">
+                    <div key={activeView} className="h-full w-full">
                       {activeView === 'changes' ? (
                         <ChangesView />
                       ) : activeView === 'history' ? (
@@ -759,12 +757,7 @@ export function App() {
                         style={{
                           width: assistantLockedWidth ? `${assistantLockedWidth}px` : '100%'
                         }}
-                        className={cn(
-                          'ui-assistant-panel h-full',
-                          assistantExpanded
-                            ? 'opacity-100 translate-x-0'
-                            : 'opacity-0 translate-x-4 pointer-events-none'
-                        )}
+                        className={cn('h-full', !assistantExpanded && 'pointer-events-none')}
                       >
                         <AssistantPanel />
                       </div>

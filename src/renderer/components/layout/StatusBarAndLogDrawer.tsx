@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ChevronDown,
@@ -110,12 +110,44 @@ export function StatusBarAndLogDrawer() {
   const [drawerHeight, setDrawerHeight] = useState(settings.panelSizes.logDrawerHeight ?? 240)
   const [resizing, setResizing] = useState(false)
   const [hasOpenedDrawer, setHasOpenedDrawer] = useState(logDrawerOpen)
+  const [drawerExpanded, setDrawerExpanded] = useState(logDrawerOpen)
   const dragRef = useRef<{ y: number; startH: number } | null>(null)
+  const drawerOuterRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLDivElement>(null)
+  const hasOpenedDrawerRef = useRef(hasOpenedDrawer)
+  hasOpenedDrawerRef.current = hasOpenedDrawer
 
   useEffect(() => {
-    if (logDrawerOpen) setHasOpenedDrawer(true)
+    if (logDrawerOpen) {
+      if (!hasOpenedDrawerRef.current) {
+        setHasOpenedDrawer(true)
+      } else {
+        setDrawerExpanded(true)
+      }
+    } else {
+      if (
+        document.activeElement instanceof HTMLElement &&
+        drawerOuterRef.current?.contains(document.activeElement)
+      ) {
+        document.activeElement.blur()
+      }
+      setDrawerExpanded(false)
+    }
   }, [logDrawerOpen])
+
+  useLayoutEffect(() => {
+    if (!logDrawerOpen || !hasOpenedDrawer || drawerExpanded) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDrawerExpanded(true)
+      return
+    }
+    const outer = drawerOuterRef.current
+    if (outer) void outer.offsetHeight
+    const raf = requestAnimationFrame(() => {
+      setDrawerExpanded(true)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [logDrawerOpen, hasOpenedDrawer, drawerExpanded])
 
   useEffect(() => {
     const saved = settings.panelSizes.logDrawerHeight
@@ -135,6 +167,9 @@ export function StatusBarAndLogDrawer() {
 
     const applyHeight = () => {
       rafId = 0
+      if (drawerOuterRef.current) {
+        drawerOuterRef.current.style.height = `${latestH + (isIslands ? 4 : 0)}px`
+      }
       if (drawerRef.current) drawerRef.current.style.height = `${latestH}px`
     }
 
@@ -215,14 +250,23 @@ export function StatusBarAndLogDrawer() {
       {/* Collapsible & resizable bottom drawer (keep mounted once opened so live PTY survives collapse) */}
       {hasOpenedDrawer && (
         <div
-          ref={drawerRef}
-          style={{ height: drawerHeight }}
+          ref={drawerOuterRef}
+          aria-hidden={!drawerExpanded}
+          style={{ height: drawerExpanded ? drawerHeight + (isIslands ? 4 : 0) : 0 }}
           className={cn(
-            'relative flex flex-col bg-bg-sidebar',
-            logDrawerOpen ? 'ui-drawer-anim' : 'hidden',
-            isIslands ? 'island-card mx-2 mb-1' : 'border-b border-border-subtle'
+            'overflow-y-clip overflow-x-visible',
+            !resizing && 'ui-drawer-shell',
+            !drawerExpanded && 'pointer-events-none'
           )}
         >
+          <div
+            ref={drawerRef}
+            style={{ height: drawerHeight }}
+            className={cn(
+              'ui-drawer-anim relative flex flex-col bg-bg-sidebar',
+              isIslands ? 'island-card mx-2 mb-1' : 'border-b border-border-subtle'
+            )}
+          >
           {/* Tab Header */}
           <div className="flex h-8 shrink-0 items-center justify-between border-b border-border-subtle px-2.5">
             <div className="flex items-center gap-1">
@@ -393,6 +437,7 @@ export function StatusBarAndLogDrawer() {
                 )}
               </div>
             )}
+          </div>
           </div>
         </div>
       )}

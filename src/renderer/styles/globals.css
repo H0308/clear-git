@@ -881,10 +881,10 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
-@keyframes uiTooltipIn {
+@keyframes uiFloatIn {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(2px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -896,28 +896,6 @@ html[data-glass] .glass-pane-tint {
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes uiDrawerIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes uiViewEnter {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -1011,28 +989,19 @@ html[data-glass] .glass-pane-tint {
 }
 
 .ui-popover-anim {
-  animation: uiFadeIn 110ms var(--ease-out) backwards;
+  animation: uiFloatIn 155ms var(--ease-out) backwards;
 }
 
 .ui-context-anim {
-  animation: uiFadeIn 100ms var(--ease-out) backwards;
+  animation: uiFloatIn 145ms var(--ease-out) backwards;
 }
 
 .ui-tooltip-anim {
-  transform-origin: var(--radix-tooltip-content-transform-origin, center);
-  animation: uiTooltipIn 115ms var(--ease-out) backwards;
+  animation: uiFloatIn 135ms var(--ease-out) backwards;
 }
 
 .ui-toast-anim {
   animation: uiToastIn 200ms var(--ease-out) backwards;
-}
-
-.ui-drawer-anim {
-  animation: uiDrawerIn 175ms var(--ease-drawer) backwards;
-}
-
-.ui-view-enter {
-  animation: uiViewEnter 135ms var(--ease-out) backwards;
 }
 
 .ui-sidebar-enter {
@@ -1088,10 +1057,8 @@ html[data-glass] .glass-pane-tint {
     opacity 240ms var(--ease-out);
 }
 
-.ui-assistant-panel {
-  transition:
-    transform 240ms var(--ease-out),
-    opacity 200ms var(--ease-out);
+.ui-drawer-shell {
+  transition: height 220ms var(--ease-drawer);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1101,8 +1068,6 @@ html[data-glass] .glass-pane-tint {
   .ui-context-anim,
   .ui-tooltip-anim,
   .ui-toast-anim,
-  .ui-drawer-anim,
-  .ui-view-enter,
   .ui-sidebar-enter,
   .ui-nav-rail-enter,
   .ui-nav-tabs-enter {
@@ -1110,13 +1075,9 @@ html[data-glass] .glass-pane-tint {
   }
 
   .ui-assistant-shell,
-  .ui-assistant-handle {
+  .ui-assistant-handle,
+  .ui-drawer-shell {
     transition-duration: 0.01ms !important;
-  }
-
-  .ui-assistant-panel {
-    transition: opacity 120ms ease !important;
-    transform: none !important;
   }
 
   .ui-press:active:not(:disabled) {
