@@ -44,7 +44,7 @@
 
 它提供紧凑型与浮岛式（Islands）双工作台布局、左侧仓库栏与顶部标签栏两种仓库导航方式、深浅色与跟随系统外观、预设配色主题与自定义颜色、磨砂玻璃质感、多套项目图标渐变色板以及细粒度的顶部栏与缩放定制，让你既能直观掌控每一次变更与分支拓扑，又能随时在客户端内完成编辑、终端调试与 PR / Issue 协作。
 
-**v0.2.1** 将 AI 服务商、模型和思考程度合并到一个菜单，支持将助手回复与 CI 失败分析复制为 Markdown。切换视图后，返回原条目可继续查看 CI 分析与 PR、Issue 摘要。顶部工具栏新增可自定义显示的「丢弃更改」入口，支持在确认弹窗中按类别或逐个文件选择要丢弃的未暂存或未跟踪文件。本版也改进了更新与 AI 请求停滞时的恢复，以及窄窗口下的文件浏览。完整变更见[发布说明](RELEASE_NOTES.md)。
+各版本的主要变更与升级方式见[发布说明](RELEASE_NOTES.md)。
 
 ## 界面预览
 
@@ -85,18 +85,18 @@
 | **直观提交与安全回退** | 支持提交并推送下拉模式切换、Amend 修改上次提交、撤回上次提交（含初始提交安全撤回并自动回填提交说明）、按仓库持久化的草稿保护，以及完整 Reflog 操作历史找回；撤回前校验 HEAD、强制推送前校验远端提交，Git 命令带超时控制，日志中的凭据自动脱敏，顶部工具栏支持打开确认弹窗按类别或逐文件丢弃更改（保留已暂存和冲突文件，未跟踪文件默认不勾选并移入系统回收站） |
 | **高性能提交图谱** | 虚拟滚动与分批加载渲染万级提交、多分支彩色拓扑线、作者真实头像解析、全部分支 / 当前分支切换、按提交信息 / 作者 / Hash 实时检索，以及右键签出、合并、变基、Cherry-pick、Revert、Reset 与单文件历史 |
 | **多仓库与工作区目录** | 仓库可显示在左侧仓库栏或顶部标签栏，支持独立仓库与父目录多级子仓库自动扫描折叠展示、五套渐变配色风格（典雅 / 鲜艳 / 柔彩 / 海韵 / 极简）或关闭项目图标仅显示名称，支持自定义分支、标签、储藏（Stash）、远端与 Worktree 管理 |
-| **内置文件浏览器与编辑器** | 懒加载虚拟化目录树、Git 状态角标、跨仓库快速搜文件、多标签页与右键批量关闭、带语法高亮的行内代码编辑（保留原 CRLF/LF、外部改动冲突检测）、Markdown（含 GitHub 警示块）与 SVG/图片实时预览。可从变更文件右键菜单或差异视图顶部直接打开工作区文件 |
+| **内置文件浏览器与编辑器** | 懒加载虚拟化目录树、Git 状态角标、快速搜索文件和基于 CodeMirror 的多标签编辑。编辑器保留 CRLF/LF，保存前检查外部改动，支持 Markdown（含 GitHub 警示块）、SVG 和图片预览。可从变更文件右键菜单或差异视图顶部直接打开工作区文件 |
 | **原生集成终端与命令日志** | 基于 `node-pty` 与 `xterm.js` 的真实多标签集成终端，支持在界面内即时切换 PowerShell 7 / Git Bash / CMD / WSL 等 Shell；同步保留实时透明的 Git 命令执行日志抽屉 |
-| **多平台 PR / Issue 协作** | 原生接入 GitHub、Gitee 与 GitLab（含自建域名），支持查看与筛选 PR / Issue 并分页加载更多、拉取 PR 分支到本地、发表 / 引用回复 / 行内编辑与删除评论、新建与关闭/重开条目、以及 `@成员` / `#引用` 智能补全 |
+| **托管仓库与 PR / Issue 协作** | 浏览并克隆 GitHub、Gitee 与 GitLab（含自建实例）中有权访问的仓库。平台返回分支保护状态时显示标记，支持浏览和筛选 PR / Issue、检出 PR 分支、管理条目和评论，以及 `@成员` / `#引用` 补全 |
 | **CI/CD 运行与日志** | 查看 GitHub Actions 与 GitLab 流水线运行记录，按状态和分支筛选，查看任务与日志（运行中自动刷新）、复制日志，支持重新运行、重跑失败任务与取消运行；Gitee Go 提供网页端流水线入口 |
-| **AI 助手（可选）** | 支持 OpenAI、Anthropic、Gemini、Ollama 与 OpenAI 兼容服务；根据暂存改动流式生成提交信息并支持自定义提示词，按仓库保存对话、查询 Git 状态并在确认后执行操作计划，分析 CI 失败日志，生成 PR / Issue 摘要，解释终端输出或按描述生成 Shell 命令并提示高风险操作。API 密钥加密保存，可在发送差异前遮盖常见敏感信息，并支持按仓库禁用 AI |
-| **桌面体验与自动更新** | 紧凑型 / 浮岛式布局与圆角调节、预设配色主题（默认 / GitHub / One / Catppuccin / Notion 风格）与强调色、深浅色分别自定义颜色、磨砂玻璃强度、独立代码字体与中文备选字体、全局界面缩放（`80%–130%`）、自定义顶部导航栏、关闭最小化到系统托盘、中英双语切换、以及基于 GitHub Releases 的检查更新与自动升级 |
+| **AI 助手（可选）** | 支持 OpenAI、Anthropic、Gemini、Ollama 与 OpenAI 兼容服务。每个仓库可保存多段对话，引用文件、差异、提交、PR、Issue 或日志，并查看上下文用量。可生成提交信息、分析 CI 失败、总结讨论、解释终端输出和生成 Shell 命令。操作计划需确认后执行，API 密钥加密保存，支持发送差异前脱敏及按仓库禁用 AI |
+| **桌面设置与自动更新** | 紧凑型与浮岛式布局、预设与自定义配色、可调弹层磨砂和液态玻璃、代码字体与中文备选字体、全局缩放（`80%–130%`）、自定义顶部导航栏、关闭时最小化到系统托盘和中英双语界面。支持搜索设置项、查看存储占用、清理缓存和通过 GitHub Releases 在应用内更新 |
 
 ## 技术栈
 
 - **桌面运行时**：Electron 44 · electron-vite · electron-builder · electron-updater
 - **前端与状态**：React 18 · TypeScript (Strict) · Zustand · Tailwind CSS v3.4 · Radix UI · Lucide Icons
-- **高性能渲染**：`@tanstack/react-virtual`（长列表虚拟化） · `react-resizable-panels`（多栏自由拖拽） · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
+- **编辑与渲染**：CodeMirror 6 · `@tanstack/react-virtual`（长列表虚拟化） · `react-resizable-panels`（多栏自由拖拽） · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
 - **系统集成**：`node-pty` + `@xterm/xterm`（真实伪终端） · `chokidar`（文件变更监听） · 原生 Git CLI 串行调度引擎
 
 ## 安装与使用
@@ -151,16 +151,16 @@ pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
 - **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 本地发布说明按以下优先级自动匹配（支持完整 GitHub Markdown 与警示块语法，发布前可执行 `node scripts/sync-release-notes.mjs preview` 预览识别结果）：
 
-1. 按版本归档的独立文件：`release-notes/v0.2.1.md`（或 `release-notes/0.2.1.md`，推荐）
+1. 按版本归档的独立文件：`release-notes/v0.3.0.md`（或 `release-notes/0.3.0.md`，推荐）
 2. 仓库根目录单文件：`RELEASE_NOTES.md`
-3. `CHANGELOG.md` 中对应的 `## [v0.2.1]` 或 `## 0.2.1` 章节
-4. 附注标签正文（`git tag -a v0.2.1 -m "..."`）
+3. `CHANGELOG.md` 中对应的 `## [v0.3.0]` 或 `## 0.3.0` 章节
+4. 附注标签正文（`git tag -a v0.3.0 -m "..."`）
 5. 若以上均不存在或为空，则自动使用 GitHub 自动生成的 Release Notes
 
 也可以在 GitHub Actions 页面手动触发 `Release` 工作流，指定自定义 `notes_file` 路径，并选择直接发布为 Release 或仅保留工作流构建产物。

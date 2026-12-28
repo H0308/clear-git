@@ -44,7 +44,7 @@
 
 It ships with Compact and Islands layouts, a left rail or top tabs for repositories, Dark / Light / System appearance with preset color themes and custom colors, adjustable frosted glass, five gradient repository icon palettes, customizable top navigation controls, and global interface zoom, so you can stay in control of every change and branch graph without leaving the app.
 
-**In v0.2.1**, switch AI providers, models, and supported reasoning levels from one menu. Copy assistant replies and CI failure analyses as Markdown, and return to CI analyses or PR and Issue summaries after switching views. A customizable Discard action in the top toolbar lets you revert selected unstaged changes or move selected untracked files to the system trash. This version also improves recovery when updates or AI requests stall and keeps the file tree usable in narrow windows. See the [release notes](RELEASE_NOTES.md) for details.
+See the [release notes](RELEASE_NOTES.md) for version highlights and upgrade details.
 
 ## Screenshots
 
@@ -85,18 +85,18 @@ For the full interactive showcase, layout previews and direct downloads, visit t
 | **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery; HEAD checks before undo, remote checks before force push, Git command timeouts, credential redaction in logs, and a customizable toolbar Discard dialog to revert selected unstaged files or move selected untracked files to the system trash while keeping staged and conflicted files |
 | **High-Performance Commit Graph** | Virtualized rendering and incremental loading for large repositories, color-coded multi-branch lanes, author avatar resolution, All / Current branch scope switching, instant search by message / author / hash, plus Checkout, Merge, Rebase, Cherry-pick, Revert, Reset, and File History |
 | **Multi-Repo & Nested Folder Workspace** | Repositories shown in the left rail or as top tabs, standalone repos and multi-level sub-repo auto-discovery under parent folders, five gradient color palettes (Elegant / Vibrant / Soft / Ocean / Minimal) or name-only lists with icons turned off, and sidebar management for branches, tags, stashes, remotes, and worktrees |
-| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick repo-wide file search, multi-tab management with context actions, syntax-highlighted inline editing (preserving CRLF/LF with external modification conflict checks), Markdown preview (with GitHub Alerts), and SVG/image preview. Open the working copy directly from a changed file's context menu or a diff header |
+| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick file search, and multi-tab editing with CodeMirror. The editor preserves CRLF/LF, checks for external edits before saving, and previews Markdown (including GitHub Alerts), SVG, and images. Open the working copy directly from a changed file's context menu or a diff header |
 | **Integrated PTY Terminal & Command Log** | Real multi-tab terminal built on `node-pty` and `xterm.js` with instant switching across PowerShell 7 / Git Bash / CMD / WSL; transparent real-time Git command log drawer |
-| **Multi-Forge PR & Issue Workflow** | Native GitHub, Gitee, and GitLab (including self-hosted hosts) support to inspect & filter PRs/Issues with paginated loading, fetch PR branches locally, post / quote-reply / inline-edit & delete comments, create & close/reopen items, with `@member` and `#reference` autocomplete |
+| **Hosted Repositories & PR / Issue Workflow** | Browse and clone accessible repositories on GitHub, Gitee, and GitLab (including self-hosted instances). See protected branch indicators when available, browse and filter PRs and Issues, check out PR branches, and manage items and comments with `@member` and `#reference` autocomplete |
 | **CI/CD Runs & Logs** | Browse GitHub Actions and GitLab pipeline runs filtered by status and branch, inspect jobs and logs with auto-refresh while running, copy logs, and rerun, rerun failed jobs, or cancel runs; Gitee Go links to its web pipeline page |
-| **AI Assistant (Optional)** | Works with OpenAI, Anthropic, Gemini, Ollama, and OpenAI-compatible services; generates commit messages from staged changes with streaming and custom prompts, chats per repository with Git status lookup and confirm-before-run action plans, analyzes failed CI logs, summarizes PRs/Issues, and explains terminal output or turns descriptions into shell commands with high-risk warnings. API keys are stored encrypted, common secrets can be masked before diffs are sent, and AI can be disabled per repository |
-| **Desktop Polish & Auto-Updates** | Compact / Islands layouts with corner radius tuning, preset color themes (Default / GitHub / One / Catppuccin / Notion Style) with accent and per-mode custom colors, frosted glass intensity, separate code font with CJK fallback, interface zoom (`80%–130%`), customizable top toolbar, minimize-to-tray, English / Simplified Chinese UI, and built-in GitHub Releases update checking & auto-upgrade |
+| **AI Assistant (Optional)** | Supports OpenAI, Anthropic, Gemini, Ollama, and OpenAI-compatible services. Keep multiple chats per repository, attach files, diffs, commits, PRs, Issues, or logs, and see context usage. Generate commit messages, analyze CI failures, summarize discussions, explain terminal output, and draft shell commands. Action plans require confirmation. API keys are encrypted, common secrets can be masked before diffs are sent, and AI can be disabled per repository |
+| **Desktop Settings & Auto-Updates** | Compact and Islands layouts, preset and custom colors, adjustable Frosted Popups with a Liquid Glass option, code fonts with CJK fallback, zoom (`80%–130%`), a customizable toolbar, minimize-to-tray, and English / Simplified Chinese UI. Search settings, review storage use, clear caches, and use in-app updates from GitHub Releases |
 
 ## Tech Stack
 
 - **Desktop Runtime**: Electron 44 · electron-vite · electron-builder · electron-updater
 - **Frontend & State**: React 18 · TypeScript (Strict) · Zustand · Tailwind CSS v3.4 · Radix UI · Lucide Icons
-- **Performance & Rendering**: `@tanstack/react-virtual` · `react-resizable-panels` · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
+- **Editing & Rendering**: CodeMirror 6 · `@tanstack/react-virtual` · `react-resizable-panels` · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
 - **System Integration**: `node-pty` + `@xterm/xterm` (native PTY) · `chokidar` (file watching) · serialized native Git CLI engine
 
 ## Download & Installation
@@ -149,16 +149,16 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 The release pipeline automatically reads your local release notes in the following priority order (preview locally anytime with `node scripts/sync-release-notes.mjs preview`), creates a draft release, builds and uploads installers plus `latest*.yml` manifests for Windows / macOS / Linux, and publishes the release atomically once all platforms finish:
 
-1. Per-version archive file: `release-notes/v0.2.1.md` (or `release-notes/0.2.1.md`)
+1. Per-version archive file: `release-notes/v0.3.0.md` (or `release-notes/0.3.0.md`)
 2. Repository root file: `RELEASE_NOTES.md`
-3. Matching `## [v0.2.1]` or `## 0.2.1` section in `CHANGELOG.md`
-4. Annotated tag body (`git tag -a v0.2.1 -m "..."`)
+3. Matching `## [v0.3.0]` or `## 0.3.0` section in `CHANGELOG.md`
+4. Annotated tag body (`git tag -a v0.3.0 -m "..."`)
 5. Fallback to GitHub auto-generated release notes
 
 You can also trigger the `Release` workflow manually via `workflow_dispatch`, optionally passing a custom `notes_file` path and choosing whether to publish a GitHub Release or keep workflow artifacts only.
