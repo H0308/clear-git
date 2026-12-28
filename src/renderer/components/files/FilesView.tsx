@@ -801,6 +801,7 @@ export function FilesView({ active }: { active: boolean }) {
         return
       }
 
+      if (edit.mode !== 'rename') return
       const { entry } = edit
       const parentDir = splitFilePath(entry.relPath).dir
       const nextRel = parentDir ? `${parentDir}/${rawValue}` : rawValue
