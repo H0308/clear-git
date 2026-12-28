@@ -260,8 +260,11 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       const key = aiRepoKey(repoPath)
       const chat = chatOf(key)
       if (!chat.loaded || chat.busy || chat.runningPlan) return
-      const existing = chat.threads.find((thread) => thread.id === id)
-      if (id && !existing) return
+      const existing = id === null
+        ? chat.threads.find((thread) => !thread.title && thread.messages.length === 0)
+        : chat.threads.find((thread) => thread.id === id)
+      if (id !== null && !existing) return
+      if (id === null && existing?.id === chat.activeThreadId) return
       const now = Date.now()
       const thread = existing ?? { id: crypto.randomUUID(), title: '', messages: [], createdAt: now, updatedAt: now }
       const threads = [thread, ...chat.threads.filter((item) => item.id !== thread.id)].slice(0, 20)
