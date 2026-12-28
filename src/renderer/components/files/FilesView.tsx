@@ -41,6 +41,7 @@ import { usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { Button } from '@renderer/components/ui/primitives'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon, FolderTypeIcon } from '@renderer/components/ui/FileTypeIcon'
+import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { cn, formatBytes, splitFilePath } from '@renderer/utils/cn'
 
 const FILE_TREE_MIN_PX = 220
@@ -2179,14 +2180,10 @@ export function FilesView({ active }: { active: boolean }) {
           const parentDir = splitFilePath(tabCtxMenu.tabPath).dir
 
           return (
-            <div
-              style={{
-                position: 'fixed',
-                left: Math.min(tabCtxMenu.x, window.innerWidth - 220),
-                top: Math.min(tabCtxMenu.y, window.innerHeight - 340)
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="ui-context-anim z-50 min-w-[204px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+            <FixedContextMenu
+              x={tabCtxMenu.x}
+              y={tabCtxMenu.y}
+              className="min-w-[204px]"
             >
               {dirty && (
                 <>
@@ -2329,7 +2326,7 @@ export function FilesView({ active }: { active: boolean }) {
                 <FolderOpen className="h-3.5 w-3.5 text-fg-muted" />
                 {t.toolbar.showInExplorer}
               </button>
-            </div>
+            </FixedContextMenu>
           )
         })()}
 
@@ -2338,14 +2335,10 @@ export function FilesView({ active }: { active: boolean }) {
         const entry = treeCtxMenu.entry
         const targetParent = entry ? (entry.kind === 'dir' ? entry.relPath : splitFilePath(entry.relPath).dir) : ''
         return (
-          <div
-            style={{
-              position: 'fixed',
-              left: Math.max(8, Math.min(treeCtxMenu.x, window.innerWidth - 210)),
-              top: Math.max(8, Math.min(treeCtxMenu.y, window.innerHeight - 360))
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            className="ui-context-anim z-50 min-w-[196px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
+          <FixedContextMenu
+            x={treeCtxMenu.x}
+            y={treeCtxMenu.y}
+            className="min-w-[196px]"
           >
             {entry?.kind === 'file' && (
               <>
@@ -2475,7 +2468,7 @@ export function FilesView({ active }: { active: boolean }) {
                 </button>
               </>
             )}
-          </div>
+          </FixedContextMenu>
         )
       })()}
     </div>

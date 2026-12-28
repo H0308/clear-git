@@ -6,7 +6,6 @@ import {
   useAssistantAvailable
 } from '@renderer/components/ai/AssistantContextAction'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
@@ -66,6 +65,7 @@ import { Button } from '@renderer/components/ui/primitives'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
+import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
@@ -1858,8 +1858,8 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
                         e.preventDefault()
                         setListCtxMenu({
                           item,
-                          x: Math.min(e.clientX, window.innerWidth - 210),
-                          y: Math.min(e.clientY, window.innerHeight - 140)
+                          x: e.clientX,
+                          y: e.clientY
                         })
                       }}
                       className={cn(
@@ -2319,14 +2319,8 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
       </div>
 
       {/* Shared PR / Issue list item context menu */}
-      {listCtxMenu &&
-        createPortal(
-          <div
-            style={{ left: listCtxMenu.x, top: listCtxMenu.y }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="ui-context-anim fixed z-[70] min-w-[200px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-          >
+      {listCtxMenu && (
+        <FixedContextMenu x={listCtxMenu.x} y={listCtxMenu.y} className="min-w-[200px]">
             <button
               type="button"
               onClick={() => {
@@ -2366,9 +2360,8 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
                 />
               </>
             )}
-          </div>,
-          document.body
-        )}
+        </FixedContextMenu>
+      )}
 
       {/* Isolated Create Issue Modal */}
       {kind === 'issue' && (

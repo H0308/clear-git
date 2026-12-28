@@ -1,6 +1,5 @@
 import { AssistantMenuItem, attachAssistantContext, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
@@ -32,6 +31,7 @@ import { formatRelativeTime } from '@renderer/i18n'
 import { StatusBadge } from '@renderer/components/ui/primitives'
 import { AuthorAvatar } from '@renderer/components/ui/AuthorAvatar'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
+import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, getGraphColor, splitFilePath } from '@renderer/utils/cn'
 import { chooseMainline, requestRebase, undoCommit } from '@renderer/utils/gitActions'
@@ -578,11 +578,7 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
 
   const handleOpenContextMenu = useCallback((e: React.MouseEvent, node: CommitNode) => {
     e.preventDefault()
-    const menuW = 250
-    const menuH = 460
-    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuW - 8))
-    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuH - 8))
-    setCtxMenu({ node, x, y })
+    setCtxMenu({ node, x: e.clientX, y: e.clientY })
   }, [])
 
   // Seamless infinite pagination when scrolling near the bottom
@@ -871,15 +867,8 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
       </div>
 
       {/* Single shared floating context menu (zero per-row Radix overhead) */}
-      {ctxMenu &&
-        menuNode &&
-        createPortal(
-          <div
-            style={{ left: ctxMenu.x, top: ctxMenu.y }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="ui-context-anim fixed z-[70] min-w-[230px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-          >
+      {ctxMenu && menuNode && (
+        <FixedContextMenu x={ctxMenu.x} y={ctxMenu.y} className="min-w-[230px]">
             {localRefOnMenuNode && (
               <button
                 type="button"
@@ -1056,9 +1045,8 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
                 />
               </>
             )}
-          </div>,
-          document.body
-        )}
+        </FixedContextMenu>
+      )}
     </div>
   )
 })
@@ -1232,7 +1220,7 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
                 onContextMenu={(event) => {
                   if (!assistantAvailable) return
                   event.preventDefault()
-                  setFileMenu({ path: file.path, x: Math.min(event.clientX, window.innerWidth - 200), y: Math.min(event.clientY, window.innerHeight - 45) })
+                  setFileMenu({ path: file.path, x: event.clientX, y: event.clientY })
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && void selectCommitFile(file.path)}
                 className={cn(
@@ -1276,14 +1264,14 @@ const CommitDetailPane = React.memo(function CommitDetailPane({
               </div>
             )
           })}
-          {fileMenu && createPortal(
-            <div className="ui-context-anim fixed z-[70] min-w-[190px] rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-              style={{ left: fileMenu.x, top: fileMenu.y }} onPointerDown={(event) => event.stopPropagation()}>
+          {fileMenu && (
+            <FixedContextMenu x={fileMenu.x} y={fileMenu.y} className="min-w-[190px]">
               <AssistantMenuItem
                 context={{ kind: 'commit', hash: selectedCommitDetail.hash, path: fileMenu.path }}
                 onDone={() => setFileMenu(null)}
               />
-            </div>, document.body)}
+            </FixedContextMenu>
+          )}
         </div>
       </Panel>
 

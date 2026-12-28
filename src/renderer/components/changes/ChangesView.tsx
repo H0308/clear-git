@@ -1,6 +1,5 @@
 import { AssistantMenuItem, useAssistantAvailable } from '@renderer/components/ai/AssistantContextAction'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -36,6 +35,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { DIFF_PANE_MIN_PX, usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { AppCheckbox, Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
+import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, splitFilePath } from '@renderer/utils/cn'
 import { MAX_COMMIT_BODY_LEN, MAX_COMMIT_SUMMARY_LEN, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
@@ -167,9 +167,7 @@ function VirtualFileList({
                 onClick={() => onSelect(file)}
                 onContextMenu={(e) => {
                   e.preventDefault()
-                  const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 230))
-                  const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 380))
-                  setCtxMenu({ file, x, y })
+                  setCtxMenu({ file, x: e.clientX, y: e.clientY })
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && onSelect(file)}
                 className={cn(
@@ -224,15 +222,8 @@ function VirtualFileList({
       </div>
 
       {/* Single shared floating context menu */}
-      {ctxMenu &&
-        menuFile &&
-        createPortal(
-          <div
-            style={{ left: ctxMenu.x, top: ctxMenu.y }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="ui-context-anim fixed z-[70] max-h-[calc(100vh-16px)] min-w-[215px] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
-          >
+      {ctxMenu && menuFile && (
+        <FixedContextMenu x={ctxMenu.x} y={ctxMenu.y} className="min-w-[215px]">
             {menuIsConflicted && (
               <>
                 <button
@@ -439,9 +430,8 @@ function VirtualFileList({
               <Copy className="h-3.5 w-3.5 text-fg-muted" />
               {t.changes.copyAbsPath}
             </button>
-          </div>,
-          document.body
-        )}
+        </FixedContextMenu>
+      )}
     </div>
   )
 }
