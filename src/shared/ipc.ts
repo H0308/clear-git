@@ -35,8 +35,11 @@ import type { CommitGraphWire } from './commit-graph-codec'
 import type { FriendlyGitError } from './error-codes'
 import type { AppSettings, GlobalGitIdentity } from './settings-types'
 import type {
+  AiAcpSessionOptions,
+  AiAssistantSelection,
   AiAssistantThreads,
   AiModelInfo,
+  AiPermissionDecision,
   AiSecretStatus,
   AiTaskEvent,
   AiTaskRequest
@@ -383,12 +386,15 @@ export interface GitDesktopAPI {
   aiSetApiKey: (providerId: string, apiKey: string) => Promise<IpcResult>
   aiTestProvider: (providerId: string) => Promise<IpcResult<string>>
   aiListModels: (providerId: string, refresh?: boolean) => Promise<IpcResult<AiModelInfo[]>>
+  aiLoadAcpOptions: (providerId: string, repoPath: string, threadId?: string, selection?: AiAssistantSelection) => Promise<IpcResult<AiAcpSessionOptions>>
   /** Output arrives through `onAiEvent` under the caller-chosen `taskId` */
   aiStart: (taskId: string, request: AiTaskRequest) => Promise<IpcResult>
   aiCancel: (taskId: string) => Promise<void>
+  aiRespondPermission: (taskId: string, requestId: string, decision: AiPermissionDecision) => Promise<IpcResult>
   aiLoadChat: (repoPath: string) => Promise<AiAssistantThreads>
   /** Empty `messages` clears the conversation */
   aiSaveChat: (repoPath: string, threads: AiAssistantThreads) => Promise<IpcResult>
+  aiDeleteAssistantThread: (repoPath: string, threadId: string) => Promise<IpcResult<'none' | 'local' | 'synced'>>
 
   // Push events from main process
   onAiEvent: (listener: (event: AiTaskEvent) => void) => () => void

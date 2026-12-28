@@ -41,7 +41,7 @@ import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
-import type { AiAssistantThreads } from '@shared/ai-types'
+import type { AiAssistantSelection, AiAssistantThreads, AiPermissionDecision } from '@shared/ai-types'
 import type { AiService } from '../ai/service'
 import type { StorageService } from '../storage/service'
 
@@ -239,7 +239,9 @@ export function registerIpcHandlers(
   // Settings & repo management
   ipcMain.handle('app:getSettings', () => settingsStore.get())
   ipcMain.handle('app:updateSettings', (_e, partial: Partial<AppSettings>) => {
+    const previous = settingsStore.get()
     const next = settingsStore.update(partial)
+    aiService.reconcileAcp(next, previous)
     if (partial.theme) {
       nativeTheme.themeSource = next.theme
     }
@@ -866,6 +868,9 @@ export function registerIpcHandlers(
   ipcMain.handle('ai:listModels', (_e, providerId: string, refresh?: boolean) =>
     wrapIpc(() => aiService.listModels(providerId, refresh))
   )
+  ipcMain.handle('ai:loadAcpOptions', (_e, providerId: string, repoPath: string, threadId?: string, selection?: AiAssistantSelection) =>
+    wrapIpc(() => aiService.loadAcpOptions(providerId, repoPath, threadId, selection))
+  )
   ipcMain.handle('ai:start', (_e, taskId: string, request: unknown) =>
     wrapIpc(async () => {
       if (typeof taskId !== 'string') throw new Error('AI_ERROR:REQUEST_FAILED:invalid task id')
@@ -875,6 +880,9 @@ export function registerIpcHandlers(
   )
   ipcMain.handle('ai:loadChat', (_e, repoPath: string) =>
     typeof repoPath === 'string' ? aiService.chats.get(repoPath) : { activeThreadId: null, threads: [] }
+  )
+  ipcMain.handle('ai:deleteAssistantThread', (_e, repoPath: string, threadId: string) =>
+    wrapIpc(() => aiService.deleteAssistantThread(repoPath, threadId))
   )
   ipcMain.handle('ai:saveChat', (_e, repoPath: string, threads: AiAssistantThreads) =>
     wrapIpc(async () => {
@@ -887,4 +895,7 @@ export function registerIpcHandlers(
   ipcMain.handle('ai:cancel', (_e, taskId: string) => {
     aiService.cancel(taskId)
   })
+  ipcMain.handle('ai:respondPermission', (_e, taskId: string, requestId: string, decision: AiPermissionDecision) =>
+    wrapIpc(async () => aiService.respondPermission(taskId, requestId, decision))
+  )
 }

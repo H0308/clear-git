@@ -19,6 +19,7 @@ import {
   Play,
   RotateCw,
   Search,
+  ShieldAlert,
   Square,
   Trash2,
   Wrench,
@@ -484,6 +485,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
   repoPath,
   busy,
   canSend,
+  usesAcp,
   onSend,
   onStop
 }: {
@@ -491,6 +493,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
   repoPath: string
   busy: boolean
   canSend: boolean
+  usesAcp: boolean
   onSend: (text: string) => void
   onStop: () => void
 }) {
@@ -680,11 +683,11 @@ const AssistantComposer = React.memo(function AssistantComposer({
             className={cn('block w-full truncate px-2 py-1 text-left text-xs hover:bg-bg-hover', index === mentionIndex % options.length && 'bg-bg-selected')}
             onClick={() => choose(option)}>{assistantContextLabel(option)}</button>)}
         </div>}
-        <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+        <div className="assistant-composer-bar mt-1.5 flex min-w-0 items-center gap-1.5">
           <button type="button" title={t.ai.attachCurrent} aria-label={t.ai.attachCurrent}
             className="ui-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40" onClick={attachCurrent}
             disabled={!canAttachCurrent || pending.length >= MAX_ASSISTANT_CONTEXTS}><Plus className="h-4 w-4" /></button>
-          <div className="ml-auto flex min-w-0 items-center">
+          <div className="ml-auto flex min-w-0 items-center gap-0.5">
             <AssistantModelControls repoKey={repoKey} busy={busy} />
           </div>
           <AppTooltip side="top" content={busy ? t.ai.stop : t.ai.assistantSendShortcut}>
@@ -702,6 +705,11 @@ const AssistantComposer = React.memo(function AssistantComposer({
             </button>
           </AppTooltip>
         </div>
+        {usesAcp && (
+          <p className="mt-1 break-words px-1 text-center text-2xs leading-relaxed text-fg-muted" title={t.ai.acpScope}>
+            {t.ai.acpPrivacy}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -866,6 +874,7 @@ const MessageView = React.memo(function MessageView({
   const pushToast = useAppStore((s) => s.pushToast)
   const [editing, setEditing] = useState<string | null>(null)
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [reasoningOpen, setReasoningOpen] = useState(false)
 
   const copyUserMessage = async () => {
     try {
@@ -970,6 +979,11 @@ const MessageView = React.memo(function MessageView({
     )
   }
   const text = stripThinking(message.content)
+  const reasoning = message.reasoning?.trim()
+  const permissionLabels = {
+    allowed: t.ai.acpAllowed, rejected: t.ai.acpRejected,
+    blocked_by_policy: t.ai.acpBlocked, cancelled: t.ai.acpCancelled
+  }
   const plan = message.plan
   let copyText = text
   if (plan) {
@@ -988,6 +1002,39 @@ const MessageView = React.memo(function MessageView({
     : ''
   return (
     <div className="group/msg min-w-0">
+      {reasoning && (
+        <div className="mb-2">
+          <button type="button" aria-expanded={reasoningOpen} onClick={() => setReasoningOpen((open) => !open)}
+            className="-ml-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-2xs text-fg-muted transition-colors hover:bg-bg-hover hover:text-fg-secondary">
+            <span>{t.ai.acpThink}</span>
+            <ChevronRight aria-hidden="true" className={cn('h-3 w-3 shrink-0 text-fg-subtle transition-transform duration-150', reasoningOpen && 'rotate-90')} />
+          </button>
+          {reasoningOpen && (
+            <div className="selectable mt-1.5 whitespace-pre-wrap text-2xs text-fg-muted [overflow-wrap:anywhere]">{reasoning}</div>
+          )}
+        </div>
+      )}
+      {message.permissions?.map((entry) => (
+        <div key={entry.id} className="mb-2 rounded-md border border-border-subtle px-2 py-1.5 text-2xs">
+          <details>
+            <summary className="flex cursor-pointer items-start gap-1.5 [overflow-wrap:anywhere]">
+              <span className="flex h-[1lh] shrink-0 items-center">
+                {entry.outcome === 'allowed' ? <Check className="h-3.5 w-3.5 text-status-added" /> :
+                  <ShieldAlert className={cn('h-3.5 w-3.5', entry.outcome === 'blocked_by_policy' ? 'text-status-deleted' : 'text-fg-muted')} />}
+              </span>
+              <span className="min-w-0 flex-1">{entry.reason === 'plan_required' ? t.ai.acpPlanRequired : permissionLabels[entry.outcome]}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            </summary>
+            <p className="mt-1 text-fg-muted [overflow-wrap:anywhere]">{entry.title}</p>
+            {entry.command && (
+              <div className="mt-1 flex min-w-0 items-start gap-1">
+                <code className="selectable min-w-0 flex-1 whitespace-pre-wrap font-code [overflow-wrap:anywhere]">{entry.command}</code>
+                <CopyAiReplyButton text={entry.command} />
+              </div>
+            )}
+          </details>
+        </div>
+      ))}
       {message.tools && message.tools.length > 0 && (
         <div className="mb-2">
           <button
@@ -1075,11 +1122,17 @@ export function AssistantPanel() {
   const repoKey = repoPath ? aiRepoKey(repoPath) : ''
   const chat = useAiAssistantStore((s) => s.chats[repoKey] ?? EMPTY_ASSISTANT_CHAT)
   const { messages, busy, activity, runningPlan, error, loaded, selection } = chat
-  const canSend = loaded && !runningPlan && (!selection || Boolean(selection.model))
+  const usesAcp = useAppStore((s) => {
+    const ai = s.settings.ai
+    const id = selection?.providerId ?? (ai.featureProviders.assistant || ai.defaultProviderId)
+    return ai.providers.some((item) => item.id === id && item.kind === 'acp')
+  })
+  const canSend = loaded && !runningPlan && !chat.deletingThread && (usesAcp || !selection || Boolean(selection.model))
   const activityText = {
     waiting: t.ai.assistantWaiting,
     active: t.ai.assistantThinking,
     delayed: t.ai.assistantDelayed,
+    loadingModels: t.ai.modelsLoading,
     tool: t.ai.assistantReading
   }[activity ?? 'waiting']
   const [rename, setRename] = useState<string | null>(null)
@@ -1228,14 +1281,14 @@ export function AssistantPanel() {
     if (!target) return
     useAppStore.getState().openConfirm({
       title: t.ai.assistantDelete,
-      description: target.title || t.ai.assistantUntitled,
+      description: target.acpSession || usesAcp
+        ? `${target.title || t.ai.assistantUntitled} · ${t.ai.acpDeleteConfirm}`
+        : target.title || t.ai.assistantUntitled,
       confirmLabel: t.ai.assistantDelete,
       danger: true,
-      onConfirm: () => {
-        useAiAssistantStore.getState().deleteThread(repoPath, threadId)
-      }
+      onConfirm: () => useAiAssistantStore.getState().deleteThread(repoPath, threadId, locale)
     })
-  }, [repoPath, repoKey, t.ai.assistantDelete, t.ai.assistantUntitled])
+  }, [repoPath, repoKey, locale, usesAcp, t.ai.assistantDelete, t.ai.assistantUntitled, t.ai.acpDeleteConfirm])
 
   const clear = () => {
     if (chat.activeThreadId) deleteThreadById(chat.activeThreadId)
@@ -1437,7 +1490,7 @@ export function AssistantPanel() {
                   <span className="flex h-[1lh] shrink-0 items-center">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
                   </span>
-                  {activityText}
+                  {chat.pendingPermissions.length ? t.ai.acpPending : activityText}
                 </div>
               )}
               {error && (
@@ -1472,6 +1525,7 @@ export function AssistantPanel() {
                   repoPath={repoPath}
                   busy={busy}
                   canSend={canSend}
+                  usesAcp={usesAcp}
                   onSend={send}
                   onStop={stop}
                 />

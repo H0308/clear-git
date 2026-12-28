@@ -1,4 +1,4 @@
-import type { AiAssistantActivity, AiAssistantContextUsage, AiPlan, AiTaskRequest } from '@shared/ai-types'
+import type { AiAssistantActivity, AiAssistantContextUsage, AiPlan, AiTaskEvent, AiTaskRequest } from '@shared/ai-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 
 export interface AiTaskResult {
@@ -22,6 +22,7 @@ export interface AiTaskHandlers {
   onContextUsage?: (usage: AiAssistantContextUsage) => void
   onTool?: (label: string) => void
   onPlan?: (plan: AiPlan) => void
+  onAcpEvent?: (event: Extract<AiTaskEvent, { kind: 'thought' | 'permissionRequest' | 'permissionResolved' | 'sessionBound' | 'sessionModels' | 'repoRefresh' }>) => void
 }
 
 /** Starts a streaming AI task */
@@ -39,7 +40,7 @@ export function startAiTask(
   const done = new Promise<AiTaskResult>((resolve) => {
     // Subscribed before the start call so no early event is missed
     const unsubscribe = window.gitDesktop.onAiEvent((event) => {
-      if (event.taskId !== taskId || canceled) return
+      if (event.taskId !== taskId || (canceled && !callbacks.onAcpEvent)) return
       if (event.kind === 'delta') {
         text += event.text
         onText(text)
@@ -59,6 +60,10 @@ export function startAiTask(
       }
       if (event.kind === 'plan') {
         onPlan?.(event.plan)
+        return
+      }
+      if (event.kind !== 'done' && event.kind !== 'error') {
+        callbacks.onAcpEvent?.(event)
         return
       }
       finish(
@@ -85,8 +90,8 @@ export function startAiTask(
     done,
     cancel: () => {
       canceled = true
-      void window.gitDesktop.aiCancel(taskId)
-      finish({ ok: true })
+      void window.gitDesktop.aiCancel(taskId).catch(() => finish({ ok: true }))
+      if (!callbacks.onAcpEvent) finish({ ok: true })
     }
   }
 }

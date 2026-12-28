@@ -30,6 +30,61 @@ type LocalizedErrorText = Pick<FriendlyGitError, 'titleZh' | 'titleEn' | 'hintZh
 
 /** `AI_ERROR:<code>:<detail>` thrown by the main-process AI service; `{detail}` is substituted */
 const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
+  ACP_ASSISTANT_ONLY: {
+    titleZh: "ACP 仅用于 AI 助手", titleEn: "ACP is available only in AI Assistant",
+    hintZh: "请在 AI 助手中选择该 Agent，或为当前功能指定其他模型。",
+    hintEn: "Select this agent in AI Assistant, or assign another model to this feature."
+  },
+  ACP_COMMAND_NOT_FOUND: {
+    titleZh: "找不到 ACP 启动命令", titleEn: "ACP executable not found",
+    hintZh: "请检查工具安装和 PATH，或填写可执行文件的绝对路径。",
+    hintEn: "Check the installation and PATH, or enter the absolute executable path."
+  },
+  ACP_INVALID_CONFIG: {
+    titleZh: "ACP 启动配置无效", titleEn: "Invalid ACP launch configuration",
+    hintZh: "请检查命令、参数和环境变量。Windows 批处理参数不支持 Shell 控制字符。",
+    hintEn: "Check the command, arguments, and environment. Windows batch arguments cannot contain shell control characters."
+  },
+  ACP_INIT_TIMEOUT: {
+    titleZh: "ACP 握手超时", titleEn: "ACP handshake timed out",
+    hintZh: "请在终端检查 Agent 是否可启动，以及是否在等待交互登录。",
+    hintEn: "Check in a terminal whether the agent starts or is waiting for sign-in."
+  },
+  ACP_PROTOCOL_VERSION: {
+    titleZh: "ACP 协议版本不兼容", titleEn: "Incompatible ACP protocol version",
+    hintZh: "Agent 返回了协议版本 {detail}。请使用支持 ACP v1 的工具。",
+    hintEn: "The agent returned protocol version {detail}. Use an agent that supports ACP v1."
+  },
+  ACP_INIT_FAILED: {
+    titleZh: "ACP 握手失败", titleEn: "ACP handshake failed",
+    hintZh: "请确认启动命令会通过标准输入输出提供 ACP 服务。{detail}",
+    hintEn: "Verify that the command serves ACP over standard input and output. {detail}"
+  },
+  ACP_AUTH_REQUIRED: {
+    titleZh: "本地 Agent 需要登录", titleEn: "Local agent requires sign-in",
+    hintZh: "请先在终端打开原工具，完成登录并检查订阅状态。",
+    hintEn: "Open the original tool in a terminal to sign in and check your subscription."
+  },
+  ACP_PROCESS_EXITED: {
+    titleZh: "ACP 进程已退出", titleEn: "ACP process exited",
+    hintZh: "请检查本地 Agent 的启动方式。重试时会重新连接。{detail}",
+    hintEn: "Check the local agent’s launch settings. Retrying opens a new connection. {detail}"
+  },
+  ACP_REQUEST_FAILED: {
+    titleZh: "ACP 请求失败", titleEn: "ACP request failed",
+    hintZh: "请检查本地 Agent 的状态。{detail}",
+    hintEn: "Check the local agent’s status. {detail}"
+  },
+  ACP_BUSY: {
+    titleZh: "ACP Agent 正在处理请求", titleEn: "ACP agent is busy",
+    hintZh: "请等待当前对话结束，或先停止生成。",
+    hintEn: "Wait for the current turn to finish, or stop it first."
+  },
+  ACP_PERMISSION_INVALID: {
+    titleZh: "ACP 审批请求已失效", titleEn: "ACP permission request is no longer valid",
+    hintZh: "请查看当前等待审批的请求。",
+    hintEn: "Review the currently pending request."
+  },
   DISABLED: {
     titleZh: 'AI 功能未开启',
     titleEn: 'AI features are turned off',

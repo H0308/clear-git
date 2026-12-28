@@ -1,12 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Check, ChevronDown, Eye, EyeOff, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Eye, EyeOff, Plus, RefreshCw, Search, Trash2 } from 'lucide-react'
 import {
   AI_PROVIDER_DEFAULT_BASE_URL,
+  AI_ACP_PRESETS,
   DEFAULT_AI_SETTINGS,
   aiProviderNeedsKey,
   aiRepoKey,
   AI_FEATURES,
+  isAssistantOnlyProvider,
+  type AiAcpConfig,
+  type AiAcpPreset,
   type AiFeature,
   type AiModelInfo,
   type AiProviderConfig,
@@ -19,6 +23,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useAiModelCatalog } from '@renderer/hooks/useAiModelCatalog'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { AppSelect, AppSwitch, Button } from '@renderer/components/ui/primitives'
+import { AiProviderLogo } from '@renderer/components/ai/AiProviderLogo'
 import { cn } from '@renderer/utils/cn'
 
 const MODEL_PLACEHOLDER: Record<AiProviderKind, string> = {
@@ -26,10 +31,14 @@ const MODEL_PLACEHOLDER: Record<AiProviderKind, string> = {
   anthropic: 'claude-haiku-5-5',
   gemini: 'gemini-2.5-flash',
   ollama: 'qwen2.5-coder:7b',
-  'openai-compatible': 'deepseek-chat'
+  'openai-compatible': 'deepseek-chat',
+  acp: ''
 }
 
 const inputCls =
+  'h-8 w-full rounded-lg border border-border-default bg-bg-app px-2.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none'
+
+const textareaCls =
   'w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none'
 
 type StatusLine = { ok: boolean; text: string }
@@ -241,6 +250,416 @@ const ModelCombobox = memo(function ModelCombobox({
   )
 })
 
+const EMPTY_ACP: AiAcpConfig = { preset: 'custom', command: '', args: [] }
+
+const AcpProviderFields = memo(function AcpProviderFields({
+  provider, onChange
+}: {
+  provider: AiProviderConfig
+  onChange: (id: string, patch: Partial<AiProviderConfig>) => void
+}) {
+  const { t, fmt } = useI18n()
+  const config = provider.acp ?? EMPTY_ACP
+  const argsText = config.args.join('\n')
+  const envText = Object.entries(config.env ?? {}).map(([key, value]) => key + '=' + value).join('\n')
+  const [args, setArgs] = useState(argsText)
+  const [env, setEnv] = useState(envText)
+  const [envInvalid, setEnvInvalid] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  useEffect(() => setArgs(argsText), [argsText])
+  useEffect(() => { setEnv(envText); setEnvInvalid(false) }, [envText])
+  const changeConfig = (patch: Partial<AiAcpConfig>) => onChange(provider.id, { acp: { ...config, ...patch } })
+  const presetOptions = (Object.keys(AI_ACP_PRESETS) as AiAcpPreset[]).map((value) => ({
+    value, label: AI_ACP_PRESETS[value].name || t.ai.acpCustom
+  }))
+  const advancedCount = config.args.length + Object.keys(config.env ?? {}).length
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="min-w-0 space-y-1">
+          <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpPreset}</span>
+          <AppSelect
+            ariaLabel={t.ai.acpPreset}
+            value={config.preset}
+            options={presetOptions}
+            onChange={(preset) => {
+              const previous = AI_ACP_PRESETS[config.preset]
+              const next = AI_ACP_PRESETS[preset]
+              const useTemplate = preset !== 'custom'
+              onChange(provider.id, {
+                name: useTemplate && (provider.name === t.ai.newProviderName || provider.name === previous.name)
+                  ? next.name : provider.name,
+                acp: {
+                  ...config, preset,
+                  command: useTemplate && (!config.command || config.command === previous.command) ? next.command : config.command,
+                  args: useTemplate && (!config.args.length || argsText === previous.args.join('\n')) ? [...next.args] : config.args
+                }
+              })
+            }}
+          />
+        </div>
+        <label className="min-w-0 space-y-1">
+          <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpCommand}</span>
+          <BlurCommitInput mono value={config.command} placeholder="codex-acp" onCommit={(command) => changeConfig({ command })} />
+        </label>
+      </div>
+
+      <div className="rounded-lg border border-border-subtle bg-bg-app px-3 py-2 text-2xs leading-relaxed text-fg-muted space-y-1">
+        <p>{t.ai.acpScope} {t.ai.acpPrivacy}</p>
+        {config.preset === 'codex' && <p>{t.ai.acpCodexRuntime}</p>}
+      </div>
+
+      <details
+        open={advancedOpen || envInvalid}
+        onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
+        className="rounded-lg border border-border-subtle bg-bg-app"
+      >
+        <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2 text-2xs font-medium text-fg-secondary hover:text-fg-primary">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <ChevronRight
+              className={cn(
+                'h-3.5 w-3.5 shrink-0 text-fg-muted transition-transform duration-150',
+                (advancedOpen || envInvalid) && 'rotate-90'
+              )}
+            />
+            <span className="truncate">{t.ai.acpAdvancedOptions}</span>
+          </span>
+          {advancedCount > 0 && (
+            <span className="shrink-0 rounded bg-bg-surface px-1.5 py-0.5 text-2xs font-medium text-fg-muted tabular-nums">
+              {fmt(t.ai.acpAdvancedCount, { count: advancedCount })}
+            </span>
+          )}
+        </summary>
+        <div className="space-y-2.5 border-t border-border-subtle px-3 py-2.5">
+          <label className="block space-y-1">
+            <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpArgs}</span>
+            <textarea rows={2} maxLength={8192} value={args} onChange={(event) => setArgs(event.target.value)}
+              onBlur={() => {
+                const lines = args === '' ? [] : args.replace(/\r/g, '').split('\n')
+                if (args !== argsText) changeConfig({ args: lines })
+              }}
+              className={cn(textareaCls, 'font-mono resize-y')} spellCheck={false} />
+          </label>
+          <label className="block space-y-1">
+            <span className="block text-2xs font-medium text-fg-secondary">{t.ai.acpEnv}</span>
+            <span className="block text-2xs text-fg-muted">{t.ai.acpEnvHint}</span>
+            <textarea rows={2} maxLength={8192} value={env} onChange={(event) => setEnv(event.target.value)}
+              onBlur={() => {
+                const lines = env.split(/\r?\n/).filter(Boolean)
+                const parsed = lines.map((line) => /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line))
+                const invalid = parsed.some((line) => !line)
+                setEnvInvalid(invalid)
+                if (!invalid && env !== envText) {
+                  changeConfig({ env: Object.fromEntries(parsed.flatMap((line) => line ? [[line[1], line[2]]] : [])) })
+                }
+              }}
+              aria-invalid={envInvalid} className={cn(textareaCls, 'font-mono resize-y')} spellCheck={false} />
+          </label>
+          {envInvalid && <p role="alert" className="text-2xs text-status-deleted">{t.ai.acpEnvInvalid}</p>}
+        </div>
+      </details>
+    </div>
+  )
+})
+
+interface QuickAddTemplate {
+  key: string
+  group: 'model' | 'acp'
+  kind: AiProviderKind
+  preset?: AiAcpPreset
+  label: string
+  build: () => Omit<AiProviderConfig, 'id'>
+}
+
+function useQuickAddTemplates(): QuickAddTemplate[] {
+  const { t } = useI18n()
+  return useMemo(
+    () => [
+      {
+        key: 'openai-compatible',
+        group: 'model',
+        kind: 'openai-compatible',
+        label: t.ai.kindCompatible,
+        build: () => ({
+          kind: 'openai-compatible',
+          name: t.ai.kindCompatible,
+          baseUrl: AI_PROVIDER_DEFAULT_BASE_URL['openai-compatible'],
+          model: ''
+        })
+      },
+      {
+        key: 'openai',
+        group: 'model',
+        kind: 'openai',
+        label: t.ai.kindOpenai,
+        build: () => ({
+          kind: 'openai',
+          name: 'OpenAI',
+          baseUrl: AI_PROVIDER_DEFAULT_BASE_URL.openai,
+          model: ''
+        })
+      },
+      {
+        key: 'anthropic',
+        group: 'model',
+        kind: 'anthropic',
+        label: t.ai.kindAnthropic,
+        build: () => ({
+          kind: 'anthropic',
+          name: 'Anthropic',
+          baseUrl: AI_PROVIDER_DEFAULT_BASE_URL.anthropic,
+          model: ''
+        })
+      },
+      {
+        key: 'gemini',
+        group: 'model',
+        kind: 'gemini',
+        label: t.ai.kindGemini,
+        build: () => ({
+          kind: 'gemini',
+          name: 'Google Gemini',
+          baseUrl: AI_PROVIDER_DEFAULT_BASE_URL.gemini,
+          model: ''
+        })
+      },
+      {
+        key: 'ollama',
+        group: 'model',
+        kind: 'ollama',
+        label: t.ai.kindOllama,
+        build: () => ({
+          kind: 'ollama',
+          name: 'Ollama',
+          baseUrl: AI_PROVIDER_DEFAULT_BASE_URL.ollama,
+          model: ''
+        })
+      },
+      {
+        key: 'acp:codex',
+        group: 'acp',
+        kind: 'acp',
+        preset: 'codex',
+        label: AI_ACP_PRESETS.codex.name,
+        build: () => ({
+          kind: 'acp',
+          name: AI_ACP_PRESETS.codex.name,
+          baseUrl: '',
+          model: '',
+          acp: {
+            preset: 'codex',
+            command: AI_ACP_PRESETS.codex.command,
+            args: [...AI_ACP_PRESETS.codex.args]
+          }
+        })
+      },
+      {
+        key: 'acp:claude-code',
+        group: 'acp',
+        kind: 'acp',
+        preset: 'claude-code',
+        label: AI_ACP_PRESETS['claude-code'].name,
+        build: () => ({
+          kind: 'acp',
+          name: AI_ACP_PRESETS['claude-code'].name,
+          baseUrl: '',
+          model: '',
+          acp: {
+            preset: 'claude-code',
+            command: AI_ACP_PRESETS['claude-code'].command,
+            args: [...AI_ACP_PRESETS['claude-code'].args]
+          }
+        })
+      },
+      {
+        key: 'acp:antigravity',
+        group: 'acp',
+        kind: 'acp',
+        preset: 'antigravity',
+        label: AI_ACP_PRESETS.antigravity.name,
+        build: () => ({
+          kind: 'acp',
+          name: AI_ACP_PRESETS.antigravity.name,
+          baseUrl: '',
+          model: '',
+          acp: {
+            preset: 'antigravity',
+            command: AI_ACP_PRESETS.antigravity.command,
+            args: [...AI_ACP_PRESETS.antigravity.args]
+          }
+        })
+      },
+      {
+        key: 'acp:custom',
+        group: 'acp',
+        kind: 'acp',
+        preset: 'custom',
+        label: t.ai.acpCustom,
+        build: () => ({
+          kind: 'acp',
+          name: t.ai.acpCustom,
+          baseUrl: '',
+          model: '',
+          acp: { preset: 'custom', command: '', args: [] }
+        })
+      }
+    ],
+    [t]
+  )
+}
+
+function isProviderReady(provider: AiProviderConfig, keyStored: boolean): boolean {
+  if (provider.kind === 'acp') {
+    return Boolean(provider.acp?.command?.trim())
+  }
+  const needsKey = aiProviderNeedsKey(provider.kind)
+  const hasModel = Boolean(provider.model.trim())
+  const hasKey = !needsKey || keyStored
+  const hasUrl = provider.kind !== 'openai-compatible' || Boolean(provider.baseUrl.trim())
+  return hasModel && hasKey && hasUrl
+}
+
+const ProviderOverviewCard = memo(function ProviderOverviewCard({
+  provider,
+  isSelected,
+  isDefault,
+  ready,
+  onSelect
+}: {
+  provider: AiProviderConfig
+  isSelected: boolean
+  isDefault: boolean
+  ready: boolean
+  onSelect: (id: string) => void
+}) {
+  const { t } = useI18n()
+  const isAcp = provider.kind === 'acp'
+  const kindLabel = isAcp
+    ? (AI_ACP_PRESETS[provider.acp?.preset ?? 'custom'].name || t.ai.acpCustom)
+    : provider.kind === 'openai'
+      ? t.ai.kindOpenai
+      : provider.kind === 'anthropic'
+        ? t.ai.kindAnthropic
+        : provider.kind === 'gemini'
+          ? 'Gemini'
+          : provider.kind === 'ollama'
+            ? 'Ollama'
+            : t.ai.kindCompatible
+  const detailText = isAcp
+    ? (provider.acp?.command.trim() || t.ai.acpCommandNotSet)
+    : (provider.model.trim() || t.ai.modelNotSet)
+  const statusLabel = ready ? t.ai.providerStatusReady : t.ai.providerStatusIncomplete
+
+  return (
+    <button
+      type="button"
+      aria-pressed={isSelected}
+      onClick={() => onSelect(provider.id)}
+      className={cn(
+        'ui-press flex min-w-0 flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        isSelected
+          ? 'border-accent bg-accent-soft'
+          : 'border-border-default bg-bg-surface hover:border-border-strong hover:bg-bg-hover'
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <AiProviderLogo
+          kind={provider.kind}
+          preset={provider.acp?.preset}
+          className="h-3.5 w-3.5 shrink-0 text-fg-secondary"
+        />
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-fg-primary">
+          {provider.name}
+        </span>
+        <span
+          title={statusLabel}
+          aria-label={statusLabel}
+          className={cn(
+            'h-1.5 w-1.5 shrink-0 rounded-full',
+            ready ? 'bg-status-added' : 'bg-status-modified'
+          )}
+        />
+        {isDefault && (
+          <span className="shrink-0 rounded bg-bg-selected px-1.5 py-0.5 text-2xs font-medium text-accent">
+            {t.ai.isDefault}
+          </span>
+        )}
+        {isAcp && (
+          <span className="shrink-0 rounded border border-border-default bg-bg-app px-1.5 py-0.5 text-2xs font-medium text-fg-secondary">
+            ACP
+          </span>
+        )}
+      </div>
+      <div className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-muted">
+        <span className="shrink-0">{kindLabel}</span>
+        <span aria-hidden="true" className="shrink-0 text-fg-subtle">·</span>
+        <span className="min-w-0 flex-1 truncate font-mono">{detailText}</span>
+      </div>
+    </button>
+  )
+})
+
+const QuickAddMenu = memo(function QuickAddMenu({
+  templates,
+  onAdd
+}: {
+  templates: QuickAddTemplate[]
+  onAdd: (template: QuickAddTemplate) => void
+}) {
+  const { t } = useI18n()
+  const modelTemplates = templates.filter((item) => item.group === 'model')
+  const acpTemplates = templates.filter((item) => item.group === 'acp')
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button size="xs">
+          <Plus className="h-3.5 w-3.5" />
+          <span>{t.ai.addProvider}</span>
+          <ChevronDown className="h-3 w-3 text-fg-muted" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={5}
+          className="ui-popover-anim z-[60] min-w-[200px] overflow-hidden rounded-xl border border-border-default bg-bg-elevated p-1 text-xs shadow-popover"
+        >
+          <DropdownMenu.Label className="px-2 py-1 text-2xs font-medium text-fg-muted">
+            {t.ai.addGroupModels}
+          </DropdownMenu.Label>
+          {modelTemplates.map((item) => (
+            <DropdownMenu.Item
+              key={item.key}
+              onSelect={() => onAdd(item)}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover"
+            >
+              <AiProviderLogo kind={item.kind} preset={item.preset} className="h-3.5 w-3.5 text-fg-secondary" />
+              <span className="min-w-0 truncate">{item.label}</span>
+            </DropdownMenu.Item>
+          ))}
+          <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+          <DropdownMenu.Label className="px-2 py-1 text-2xs font-medium text-fg-muted">
+            {t.ai.addGroupAcp}
+          </DropdownMenu.Label>
+          {acpTemplates.map((item) => (
+            <DropdownMenu.Item
+              key={item.key}
+              onSelect={() => onAdd(item)}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover"
+            >
+              <AiProviderLogo kind={item.kind} preset={item.preset} className="h-3.5 w-3.5 text-fg-secondary" />
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              <span className="shrink-0 rounded border border-border-default bg-bg-app px-1 py-0.5 text-2xs text-fg-muted">
+                ACP
+              </span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+})
+
 const ProviderCard = memo(function ProviderCard({
   provider,
   aiEnabled,
@@ -274,9 +693,10 @@ const ProviderCard = memo(function ProviderCard({
   const [keyVersion, setKeyVersion] = useState(0)
   const catalog = useAiModelCatalog(provider.id, `${provider.kind}|${provider.baseUrl}|${keyVersion}`)
   const needsKey = aiProviderNeedsKey(provider.kind)
+  const isAcp = provider.kind === 'acp'
   const modelId = provider.model.trim()
   const canLoadLevels =
-    aiEnabled && Boolean(modelId) && (!needsKey || keyStored) &&
+    !isAcp && aiEnabled && Boolean(modelId) && (!needsKey || keyStored) &&
     (provider.kind !== 'openai-compatible' || Boolean(provider.baseUrl.trim()))
   const { load: loadCatalog } = catalog
   useEffect(() => {
@@ -295,7 +715,8 @@ const ProviderCard = memo(function ProviderCard({
     { value: 'anthropic', label: t.ai.kindAnthropic },
     { value: 'gemini', label: t.ai.kindGemini },
     { value: 'ollama', label: t.ai.kindOllama },
-    { value: 'openai-compatible', label: t.ai.kindCompatible }
+    { value: 'openai-compatible', label: t.ai.kindCompatible },
+    { value: 'acp', label: t.ai.kindAcp }
   ]
 
   const saveKey = async (value: string) => {
@@ -323,7 +744,7 @@ const ProviderCard = memo(function ProviderCard({
       const res = await window.gitDesktop.aiTestProvider(provider.id)
       setStatus(
         res.ok
-          ? { ok: true, text: res.data ? fmt(t.ai.testOkReply, { reply: res.data }) : t.ai.testOk }
+          ? { ok: true, text: res.data ? fmt(isAcp ? t.ai.acpTestOk : t.ai.testOkReply, { reply: res.data }) : t.ai.testOk }
           : { ok: false, text: friendly(res.error) }
       )
     } finally {
@@ -332,18 +753,28 @@ const ProviderCard = memo(function ProviderCard({
   }
 
   return (
-    <section className="rounded-lg border border-border-default bg-bg-sidebar/55 p-3.5 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 min-w-0">
+    <section className="rounded-xl border border-border-default bg-bg-surface p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2.5 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
+          <AiProviderLogo
+            kind={provider.kind}
+            preset={provider.acp?.preset}
+            className="h-4 w-4 shrink-0 text-fg-primary"
+          />
           <span className="truncate text-xs font-semibold text-fg-primary">{provider.name}</span>
           {isDefault && (
-            <span className="shrink-0 rounded bg-bg-selected px-1.5 py-0.5 text-2xs text-accent">
+            <span className="shrink-0 rounded bg-bg-selected px-1.5 py-0.5 text-2xs font-medium text-accent">
               {t.ai.isDefault}
+            </span>
+          )}
+          {isAcp && (
+            <span className="shrink-0 rounded border border-border-default bg-bg-app px-1.5 py-0.5 text-2xs font-medium text-fg-secondary">
+              ACP
             </span>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {!isDefault && (
+          {!isDefault && !isAcp && (
             <Button size="xs" variant="ghost" onClick={() => onSetDefault(provider.id)}>
               {t.ai.setDefault}
             </Button>
@@ -363,7 +794,7 @@ const ProviderCard = memo(function ProviderCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-3">
         <label className="space-y-1 min-w-0">
           <span className="block text-2xs font-medium text-fg-secondary">{t.ai.providerName}</span>
           <BlurCommitInput
@@ -387,37 +818,50 @@ const ProviderCard = memo(function ProviderCard({
             }}
           />
         </div>
-        <label data-setting="model" tabIndex={-1} className="space-y-1 min-w-0">
-          <span className="block text-2xs font-medium text-fg-secondary">{t.ai.model}</span>
-          <ModelCombobox
-            value={provider.model}
-            placeholder={MODEL_PLACEHOLDER[provider.kind]}
-            {...catalog}
-            onCommit={(model) => onChange(provider.id, { model, reasoningEffort: undefined })}
-          />
-        </label>
-        <label data-setting="baseUrl" tabIndex={-1} className="space-y-1 min-w-0">
-          <span className="block text-2xs font-medium text-fg-secondary">{t.ai.baseUrl}</span>
-          <BlurCommitInput
-            mono
-            value={provider.baseUrl}
-            placeholder={
-              provider.kind === 'openai-compatible' ? t.ai.baseUrlRequired : t.ai.baseUrlDefault
-            }
-            onCommit={(baseUrl) => onChange(provider.id, { baseUrl, reasoningEffort: undefined })}
-          />
-        </label>
-        {modelId && (
-          <div className="min-w-0 space-y-1">
-            <span className="block text-2xs font-medium text-fg-secondary">{t.ai.reasoningEffort}</span>
-            <AppSelect
-              value={savedEffort}
-              ariaLabel={t.ai.reasoningEffort}
-              disabled={effortOptions.length === 1}
-              options={effortOptions}
-              onChange={(effort) => onChange(provider.id, { reasoningEffort: effort || undefined })}
+      </div>
+
+      {!isAcp ? (
+        <div className="space-y-3">
+          <label data-setting="baseUrl" tabIndex={-1} className="block space-y-1 min-w-0">
+            <span className="block text-2xs font-medium text-fg-secondary">{t.ai.baseUrl}</span>
+            <BlurCommitInput
+              mono
+              value={provider.baseUrl}
+              placeholder={
+                provider.kind === 'openai-compatible' ? t.ai.baseUrlRequired : t.ai.baseUrlDefault
+              }
+              onCommit={(baseUrl) => onChange(provider.id, { baseUrl, reasoningEffort: undefined })}
             />
-            {canLoadLevels && catalog.error ? (
+            {provider.kind === 'openai-compatible' && (
+              <span className="block pt-0.5 text-2xs text-fg-muted leading-relaxed">{t.ai.compatibleHint}</span>
+            )}
+          </label>
+
+          <div className="space-y-1.5">
+            <div className={cn('grid gap-3', modelId ? 'grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : 'grid-cols-1')}>
+              <label data-setting="model" tabIndex={-1} className="space-y-1 min-w-0">
+                <span className="block text-2xs font-medium text-fg-secondary">{t.ai.model}</span>
+                <ModelCombobox
+                  value={provider.model}
+                  placeholder={MODEL_PLACEHOLDER[provider.kind]}
+                  {...catalog}
+                  onCommit={(model) => onChange(provider.id, { model, reasoningEffort: undefined })}
+                />
+              </label>
+              {modelId && (
+                <div className="min-w-0 space-y-1">
+                  <span className="block text-2xs font-medium text-fg-secondary">{t.ai.reasoningEffort}</span>
+                  <AppSelect
+                    value={savedEffort}
+                    ariaLabel={t.ai.reasoningEffort}
+                    disabled={effortOptions.length === 1}
+                    options={effortOptions}
+                    onChange={(effort) => onChange(provider.id, { reasoningEffort: effort || undefined })}
+                  />
+                </div>
+              )}
+            </div>
+            {modelId && canLoadLevels && catalog.error ? (
               <Button
                 size="xs"
                 title={catalog.error}
@@ -425,72 +869,70 @@ const ProviderCard = memo(function ProviderCard({
               >
                 {t.ai.reasoningRetry}
               </Button>
-            ) : canLoadLevels && reasoningLevels.length === 0 ? (
+            ) : modelId && canLoadLevels && reasoningLevels.length === 0 ? (
               <p role="status" className="text-2xs text-fg-muted">
                 {catalog.loading || !catalog.models ? t.ai.modelsLoading : t.ai.reasoningNotListed}
               </p>
             ) : null}
           </div>
-        )}
-      </div>
 
-      {provider.kind === 'openai-compatible' && (
-        <p className="text-2xs text-fg-muted leading-relaxed">{t.ai.compatibleHint}</p>
-      )}
-
-      <div data-setting="apiKey" tabIndex={-1} className="space-y-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-2xs font-medium text-fg-secondary">{t.ai.apiKey}</span>
-          <span
-            className={cn('text-2xs', keyStored ? 'text-status-added' : 'text-fg-subtle')}
-          >
-            {keyStored ? t.ai.apiKeyStored : needsKey ? t.ai.apiKeyNotSet : t.ai.apiKeyOptional}
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1 min-w-0">
-            <input
-              type={showKey ? 'text' : 'password'}
-              maxLength={500}
-              value={keyDraft}
-              disabled={!canSaveKey}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && keyDraft.trim()) void saveKey(keyDraft)
-              }}
-              placeholder={t.ai.apiKeyPlaceholder}
-              className={cn(inputCls, 'pr-8 font-mono disabled:opacity-45')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowKey((v) => !v)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
-            >
-              {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            </button>
+          <div data-setting="apiKey" tabIndex={-1} className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-2xs font-medium text-fg-secondary">{t.ai.apiKey}</span>
+              <span
+                className={cn('text-2xs', keyStored ? 'text-status-added' : 'text-fg-subtle')}
+              >
+                {keyStored ? t.ai.apiKeyStored : needsKey ? t.ai.apiKeyNotSet : t.ai.apiKeyOptional}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  maxLength={500}
+                  value={keyDraft}
+                  disabled={!canSaveKey}
+                  onChange={(e) => setKeyDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && keyDraft.trim()) void saveKey(keyDraft)
+                  }}
+                  placeholder={t.ai.apiKeyPlaceholder}
+                  className={cn(inputCls, 'pr-8 font-mono disabled:opacity-45')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
+                >
+                  {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={!keyDraft.trim() || busy !== null || !canSaveKey}
+                loading={busy === 'key' && Boolean(keyDraft)}
+                onClick={() => void saveKey(keyDraft)}
+              >
+                {t.ai.saveKey}
+              </Button>
+              {keyStored && (
+                <Button size="xs" variant="ghost" disabled={busy !== null} onClick={() => void saveKey('')}>
+                  {t.ai.clearKey}
+                </Button>
+              )}
+            </div>
           </div>
-          <Button
-            size="xs"
-            variant="primary"
-            disabled={!keyDraft.trim() || busy !== null || !canSaveKey}
-            loading={busy === 'key' && Boolean(keyDraft)}
-            onClick={() => void saveKey(keyDraft)}
-          >
-            {t.ai.saveKey}
-          </Button>
-          {keyStored && (
-            <Button size="xs" variant="ghost" disabled={busy !== null} onClick={() => void saveKey('')}>
-              {t.ai.clearKey}
-            </Button>
-          )}
         </div>
-      </div>
+      ) : (
+        <AcpProviderFields provider={provider} onChange={onChange} />
+      )}
 
       {status && (
         <div
           className={cn(
-            'text-2xs leading-relaxed [overflow-wrap:anywhere]',
-            status.ok ? 'text-status-added' : 'text-status-deleted'
+            'rounded-lg border bg-bg-app px-2.5 py-1.5 text-2xs leading-relaxed [overflow-wrap:anywhere]',
+            status.ok ? 'border-status-added text-status-added' : 'border-status-deleted text-status-deleted'
           )}
         >
           {status.text}
@@ -521,7 +963,7 @@ const RepoPromptInput = memo(function RepoPromptInput({
         if (draft.trim() !== value) onCommit(draft.trim())
       }}
       placeholder={t.ai.commitPromptPlaceholder}
-      className={cn(inputCls, 'resize-none leading-relaxed')}
+      className={cn(textareaCls, 'resize-none leading-relaxed')}
     />
   )
 })
@@ -532,6 +974,8 @@ export function AiSettingsPanel() {
   const activeRepoPath = useAppStore((s) => s.settings.activeRepoPath)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const [secretStatus, setSecretStatus] = useState<AiSecretStatus | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const templates = useQuickAddTemplates()
 
   const refreshSecrets = useCallback(() => {
     void window.gitDesktop.aiGetSecretStatus().then(setSecretStatus)
@@ -549,7 +993,21 @@ export function AiSettingsPanel() {
   const changeProvider = useCallback(
     (id: string, patch: Partial<AiProviderConfig>) => {
       const current = useAppStore.getState().settings.ai ?? DEFAULT_AI_SETTINGS
-      saveAi({ providers: current.providers.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
+      const providers = current.providers.map((p) => (p.id === id ? { ...p, ...patch } : p))
+      if (patch.kind !== 'acp') {
+        saveAi({ providers })
+        return
+      }
+      const featureProviders = { ...current.featureProviders }
+      for (const feature of AI_FEATURES) {
+        if (feature !== 'assistant' && featureProviders[feature] === id) delete featureProviders[feature]
+      }
+      const convertingDefault = current.defaultProviderId === id
+      if (convertingDefault && !featureProviders.assistant) featureProviders.assistant = id
+      saveAi({
+        providers, featureProviders,
+        defaultProviderId: convertingDefault ? (providers.find((p) => !isAssistantOnlyProvider(p.kind))?.id ?? null) : current.defaultProviderId
+      })
     },
     [saveAi]
   )
@@ -566,8 +1024,10 @@ export function AiSettingsPanel() {
         providers,
         featureProviders,
         defaultProviderId:
-          current.defaultProviderId === id ? (providers[0]?.id ?? null) : current.defaultProviderId
+          current.defaultProviderId === id
+            ? (providers.find((p) => !isAssistantOnlyProvider(p.kind))?.id ?? null) : current.defaultProviderId
       })
+      setSelectedId((prev) => (prev === id ? null : prev))
       void window.gitDesktop.aiSetApiKey(id, '').then(refreshSecrets)
     },
     [saveAi, refreshSecrets]
@@ -575,19 +1035,32 @@ export function AiSettingsPanel() {
 
   const setDefault = useCallback((id: string) => saveAi({ defaultProviderId: id }), [saveAi])
 
-  const addProvider = () => {
-    const provider: AiProviderConfig = {
-      id: crypto.randomUUID(),
-      kind: 'openai-compatible',
-      name: t.ai.newProviderName,
-      baseUrl: AI_PROVIDER_DEFAULT_BASE_URL['openai-compatible'],
-      model: ''
-    }
-    saveAi({
-      providers: [...ai.providers, provider],
-      defaultProviderId: ai.defaultProviderId ?? provider.id
-    })
-  }
+  const addProvider = useCallback(
+    (template: QuickAddTemplate) => {
+      const current = useAppStore.getState().settings.ai ?? DEFAULT_AI_SETTINGS
+      const provider: AiProviderConfig = {
+        id: crypto.randomUUID(),
+        ...template.build()
+      }
+      saveAi({
+        providers: [...current.providers, provider],
+        defaultProviderId: isAssistantOnlyProvider(provider.kind)
+          ? current.defaultProviderId
+          : (current.defaultProviderId ?? provider.id)
+      })
+      setSelectedId(provider.id)
+    },
+    [saveAi]
+  )
+
+  const activeProvider = useMemo(
+    () =>
+      ai.providers.find((p) => p.id === selectedId) ??
+      ai.providers.find((p) => p.id === ai.defaultProviderId) ??
+      ai.providers[0] ??
+      null,
+    [ai.providers, ai.defaultProviderId, selectedId]
+  )
 
   const repoKey = activeRepoPath ? aiRepoKey(activeRepoPath) : null
   const repoDisabled = repoKey ? ai.disabledRepos.includes(repoKey) : false
@@ -601,9 +1074,10 @@ export function AiSettingsPanel() {
     assistant: t.ai.featureAssistant
   }
 
-  const providerOptions = [
+  const providerOptions = (feature: AiFeature) => [
     { value: '', label: t.ai.featureUseDefault },
-    ...ai.providers.map((p) => ({ value: p.id, label: p.name }))
+    ...ai.providers.filter((p) => feature === 'assistant' || !isAssistantOnlyProvider(p.kind))
+      .map((p) => ({ value: p.id, label: p.kind === 'acp' ? p.name + ' · ACP' : p.name }))
   ]
 
   return (
@@ -629,35 +1103,72 @@ export function AiSettingsPanel() {
         </p>
       )}
 
-      <section data-setting="providersTitle" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
+      <section data-setting="providersTitle" tabIndex={-1} className="space-y-3 border-t border-border-subtle pt-4">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-fg-primary">{t.ai.providersTitle}</span>
-          <Button size="xs" onClick={addProvider}>
-            <Plus className="h-3.5 w-3.5" />
-            {t.ai.addProvider}
-          </Button>
+          <QuickAddMenu templates={templates} onAdd={addProvider} />
         </div>
         {ai.providers.length === 0 ? (
-          <p className="text-2xs text-fg-subtle">{t.ai.noProviders}</p>
+          <div className="rounded-xl border border-dashed border-border-default bg-bg-surface p-4 space-y-3">
+            <p className="text-2xs text-fg-muted leading-relaxed">{t.ai.noProviders}</p>
+            <div className="space-y-2">
+              <div className="space-y-1.5">
+                <span className="block text-2xs font-medium text-fg-secondary">{t.ai.addGroupModels}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {templates.filter((item) => item.group === 'model').map((item) => (
+                    <Button key={item.key} size="xs" onClick={() => addProvider(item)}>
+                      <AiProviderLogo kind={item.kind} preset={item.preset} className="h-3 w-3 text-fg-secondary" />
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <span className="block text-2xs font-medium text-fg-secondary">{t.ai.addGroupAcp}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {templates.filter((item) => item.group === 'acp').map((item) => (
+                    <Button key={item.key} size="xs" onClick={() => addProvider(item)}>
+                      <AiProviderLogo kind={item.kind} preset={item.preset} className="h-3 w-3 text-fg-secondary" />
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
         ) : (
-          ai.providers.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              provider={provider}
-              aiEnabled={ai.enabled}
-              isDefault={ai.defaultProviderId === provider.id}
-              keyStored={Boolean(secretStatus?.configured[provider.id])}
-              canSaveKey={canSaveKey}
-              onChange={changeProvider}
-              onRemove={removeProvider}
-              onSetDefault={setDefault}
-              onKeyChanged={refreshSecrets}
-            />
-          ))
+          <div className="space-y-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] gap-2">
+              {ai.providers.map((provider) => (
+                <ProviderOverviewCard
+                  key={provider.id}
+                  provider={provider}
+                  isSelected={activeProvider?.id === provider.id}
+                  isDefault={ai.defaultProviderId === provider.id}
+                  ready={isProviderReady(provider, Boolean(secretStatus?.configured[provider.id]))}
+                  onSelect={setSelectedId}
+                />
+              ))}
+            </div>
+            {activeProvider && (
+              <ProviderCard
+                key={activeProvider.id}
+                provider={activeProvider}
+                aiEnabled={ai.enabled}
+                isDefault={ai.defaultProviderId === activeProvider.id}
+                keyStored={Boolean(secretStatus?.configured[activeProvider.id])}
+                canSaveKey={canSaveKey}
+                onChange={changeProvider}
+                onRemove={removeProvider}
+                onSetDefault={setDefault}
+                onKeyChanged={refreshSecrets}
+              />
+            )}
+          </div>
         )}
       </section>
 
-      {ai.providers.length > 1 && (
+      {(ai.providers.length > 1 || ai.providers.some((p) => p.kind === 'acp')) && (
         <section data-setting="featureTitle" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
           <span className="text-xs font-semibold text-fg-primary">{t.ai.featureTitle}</span>
           {AI_FEATURES.map((feature) => (
@@ -666,11 +1177,11 @@ export function AiSettingsPanel() {
               <div className="w-[200px] shrink-0">
                 <AppSelect
                   value={
-                    ai.providers.some((p) => p.id === ai.featureProviders[feature])
+                    providerOptions(feature).some((p) => p.value === ai.featureProviders[feature])
                       ? (ai.featureProviders[feature] ?? '')
                       : ''
                   }
-                  options={providerOptions}
+                  options={providerOptions(feature)}
                   onChange={(id) => {
                     const featureProviders = { ...ai.featureProviders }
                     if (id) featureProviders[feature] = id

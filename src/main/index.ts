@@ -21,6 +21,9 @@ import { AiService } from './ai/service'
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
+let aiService: AiService | undefined
+let acpShutdownStarted = false
+let acpShutdownFinished = false
 let settingsStore: SettingsStore | null = null
 
 app.setName('ClearGit')
@@ -200,9 +203,14 @@ function createMainWindow(): void {
   mainWindow.on('close', (event) => {
     if (!isQuitting && settingsStore?.get().closeToTray) {
       event.preventDefault()
+      void aiService?.disposeAcp()
       syncTray(settingsStore.get())
       mainWindow?.hide()
     }
+  })
+
+  mainWindow.webContents.on('render-process-gone', () => {
+    void aiService?.disposeAcp()
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -270,14 +278,22 @@ if (!singleInstanceLock) {
     showAndFocusMainWindow()
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     isQuitting = true
     destroyTray()
+    if (!aiService?.needsAcpShutdown() || acpShutdownFinished) return
+    event.preventDefault()
+    if (acpShutdownStarted) return
+    acpShutdownStarted = true
+    void aiService.disposeAcp().finally(() => {
+      acpShutdownFinished = true
+      app.quit()
+    })
   })
 
   app.whenReady().then(() => {
     settingsStore = new SettingsStore()
-    const aiService = new AiService(
+    aiService = new AiService(
       gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore(), repoFsService
     )
     const storageService = new StorageService(avatarService, aiService, updaterService)
@@ -320,6 +336,7 @@ if (!singleInstanceLock) {
   app.on('window-all-closed', () => {
     void repoWatcher.close()
     terminalManager.closeAll()
+    void aiService?.disposeAcp()
     if (process.platform !== 'darwin') {
       app.quit()
     }

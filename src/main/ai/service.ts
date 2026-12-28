@@ -6,6 +6,7 @@ import {
   aiFeatureOfTask,
   aiProviderNeedsKey,
   aiRepoKey,
+  isAssistantOnlyProvider,
   assistantContextLabel,
   MAX_ASSISTANT_CONTEXTS,
   type AiAssistantMessage,
@@ -13,6 +14,7 @@ import {
   type AiAssistantSelection,
   type AiFeature,
   type AiModelInfo,
+  type AiPermissionDecision,
   type AiProviderConfig,
   type AiTaskEvent,
   type AiTaskRequest
@@ -24,12 +26,16 @@ import type { SettingsStore } from '../store/settings'
 import type { RepoFsService } from '../fs/service'
 import { AssistantContextResolver, extraToolLabel, parseAttachments, parseContext } from './context-resolver'
 import { compactAssistantHistory, isContextLimitError, parseContextLimitTokens } from './context-compaction'
-import { maybeRedact } from './text'
+import { clipHead, maybeRedact, outputLanguage } from './text'
+import { AcpSessionManager } from './acp/manager'
+import type { AppSettings } from '@shared/settings-types'
 import { withProgressTimeout } from '../timeout'
 import {
   ASSISTANT_TOOLS,
+  MAX_ASSISTANT_TOOL_CALLS,
   PROPOSE_PLAN_TOOL,
   buildAssistantSystem,
+  describePlanOutcome,
   parsePlan,
   readToolLabel,
   runReadTool,
@@ -52,7 +58,6 @@ const MODEL_LIST_TTL_MS = 5 * 60_000
 const AI_GENERATION_IDLE_TIMEOUT_MS = 120_000
 const ASSISTANT_DELAYED_NOTICE_MS = 120_000
 const MAX_ASSISTANT_ROUNDS = 16
-const MAX_ASSISTANT_TOOL_CALLS = 40
 
 /** Drops `<think>` blocks before a summary is cached; Markdown (and its code fences) stays */
 function stripModelWrappingKeepMarkdown(text: string): string {
@@ -83,6 +88,13 @@ function assistantMessages(value: unknown): AiAssistantMessage[] {
       (m.role === 'user' || m.role === 'assistant') &&
       typeof m.content === 'string'
   )
+}
+
+function validateSelection(selection: AiAssistantSelection): void {
+  if (!selection || typeof selection !== 'object') throw aiError('REQUEST_FAILED', 'invalid model selection')
+  str(selection.providerId, 'providerId', 128)
+  if (selection.model !== '') str(selection.model, 'model', 500)
+  if (selection.reasoningEffort != null) str(selection.reasoningEffort, 'reasoningEffort', 64)
 }
 
 /** The renderer is trusted code, but IPC payloads are still checked before use */
@@ -116,19 +128,14 @@ function validateRequest(raw: unknown): AiTaskRequest {
       break
     case 'assistant':
       req.messages = assistantMessages(req.messages)
+      if (req.threadId !== undefined) str(req.threadId, 'threadId', 128)
       try {
         req.attachments = parseAttachments(req.attachments)
       } catch {
         throw aiError('REQUEST_FAILED', 'invalid assistant attachments')
       }
       if (req.selection !== undefined) {
-        const selection = req.selection
-        if (!selection || typeof selection !== 'object') {
-          throw aiError('REQUEST_FAILED', 'invalid model selection')
-        }
-        str(selection.providerId, 'providerId', 128)
-        str(selection.model, 'model', 500)
-        if (selection.reasoningEffort != null) str(selection.reasoningEffort, 'reasoningEffort', 32)
+        validateSelection(req.selection)
       }
       break
     default:
@@ -171,6 +178,7 @@ function toFriendlyAiError(err: unknown): FriendlyGitError {
 
 export class AiService {
   private readonly tasks = new Map<string, AbortController>()
+  private readonly acpTasks = new Set<string>()
   private readonly assistantTasks = new Set<string>()
   private summaryGeneration = 0
   private readonly modelLists = new Map<
@@ -179,6 +187,7 @@ export class AiService {
   >()
   private readonly listeners = new Set<AiEventListener>()
   private readonly summaries = new AiSummaryCache()
+  private readonly acp: AcpSessionManager
 
   constructor(
     private readonly git: GitService,
@@ -187,7 +196,16 @@ export class AiService {
     readonly secrets: AiSecretStore,
     readonly chats: AiChatStore,
     private readonly repoFs: RepoFsService
-  ) {}
+  ) {
+    this.acp = new AcpSessionManager(repoFs, (event) => this.emit(event), async (repoPath, signal) => {
+      signal.throwIfAborted()
+      const settings = this.settings.get()
+      if (!settings.ai.enabled) throw aiError('DISABLED')
+      this.assistantRepoPath(repoPath, settings)
+      const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge, settings.forgeTokens, settings.ai.redactSecrets, signal)
+      return [...ASSISTANT_TOOLS, ...await resolver.tools()]
+    })
+  }
 
   getSummaryCacheStats() {
     return { filePath: this.summaries.getFilePath(), itemCount: this.summaries.getCount() }
@@ -222,7 +240,7 @@ export class AiService {
 
   private resolveProvider(
     providerId: string | null | undefined,
-    options: { requireModel?: boolean } = {}
+    options: { requireModel?: boolean; feature?: AiTaskRequest['feature'] } = {}
   ): {
     config: AiProviderConfig
     apiKey: string | null
@@ -230,6 +248,10 @@ export class AiService {
     const { providers } = this.settings.get().ai
     const config = providers.find((p) => p.id === providerId)
     if (!config) throw aiError('NO_PROVIDER')
+    if (isAssistantOnlyProvider(config.kind)) {
+      if (options.feature && options.feature !== 'assistant') throw aiError('ACP_ASSISTANT_ONLY')
+      return { config, apiKey: null }
+    }
     if (options.requireModel !== false && !config.model.trim()) {
       throw aiError('NO_MODEL', config.name)
     }
@@ -246,7 +268,24 @@ export class AiService {
     return ai.featureProviders[feature] || ai.defaultProviderId
   }
 
+  private assistantRepoPath(repoPath: string, settings: AppSettings, allowDisabled = false): string {
+    const requestedPath = resolve(repoPath)
+    const knownPath = [
+      settings.activeRepoPath,
+      ...settings.openRepos,
+      ...(settings.repoFolders ?? []).flatMap((group) => group.repos)
+    ].find((path) => path && (process.platform === 'win32'
+      ? aiRepoKey(resolve(path)) === aiRepoKey(requestedPath)
+      : resolve(path) === requestedPath))
+    if (!knownPath) throw aiError('REQUEST_FAILED', 'unknown repository')
+    if (!allowDisabled && settings.ai.disabledRepos.includes(aiRepoKey(knownPath))) throw aiError('REPO_DISABLED')
+    return knownPath
+  }
+
   setApiKey(providerId: string, apiKey: string): void {
+    if (apiKey && this.settings.get().ai.providers.some((p) => p.id === providerId && p.kind === 'acp')) {
+      throw aiError('ACP_INVALID_CONFIG')
+    }
     this.secrets.set(providerId, apiKey)
     this.modelLists.delete(providerId)
   }
@@ -338,23 +377,13 @@ export class AiService {
     const repoKey = aiRepoKey(request.repoPath)
     if (ai.disabledRepos.includes(repoKey)) throw aiError('REPO_DISABLED')
     if (request.feature === 'assistant') {
-      const requestedPath = resolve(request.repoPath)
-      const knownPath = [
-        settings.activeRepoPath,
-        ...settings.openRepos,
-        ...(settings.repoFolders ?? []).flatMap((group) => group.repos)
-      ].find((path) => path && (process.platform === 'win32'
-        ? aiRepoKey(resolve(path)) === aiRepoKey(requestedPath)
-        : resolve(path) === requestedPath))
-      if (!knownPath) throw aiError('REQUEST_FAILED', 'unknown repository')
-      if (ai.disabledRepos.includes(aiRepoKey(knownPath))) throw aiError('REPO_DISABLED')
-      request.repoPath = knownPath
+      request.repoPath = this.assistantRepoPath(request.repoPath, settings)
     }
 
     const selection = request.feature === 'assistant' ? request.selection : undefined
     const { config, apiKey } = this.resolveProvider(
       selection?.providerId ?? this.providerForFeature(aiFeatureOfTask(request.feature)),
-      { requireModel: !selection }
+      { requireModel: !selection, feature: request.feature }
     )
     const redact = ai.redactSecrets
 
@@ -364,6 +393,10 @@ export class AiService {
     if (request.feature === 'assistant') this.assistantTasks.add(taskId)
     const summaryGeneration = this.summaryGeneration
     try {
+      if (config.kind === 'acp' && request.feature === 'assistant') {
+        void this.runAcpAssistant(taskId, config, request, redact, controller)
+        return
+      }
       if (request.feature === 'itemSummary' && !request.refresh) {
         const cached = this.summaries.get(request)
         if (cached) {
@@ -719,9 +752,131 @@ export class AiService {
     this.tasks.get(taskId)?.abort()
   }
 
-  /** Models offered by the provider's model-list endpoint, using its saved settings and key */
+  respondPermission(taskId: string, requestId: string, decision: AiPermissionDecision): void {
+    this.acp.respondPermission(taskId, requestId, decision)
+  }
+
+  reconcileAcp(settings: AppSettings, previous: AppSettings): void {
+    this.acp.reconcile(settings, previous)
+  }
+
+  needsAcpShutdown(): boolean {
+    return this.acpTasks.size > 0 || this.acp.hasProcesses()
+  }
+
+  disposeAcp(): Promise<void> {
+    for (const taskId of this.acpTasks) this.cancel(taskId)
+    return this.acp.disposeAll()
+  }
+
+  private async runAcpAssistant(
+    taskId: string, config: AiProviderConfig, request: AiAssistantRequest, redact: boolean, controller: AbortController
+  ): Promise<void> {
+    const started = Date.now()
+    const { signal } = controller
+    this.acpTasks.add(taskId)
+    this.emit({ taskId, kind: 'activity', activity: 'waiting' })
+    try {
+      const { repoPath, attachments = [] } = request
+      const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge,
+        this.settings.get().forgeTokens, redact, signal)
+      const messages = request.messages.slice(-ASSISTANT_HISTORY_MESSAGES)
+      const last = messages.pop()
+      if (last?.role !== 'user') throw aiError('REQUEST_FAILED', 'empty conversation')
+      const question = last.content.trim() || (attachments.length ? 'Analyze the attached context.' : '')
+      if (!question) throw aiError('REQUEST_FAILED', 'empty conversation')
+      const { history } = toChatHistory(messages)
+      const evidence = (await resolver.attachments(attachments)).text
+      signal.throwIfAborted()
+      const settings = this.settings.get()
+      const paths = [settings.activeRepoPath, ...settings.openRepos, ...(settings.repoFolders ?? []).flatMap((folder) => folder.repos)]
+      const provider = settings.ai.providers.find((p) => p.id === config.id)
+      if (!settings.ai.enabled || settings.ai.disabledRepos.includes(aiRepoKey(repoPath)) ||
+          !paths.includes(repoPath) || provider?.kind !== 'acp' || JSON.stringify(provider.acp) !== JSON.stringify(config.acp)) {
+        throw aiError('REQUEST_FAILED', 'ACP configuration or repository changed')
+      }
+      const thread = this.chats.get(repoPath).threads.find((item) => item.id === request.threadId)
+      const saved = thread?.acpSession?.providerId === config.id ? thread.acpSession : undefined
+      const recap = history.slice(-8).map((item) => item.role + ': ' + clipHead(item.content, 650)).join('\n')
+      const previousPlan = messages.at(-1)?.plan
+      const prompt = [
+        'Respond in ' + outputLanguage(request.locale) + '.',
+        'Use the ClearGit MCP server (name starts with cleargit_) for read-only inspection and its propose_plan tool for Git changes the user requests.',
+        previousPlan && describePlanOutcome(previousPlan),
+        evidence && 'Read-only attached repository evidence:\n<repository-evidence>\n' + evidence + '\n</repository-evidence>',
+        clipHead(question, 8000)
+      ].filter(Boolean).join('\n\n')
+      await this.acp.runAssistant(taskId, config, request, maybeRedact(prompt, redact),
+        recap ? maybeRedact('Recent conversation for reference:\n' + recap, redact) : '', saved, redact, signal,
+        (binding) => {
+          if (request.threadId) this.chats.bindAcpSession(repoPath, request.threadId, binding)
+        },
+        async (name, input) => {
+          signal.throwIfAborted()
+          const current = this.settings.get()
+          if (!current.ai.enabled) throw aiError('DISABLED')
+          this.assistantRepoPath(repoPath, current)
+          if (current.ai.redactSecrets && !redact) throw aiError('REQUEST_FAILED', 'redaction settings changed; start a new turn')
+          if (name === 'git_log' || name === 'git_diff') {
+            if (input.path !== undefined) parseContext({ kind: 'file', path: input.path })
+          }
+          if (readToolLabel(name)) return runReadTool(this.git, repoPath, name, input, redact)
+          return resolver.run(name, input)
+        })
+      this.emit({ taskId, kind: 'done', durationMs: Date.now() - started })
+    } catch (error) {
+      if (signal.aborted) this.emit({ taskId, kind: 'done', durationMs: Date.now() - started })
+      else this.emit({ taskId, kind: 'error', error: toFriendlyAiError(error) })
+    } finally {
+      this.acpTasks.delete(taskId)
+      this.tasks.delete(taskId)
+      this.assistantTasks.delete(taskId)
+    }
+  }
+
+  async deleteAssistantThread(repoPath: string, threadId: string) {
+    const settings = this.settings.get()
+    const path = this.assistantRepoPath(str(repoPath, 'repoPath', 4096), settings, true)
+    const id = str(threadId, 'threadId', 128)
+    const thread = this.chats.get(path).threads.find((item) => item.id === id)
+    if (!thread) return 'none'
+    const binding = thread.acpSession
+    const providers = settings.ai.providers.filter((provider) => provider.kind === 'acp')
+    let status: 'none' | 'local' | 'synced' = 'none'
+    if (binding) {
+      status = await this.acp.deleteSession(path, id, providers.find((provider) => provider.id === binding.providerId), binding.sessionId)
+    } else {
+      for (const provider of providers) {
+        const result = await this.acp.deleteSession(path, id, provider)
+        if (result === 'local' || status === 'none') status = result
+      }
+    }
+    const current = this.chats.get(path)
+    this.chats.set(path, { ...current, threads: current.threads.filter((item) => item.id !== id) })
+    return status
+  }
+
+  async loadAcpOptions(providerId: string, repoPath: string, threadId?: string, selection?: AiAssistantSelection) {
+    const settings = this.settings.get()
+    if (!settings.ai.enabled) throw aiError('DISABLED')
+    const { config } = this.resolveProvider(str(providerId, 'providerId', 128), { requireModel: false })
+    if (config.kind !== 'acp') throw aiError('REQUEST_FAILED', 'not an ACP provider')
+    const knownPath = this.assistantRepoPath(str(repoPath, 'repoPath', 4096), settings)
+    const id = threadId === undefined ? '' : str(threadId, 'threadId', 128)
+    if (selection !== undefined) {
+      validateSelection(selection)
+      if (selection.providerId !== config.id) throw aiError('REQUEST_FAILED', 'provider mismatch')
+    }
+    const binding = this.chats.get(knownPath).threads.find((thread) => thread.id === id)?.acpSession
+    return this.acp.loadOptions(config, knownPath, id, binding?.providerId === config.id ? binding : undefined, selection,
+      (prepared) => {
+        if (id && (!binding || binding.providerId === config.id)) this.chats.bindAcpSession(knownPath, id, prepared)
+      })
+  }
+
   async listModels(providerId: string, refresh = true): Promise<AiModelInfo[]> {
     const { config, apiKey } = this.resolveProvider(providerId, { requireModel: false })
+    if (config.kind === 'acp') return this.acp.listModels(config.id)
     try {
       return await this.getModelList(config, apiKey, refresh)
     } catch (err) {
@@ -732,6 +887,7 @@ export class AiService {
   /** Sends a tiny prompt with the stored key; resolves with the model's (trimmed) reply */
   async testProvider(providerId: string): Promise<string> {
     const { config, apiKey } = this.resolveProvider(providerId)
+    if (config.kind === 'acp') return this.acp.testProvider(config)
     try {
       const model = await this.resolveRequestModel(config, apiKey)
       const reply = await withProgressTimeout(TEST_TIMEOUT_MS, aiError('TIMEOUT'), async (signal) => {

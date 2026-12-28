@@ -6,6 +6,7 @@ import type { ForgeService } from '../forge/service'
 import type { GitService } from '../git/service'
 import { parseCustomGitLabHosts } from '../forge/providers/gitlab'
 import { clipHead, clipTail, maybeRedact } from './text'
+import { isEnvFile, redactEnvText } from './redact'
 import { selectComments } from './item-summary'
 import { selectLogExcerpt } from './ci-analysis'
 import type { AiToolDef } from './tool-chat'
@@ -148,7 +149,8 @@ export class AssistantContextResolver {
   private async file(path: string, start = 1, end = start + 249) {
     const result = await this.fs.readFileContent(this.repoPath, path)
     if (result.content === undefined) return `File has no readable text (${result.size} bytes)`
-    const lines = result.content.split(/\r?\n/)
+    const content = this.redact && isEnvFile(result.relPath) ? redactEnvText(result.content) : result.content
+    const lines = content.split(/\r?\n/)
     return lines.slice(start - 1, Math.min(end, start + 249))
       .map((line, index) => `${start + index}: ${line}`).join('\n') + `\n(${lines.length} total lines)`
   }

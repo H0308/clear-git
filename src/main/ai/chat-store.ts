@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
-import { aiRepoKey, MAX_ASSISTANT_CONTEXTS, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantThreads } from '@shared/ai-types'
+import { aiRepoKey, MAX_ASSISTANT_CONTEXTS, type AiAcpSession, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantThreads, type AiPermissionAuditEntry } from '@shared/ai-types'
 import { parseContext } from './context-resolver'
 
 const MAX_MESSAGES_PER_REPO = 100
@@ -20,6 +20,8 @@ function cleanContextUsage(usage: AiAssistantContextUsage | undefined): AiAssist
     providerId: usage.providerId,
     model: usage.model,
     inputTokens: usage.inputTokens,
+    contextWindow: typeof usage.contextWindow === 'number' && Number.isSafeInteger(usage.contextWindow) && usage.contextWindow > 0
+      ? usage.contextWindow : undefined,
     estimated: usage.estimated,
     historyTruncated: usage.historyTruncated === true,
     attachmentsTruncated: usage.attachmentsTruncated === true,
@@ -34,12 +36,34 @@ function cleanMessages(messages: AiAssistantMessage[]): AiAssistantMessage[] {
     .map((m) => ({
       id: m.id, role: m.role, content: m.content.slice(0, MAX_CONTENT), createdAt: m.createdAt,
       plan: m.plan, tools: m.tools,
+      reasoning: typeof m.reasoning === 'string' ? m.reasoning.slice(0, MAX_CONTENT) : undefined,
+      permissions: cleanPermissions(m.permissions),
       durationMs: typeof m.durationMs === 'number' && Number.isFinite(m.durationMs) && m.durationMs >= 0
         ? Math.floor(m.durationMs) : undefined,
       contexts: Array.isArray(m.contexts) ? m.contexts.slice(0, MAX_ASSISTANT_CONTEXTS).flatMap((context) => {
         try { return [parseContext(context)] } catch { return [] }
       }) : undefined
     }))
+}
+
+function cleanSession(session: AiAcpSession | undefined): AiAcpSession | undefined {
+  if (!session || typeof session.providerId !== 'string' || !session.providerId || session.providerId.length > 128 ||
+      typeof session.sessionId !== 'string' || !session.sessionId || session.sessionId.length > 2048 ||
+      session.sessionId.includes('\0')) return undefined
+  return { providerId: session.providerId, sessionId: session.sessionId, prepared: session.prepared === true ? true : undefined }
+}
+
+function cleanPermissions(entries: AiPermissionAuditEntry[] | undefined): AiPermissionAuditEntry[] | undefined {
+  if (!Array.isArray(entries)) return undefined
+  return entries.filter((entry) => entry && typeof entry.id === 'string' && typeof entry.title === 'string' &&
+    ['file_write', 'execute', 'other'].includes(entry.category) &&
+    ['allowed', 'rejected', 'blocked_by_policy', 'cancelled'].includes(entry.outcome) && Number.isFinite(entry.createdAt)
+  ).slice(-100).map((entry) => ({
+    id: entry.id.slice(0, 64), title: entry.title.slice(0, 500), category: entry.category,
+    outcome: entry.outcome, createdAt: entry.createdAt,
+    command: typeof entry.command === 'string' ? entry.command.slice(0, 4000) : undefined,
+    reason: typeof entry.reason === 'string' ? entry.reason.slice(0, 500) : undefined
+  }))
 }
 
 /** Assistant conversations per repository, kept across restarts */
@@ -80,7 +104,13 @@ export class AiChatStore {
         repos?: ChatRepos
         chats?: Record<string, { updatedAt: number; messages: AiAssistantMessage[] }>
       }
-      if (raw.version === 2 && raw.repos && typeof raw.repos === 'object') return raw.repos
+      if (raw.version === 2 && raw.repos && typeof raw.repos === 'object') {
+        return Object.fromEntries(Object.entries(raw.repos).flatMap(([key, repo]) =>
+          Array.isArray(repo?.threads) ? [[key, { ...repo, threads: repo.threads
+            .filter((thread) => thread && Array.isArray(thread.messages))
+            .map((thread) => ({ ...thread, messages: cleanMessages(thread.messages), acpSession: cleanSession(thread.acpSession) })) }]] : []
+        ))
+      }
       if (raw.version !== 1 || !raw.chats) return {}
       const migrated: ChatRepos = Object.fromEntries(Object.entries(raw.chats).flatMap(([repo, old]) => {
         if (!Array.isArray(old?.messages) || !old.messages.length) return []
@@ -108,15 +138,25 @@ export class AiChatStore {
     return this.chats[aiRepoKey(repoPath)] ?? EMPTY_THREADS
   }
 
-  set(repoPath: string, value: AiAssistantThreads): void {
+  bindAcpSession(repoPath: string, threadId: string, session: AiAcpSession): void {
+    const current = this.get(repoPath)
+    const existing = current.threads.find((thread) => thread.id === threadId)
+    if (!existing || (existing.acpSession?.sessionId === session.sessionId &&
+      existing.acpSession.providerId === session.providerId && existing.acpSession.prepared === session.prepared)) return
+    this.set(repoPath, current, { threadId, session })
+  }
+
+  set(repoPath: string, value: AiAssistantThreads, binding?: { threadId: string; session: AiAcpSession }): void {
     const key = aiRepoKey(repoPath)
+    const saved = new Map(this.get(repoPath).threads.map((thread) => [thread.id, thread.acpSession]))
     const threads = value.threads
       .filter((thread) => thread && typeof thread.id === 'string' && Array.isArray(thread.messages))
       .slice(0, 20)
       .map((thread) => ({
         id: thread.id, title: String(thread.title ?? '').slice(0, 100), createdAt: thread.createdAt,
         updatedAt: thread.updatedAt, messages: cleanMessages(thread.messages),
-        contextUsage: cleanContextUsage(thread.contextUsage)
+        contextUsage: cleanContextUsage(thread.contextUsage),
+        acpSession: cleanSession(binding?.threadId === thread.id ? binding.session : saved.get(thread.id))
       }))
     const repos = { ...this.chats }
     if (threads.length) repos[key] = {

@@ -8,6 +8,7 @@ import type { AiToolDef } from './tool-chat'
 
 const TOOL_OUTPUT_LIMIT = 12_000
 export const PROPOSE_PLAN_TOOL = 'propose_plan'
+export const MAX_ASSISTANT_TOOL_CALLS = 40
 
 const PLAN_KINDS: readonly AiPlanStepKind[] = [
   'checkout',
@@ -200,7 +201,9 @@ export async function runReadTool(
   redact: boolean
 ): Promise<string> {
   const exec = async (args: string[], maxOutputBytes = 1024 * 1024) => {
-    const res = await git.executor.exec({ cwd, args, skipLog: true, allowNonZeroExit: true, maxOutputBytes })
+    const res = await git.executor.exec({
+      cwd, args: ['--literal-pathspecs', ...args], skipLog: true, allowNonZeroExit: true, maxOutputBytes
+    })
     if (res.exitCode !== 0) throw new Error(res.stderr.trim() || `git exited with ${res.exitCode}`)
     return res.stdout
   }
@@ -355,7 +358,7 @@ export function parsePlan(input: Record<string, unknown>): AiPlan {
   }
 }
 
-function describePlanOutcome(plan: AiPlan): string {
+export function describePlanOutcome(plan: AiPlan): string {
   const steps = plan.steps.map((s, i) => `${i + 1}. ${s.kind}`).join(', ')
   const outcome =
     plan.status === 'done'

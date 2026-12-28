@@ -820,6 +820,26 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
+.assistant-composer-bar {
+  container-type: inline-size;
+  container-name: assistant-composer-bar;
+}
+
+@container assistant-composer-bar (max-width: 320px) {
+  .assistant-model-acp {
+    display: none;
+  }
+}
+
+@container assistant-composer-bar (max-width: 270px) {
+  .assistant-model-effort {
+    display: none;
+  }
+  .assistant-model-trigger {
+    padding-inline: 0.5rem;
+  }
+}
+
 /* =========================================================
    GPU-Composited Motion System (transform + opacity only)
    ========================================================= */

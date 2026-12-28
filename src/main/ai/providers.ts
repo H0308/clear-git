@@ -386,7 +386,7 @@ export async function listAiModels(
   return config.kind === 'ollama' ? hydrateOllamaLimits(config, unique, signal) : unique
 }
 
-const PROVIDERS: Record<AiProviderKind, AiStreamFn> = {
+const PROVIDERS: Record<Exclude<AiProviderKind, 'acp'>, AiStreamFn> = {
   openai: streamOpenAi,
   'openai-compatible': streamOpenAi,
   ollama: streamOpenAi,
@@ -395,6 +395,7 @@ const PROVIDERS: Record<AiProviderKind, AiStreamFn> = {
 }
 
 export function getAiStream(config: AiRuntimeProvider): AiStreamFn {
+  if (config.kind === 'acp') throw new Error('AI_ERROR:ACP_ASSISTANT_ONLY:')
   if (config.nativeTransport === 'responses') return streamResponses
   if (config.nativeTransport === 'messages') return streamAnthropic
   return PROVIDERS[config.kind]

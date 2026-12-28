@@ -18,6 +18,7 @@ import { FilesView } from '@renderer/components/files/FilesView'
 import { ForgeView } from '@renderer/components/forge/ForgeView'
 import { CiView } from '@renderer/components/forge/CiView'
 import { AssistantPanel } from '@renderer/components/ai/AssistantPanel'
+import { AcpPermissionDialog } from '@renderer/components/ai/AcpPermissionDialog'
 import { AppModals } from '@renderer/components/modals/AppModals'
 import { Button, ToastContainer } from '@renderer/components/ui/primitives'
 import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
@@ -670,6 +671,7 @@ export function App() {
 
         {/* Global modals, command palette, tooltips & toast notifications */}
         <AppModals />
+        <AcpPermissionDialog />
         <ToastContainer />
         <GlobalTooltip />
       </div>

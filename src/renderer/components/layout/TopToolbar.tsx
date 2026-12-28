@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
   Archive,
@@ -58,6 +59,7 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen)
   const toggleBottomDrawer = useAppStore((s) => s.toggleBottomDrawer)
   const assistantOpen = useAppStore((s) => s.assistantOpen)
+  const pendingAcp = useAiAssistantStore((s) => Object.values(s.chats).some((chat) => chat.pendingPermissions.length > 0))
   const setAssistantOpen = useAppStore((s) => s.setAssistantOpen)
 
   const currentRepo = repoSummaries.find((r) => r.path === repoPath)
@@ -443,16 +445,18 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
               </AppTooltip>
             )}
             {settings.ai?.enabled && (
-              <AppTooltip content={`${t.ai.assistantTitle} (Ctrl+Shift+A)`}>
+              <AppTooltip content={pendingAcp ? t.ai.acpPending : `${t.ai.assistantTitle} (Ctrl+Shift+A)`}>
                 <button
                   type="button"
+                  aria-label={pendingAcp ? t.ai.acpPending : t.ai.assistantTitle}
                   onClick={() => setAssistantOpen(!assistantOpen)}
                   className={cn(
-                    'flex h-7 w-7 items-center justify-center rounded-md hover:bg-bg-hover hover:text-fg-primary',
+                    'relative flex h-7 w-7 items-center justify-center rounded-md hover:bg-bg-hover hover:text-fg-primary',
                     assistantOpen ? 'bg-bg-selected text-accent' : 'text-fg-secondary'
                   )}
                 >
                   <Bot className="h-3.5 w-3.5" />
+                  {pendingAcp && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-status-modified" aria-hidden="true" />}
                 </button>
               </AppTooltip>
             )}

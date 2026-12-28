@@ -2,7 +2,28 @@ import type { FriendlyGitError } from './error-codes'
 import type { ForgeRepoTarget } from './forge-types'
 import type { LocaleCode } from './settings-types'
 
-export type AiProviderKind = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'openai-compatible'
+export type AiProviderKind = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'openai-compatible' | 'acp'
+
+export const AI_ACP_PRESETS = {
+  antigravity: { name: 'Antigravity', command: 'agy', args: ['acp'] },
+  'claude-code': { name: 'Claude Code', command: 'claude-agent-acp', args: [] },
+  codex: { name: 'Codex', command: 'codex-acp', args: [] },
+  custom: { name: '', command: '', args: [] }
+}
+
+export type AiAcpPreset = keyof typeof AI_ACP_PRESETS
+export interface AiAcpConfig {
+  preset: AiAcpPreset
+  command: string
+  args: string[]
+  env?: Record<string, string>
+}
+
+export interface AiAcpSession {
+  providerId: string
+  sessionId: string
+  prepared?: true
+}
 
 /** AI features that can pick their own provider instead of the global default */
 export type AiFeature = 'commitMessage' | 'ciAnalysis' | 'itemSummary' | 'terminal' | 'assistant'
@@ -26,6 +47,7 @@ export interface AiProviderConfig {
   model: string
   /** Omitted when the model should use the supplier's default. */
   reasoningEffort?: string
+  acp?: AiAcpConfig
 }
 
 export interface AiSettings {
@@ -57,12 +79,16 @@ export const AI_PROVIDER_DEFAULT_BASE_URL: Record<AiProviderKind, string> = {
   anthropic: '',
   gemini: '',
   ollama: 'http://localhost:11434/v1',
-  'openai-compatible': ''
+  'openai-compatible': '',
+  acp: ''
 }
 
-/** Ollama runs locally and needs no key */
 export function aiProviderNeedsKey(kind: AiProviderKind): boolean {
-  return kind !== 'ollama'
+  return kind !== 'ollama' && !isAssistantOnlyProvider(kind)
+}
+
+export function isAssistantOnlyProvider(kind: AiProviderKind): boolean {
+  return kind === 'acp'
 }
 
 /** Case/separator-insensitive key for per-repository AI settings */
@@ -77,6 +103,8 @@ export interface AiModelInfo {
   label?: string
   reasoningLevels?: string[]
   inputTokenLimit?: number
+  /** Nominal model capacity from the Codex catalog, before session overrides. */
+  catalogContextWindow?: number
   /** Native transport advertised by an OpenAI-compatible gateway. */
   nativeTransport?: 'responses' | 'messages'
   adaptiveThinking?: boolean
@@ -197,6 +225,7 @@ export interface AiAssistantThread {
   updatedAt: number
   messages: AiAssistantMessage[]
   contextUsage?: AiAssistantContextUsage
+  acpSession?: AiAcpSession
 }
 
 export interface AiAssistantThreads {
@@ -219,6 +248,8 @@ export interface AiAssistantRequest {
   messages: AiAssistantMessage[]
   attachments?: AiAssistantAttachment[]
   selection?: AiAssistantSelection
+  threadId?: string
+  restartSession?: boolean
 }
 
 export type AiTaskRequest =
@@ -310,9 +341,11 @@ export interface AiAssistantMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  reasoning?: string
   contexts?: AiAssistantContext[]
   /** Read tools the assistant ran for this answer, e.g. "git status" */
   tools?: string[]
+  permissions?: AiPermissionAuditEntry[]
   /** Total elapsed generation time in milliseconds */
   durationMs?: number
   plan?: AiPlan
@@ -325,16 +358,60 @@ export interface AiAssistantContextUsage {
   providerId: string
   model: string
   inputTokens: number
+  /** Effective context window measured by an ACP Agent for this model. */
+  contextWindow?: number
   estimated: boolean
   historyTruncated: boolean
   attachmentsTruncated: boolean
   compacted?: boolean
 }
 
+export interface AiAcpSessionOptions {
+  providerId: string
+  models: AiModelInfo[]
+  model?: string
+  efforts: AiModelInfo[]
+  effort?: string
+}
+
+export type AiPermissionRiskLevel = 'normal' | 'high'
+export type AiPermissionDecision = { action: 'allow_once' | 'reject_once'; optionId?: string }
+export type AiPermissionOutcome = 'allowed' | 'rejected' | 'blocked_by_policy' | 'cancelled'
+
+export interface AiPermissionRequest {
+  requestId: string
+  taskId: string
+  providerName: string
+  repoPath: string
+  category: 'execute' | 'other'
+  title: string
+  command?: string
+  rawInput?: string
+  riskLevel: AiPermissionRiskLevel
+  riskReasons: string[]
+  options: Array<{ optionId: string; name: string; kind: string }>
+}
+
+export interface AiPermissionAuditEntry {
+  id: string
+  category: 'file_write' | 'execute' | 'other'
+  title: string
+  command?: string
+  outcome: AiPermissionOutcome
+  reason?: string
+  createdAt: number
+}
+
 export type AiTaskEvent =
   | { taskId: string; kind: 'delta'; text: string }
+  | { taskId: string; kind: 'thought'; text: string }
   | { taskId: string; kind: 'activity'; activity: AiAssistantActivity }
   | { taskId: string; kind: 'contextUsage'; usage: AiAssistantContextUsage }
+  | { taskId: string; kind: 'permissionRequest'; request: AiPermissionRequest }
+  | { taskId: string; kind: 'permissionResolved'; requestId: string; audit: AiPermissionAuditEntry }
+  | ({ taskId: string; kind: 'sessionBound' } & AiAcpSession)
+  | ({ taskId: string; kind: 'sessionModels' } & AiAcpSessionOptions)
+  | { taskId: string; kind: 'repoRefresh'; repoPath: string }
   /** The assistant ran a read-only tool; `label` is a short description such as "git status" */
   | { taskId: string; kind: 'tool'; label: string }
   /** The assistant proposed write operations; nothing has run yet */

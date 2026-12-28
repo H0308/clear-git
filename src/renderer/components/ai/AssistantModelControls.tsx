@@ -6,24 +6,30 @@ import {
   ASSISTANT_HISTORY_MESSAGES,
   DEFAULT_AI_SETTINGS,
   estimateAiInputTokens,
-  type AiAssistantContextUsage
+  type AiAssistantContextUsage,
+  type AiAssistantSelection,
+  type AiModelInfo
 } from '@shared/ai-types'
 import { AppTooltip } from '@renderer/components/ui/primitives'
+import { AiProviderLogo } from '@renderer/components/ai/AiProviderLogo'
 import { useAiModelCatalog } from '@renderer/hooks/useAiModelCatalog'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
+import { requestAcpOptions, useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
 import { useAppStore } from '@renderer/stores/appStore'
 import { cn } from '@renderer/utils/cn'
+import { friendlyAiErrorText } from '@renderer/utils/aiTask'
 
 const menuClass =
   'ui-popover-anim z-[60] w-60 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 text-xs shadow-popover'
 const itemClass =
   'flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover data-[state=open]:bg-bg-hover'
 
-function ContextUsageIndicator({ usage, historyTokens, limit }: {
+function ContextUsageIndicator({ usage, historyTokens, limit, acp, catalogLimit }: {
   usage?: AiAssistantContextUsage
   historyTokens?: number
   limit?: number
+  acp?: boolean
+  catalogLimit?: number
 }) {
   const { t, locale, fmt } = useI18n()
   const number = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
@@ -33,17 +39,19 @@ function ContextUsageIndicator({ usage, historyTokens, limit }: {
   const tooltip = [
     t.ai.contextUsageTitle,
     usage
-      ? fmt(usage.estimated ? t.ai.contextUsageEstimate : t.ai.contextUsageMeasured, {
+      ? fmt(acp ? t.ai.acpContextUsageMeasured : usage.estimated ? t.ai.contextUsageEstimate : t.ai.contextUsageMeasured, {
           tokens: number.format(usage.inputTokens)
         })
       : tokenLabel === undefined
-        ? t.ai.contextUsagePending
+        ? acp ? t.ai.acpContextUsagePending : t.ai.contextUsagePending
         : fmt(t.ai.contextUsageHistoryEstimate, { tokens: tokenLabel }),
     limit !== undefined
       ? (percent === undefined
           ? fmt(t.ai.contextUsageLimit, { limit: number.format(limit) })
           : fmt(t.ai.contextUsageCapacity, { percent: percent < 1 ? '<1' : Math.round(percent), limit: number.format(limit) }))
-      : t.ai.contextUsageLimitUnknown,
+      : catalogLimit === undefined
+        ? t.ai.contextUsageLimitUnknown
+        : fmt(t.ai.acpCatalogContextLimit, { limit: number.format(catalogLimit) }),
     usage?.historyTruncated ? t.ai.contextUsageHistoryTruncated : undefined,
     usage?.attachmentsTruncated ? t.ai.contextUsageAttachmentsTruncated : undefined,
     usage?.compacted ? t.ai.contextUsageCompacted : undefined
@@ -55,12 +63,12 @@ function ContextUsageIndicator({ usage, historyTokens, limit }: {
         tabIndex={0}
         role="img"
         aria-label={tooltip}
-        className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+        className="inline-flex h-8 w-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
       >
         <span
           aria-hidden="true"
           className={cn(
-            'h-3.5 w-3.5 rounded-full',
+            'h-3.5 w-3.5 translate-y-[0.5px] rounded-full',
             percent === undefined && (tokens === undefined
               ? 'border border-border-strong' : 'border border-dashed border-fg-muted'),
             percent !== undefined && percent >= 95 ? 'text-status-deleted' :
@@ -76,9 +84,11 @@ function ContextUsageIndicator({ usage, historyTokens, limit }: {
   )
 }
 
-function ReasoningEffortControl({ levels, effort, onChange }: {
+function ReasoningEffortControl({ levels, effort, labels, includeDefault = true, onChange }: {
   levels: readonly string[]
   effort: string
+  labels?: AiModelInfo[]
+  includeDefault?: boolean
   onChange: (effort: string) => void
 }) {
   const { t } = useI18n()
@@ -87,12 +97,13 @@ function ReasoningEffortControl({ levels, effort, onChange }: {
   const thumbRef = useRef<HTMLSpanElement>(null)
   const pointerStartX = useRef(0)
   const grabOffset = useRef(0)
-  const options = ['', ...levels]
+  const options = includeDefault ? ['', ...levels] : levels
   const position = dragIndex ?? options.indexOf(effort)
   const previewEffort = dragIndex === null ? effort : options[dragIndex]
-  const effortLabel = previewEffort || t.ai.reasoningDefault
+  const labelFor = (level: string) => labels?.find((item) => item.id === level)?.label || level || t.ai.reasoningDefault
+  const effortLabel = labelFor(previewEffort)
   const lastIndex = options.length - 1
-  const progress = position / lastIndex
+  const progress = position / Math.max(1, lastIndex)
   const thumbPosition = `${progress * 100}%`
   const fillWidth = `calc(1rem + (100% - 2rem) * ${progress})`
 
@@ -164,11 +175,11 @@ function ReasoningEffortControl({ levels, effort, onChange }: {
             <DropdownMenu.RadioItem
               key={level}
               value={level}
-              aria-label={level || t.ai.reasoningDefault}
+              aria-label={labelFor(level)}
               onPointerMove={(event) => event.preventDefault()}
               onSelect={(event) => event.preventDefault()}
               className="group/effort-tick absolute inset-y-0 flex w-8 -translate-x-1/2 items-center justify-center rounded-full outline-none focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-              style={{ left: `${(index / lastIndex) * 100}%` }}
+              style={{ left: `${(index / Math.max(1, lastIndex)) * 100}%` }}
             >
               <span
                 aria-hidden="true"
@@ -205,7 +216,7 @@ export const AssistantModelControls = memo(function AssistantModelControls({
   repoKey: string
   busy: boolean
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const ai = useAppStore((s) => s.settings.ai ?? DEFAULT_AI_SETTINGS)
   const selection = useAiAssistantStore((s) => s.chats[repoKey]?.selection)
   const usage = useAiAssistantStore((s) => s.chats[repoKey]?.contextUsage)
@@ -214,9 +225,14 @@ export const AssistantModelControls = memo(function AssistantModelControls({
   const selectedProvider = ai.providers.find((item) => item.id === selection?.providerId)
   const provider = selectedProvider ?? ai.providers.find((item) => item.id === defaultId)
   const providerId = provider?.id
-  const modelId = (selectedProvider ? selection?.model : provider?.model)?.trim() ?? ''
-  const modelUsage = usage?.providerId === providerId && usage?.model === modelId ? usage : undefined
-  const messages = useAiAssistantStore((s) => modelUsage ? undefined : s.chats[repoKey]?.messages)
+  const acp = provider?.kind === 'acp'
+  const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const threadId = useAiAssistantStore((s) => s.chats[repoKey]?.activeThreadId)
+  const acpChoices = useAiAssistantStore((s) => acp && providerId ? s.chats[repoKey]?.acpChoices[providerId] : undefined)
+  const modelId = acp ? (selection?.model || acpChoices?.model || '') : ((selectedProvider ? selection?.model : provider?.model)?.trim() ?? '')
+  const modelUsage = usage && usage.providerId === providerId && usage.model === modelId && (!acp || usage.contextWindow !== undefined)
+    ? usage : undefined
+  const messages = useAiAssistantStore((s) => acp || modelUsage ? undefined : s.chats[repoKey]?.messages)
   const historyTokens = useMemo(() => {
     const recent = messages?.slice(-ASSISTANT_HISTORY_MESSAGES)
       .flatMap(({ role, content }) => {
@@ -226,13 +242,40 @@ export const AssistantModelControls = memo(function AssistantModelControls({
     return recent?.length ? estimateAiInputTokens(recent) : undefined
   }, [messages])
   const { models, loading, error, load } = useAiModelCatalog(
-    providerId,
+    acp ? undefined : providerId,
     provider ? `${provider.kind}|${provider.baseUrl}` : ''
   )
+  const [catalogRequest, setCatalogRequest] = useState<{ providerId: string; pending: boolean; error?: string }>()
+  const catalog = catalogRequest?.providerId === providerId ? catalogRequest : undefined
+  const loadAcpOptions = async (next?: AiAssistantSelection) => {
+    if (!repoPath || !providerId || catalog?.pending) return
+    const store = useAiAssistantStore.getState()
+    if (next) store.setSelection(repoKey, next)
+    setCatalogRequest({ providerId, pending: true })
+    const stillSelected = () => {
+      const current = useAiAssistantStore.getState().chats[repoKey]
+      const settings = useAppStore.getState().settings
+      return settings.activeRepoPath === repoPath &&
+        (current?.activeThreadId ?? null) === (threadId ?? null) &&
+        (current?.selection?.providerId ?? (settings.ai.featureProviders.assistant || settings.ai.defaultProviderId)) === providerId
+    }
+    try {
+      const result = await requestAcpOptions(providerId, repoPath, threadId ?? undefined, next)
+      if (!result.ok) throw new Error(friendlyAiErrorText(result.error, locale))
+      if (result.data && stillSelected() && !useAiAssistantStore.getState().chats[repoKey]?.busy) {
+        store.setAcpChoices(repoKey, result.data)
+      }
+      setCatalogRequest((current) => current?.providerId === providerId ? undefined : current)
+    } catch (error) {
+      if (next && stillSelected()) store.setSelection(repoKey, selection)
+      setCatalogRequest((current) => current?.providerId === providerId
+        ? { providerId, pending: false, error: error instanceof Error ? error.message : String(error) } : current)
+    }
+  }
 
   useEffect(() => {
-    if (providerId) void load(false)
-  }, [providerId, load])
+    if (providerId && !acp) void load(false)
+  }, [providerId, load, acp])
 
   useEffect(() => {
     if (selection && !selectedProvider) setSelection(repoKey, undefined)
@@ -240,43 +283,60 @@ export const AssistantModelControls = memo(function AssistantModelControls({
 
   if (!ai.providers.length) return null
 
-  const modelOptions = (models ?? [])
+  const modelOptions = ((acp ? acpChoices?.models : models) ?? [])
     .filter((model) => model.toolCalling !== false)
-    .map((model) => ({ value: model.id, label: model.label || model.id }))
-  if (modelId && !modelOptions.some((model) => model.value === modelId)) {
-    modelOptions.unshift({ value: modelId, label: modelId })
+    .map((model) => ({ value: model.id, label: model.label || model.id, limit: model.inputTokenLimit, catalogLimit: model.catalogContextWindow }))
+  if (!acp && modelId && !modelOptions.some((model) => model.value === modelId)) {
+    modelOptions.unshift({ value: modelId, label: modelId, limit: undefined, catalogLimit: undefined })
   }
   const modelInfo = models?.find((model) => model.id === modelId)
-  const levels = modelInfo?.reasoningLevels ?? []
+  const acpEfforts = (acpChoices?.model ?? '') === modelId ? acpChoices?.efforts : undefined
+  const levels = acp ? (acpEfforts ?? []).map(({ id }) => id) : modelInfo?.reasoningLevels ?? []
   const configuredEffort = modelId === provider?.model ? provider?.reasoningEffort : undefined
-  const effort =
-    selection?.reasoningEffort === null ? '' : (selection?.reasoningEffort ?? configuredEffort ?? '')
-  const modelLabel = modelOptions.find((model) => model.value === modelId)?.label ?? t.ai.model
+  const effort = acp
+    ? (selection?.reasoningEffort || (acpEfforts ? acpChoices?.effort : undefined) || '')
+    : selection?.reasoningEffort === null ? '' : (selection?.reasoningEffort ?? configuredEffort ?? '')
+  const modelLabel = modelOptions.find((model) => model.value === modelId)?.label ?? (modelId || t.ai.model)
+  const acpLimit = modelUsage?.contextWindow ?? modelOptions.find((model) => model.value === modelId)?.limit
+  const acpCatalogLimit = modelOptions.find((model) => model.value === modelId)?.catalogLimit
+  const formatTokens = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
   const providerLabel = provider?.name ?? t.ai.assistantDefaultProvider
-  const effortLabel = effort || t.ai.reasoningDefault
-  const summary = levels.length > 0 ? `${providerLabel} · ${modelLabel} · ${effortLabel}` : `${providerLabel} · ${modelLabel}`
+  const effortLabel = acpEfforts?.find(({ id }) => id === effort)?.label || effort || t.ai.reasoningDefault
+  const summary = [providerLabel, acp ? 'ACP' : '', acp && !modelId ? '' : modelLabel, levels.length ? effortLabel : '']
+    .filter(Boolean).join(' · ')
 
   return (
-    <DropdownMenu.Root>
-      {modelId && (
-        <ContextUsageIndicator usage={modelUsage} historyTokens={historyTokens} limit={modelInfo?.inputTokenLimit} />
+    <DropdownMenu.Root onOpenChange={(open) => {
+      if (open && acp && !acpChoices && !catalog) void loadAcpOptions()
+    }}>
+      {(acp || modelId) && (
+        <ContextUsageIndicator usage={modelUsage} historyTokens={historyTokens} limit={acp ? acpLimit : modelInfo?.inputTokenLimit}
+          acp={acp} catalogLimit={acp ? acpCatalogLimit : undefined} />
       )}
       <DropdownMenu.Trigger asChild disabled={busy}>
         <button
           type="button"
           aria-label={summary}
           title={summary}
-          className="ui-press flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
+          className="assistant-model-trigger ui-press flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-xs text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50"
         >
-          <span className="flex min-w-0 items-baseline gap-1.5 leading-5">
-            <span className="min-w-0 truncate py-0.5">{modelLabel}</span>
+          <span className="flex min-w-0 items-center gap-1.5 leading-5">
+            {provider && (
+              <AiProviderLogo
+                kind={provider.kind}
+                preset={provider.acp?.preset}
+                className="h-3.5 w-3.5 shrink-0 translate-y-[0.5px] text-fg-secondary"
+              />
+            )}
+            <span className="min-w-0 -translate-y-[0.5px] truncate py-0.5">{acp && !modelId ? providerLabel : modelLabel}</span>
+            {acp && <span className="assistant-model-acp shrink-0 rounded bg-bg-selected px-1 text-2xs leading-4 text-accent">ACP</span>}
             {effort && levels.length > 0 && (
-              <span className="max-w-[35%] shrink-0 truncate py-0.5 text-fg-muted">
+              <span className="assistant-model-effort max-w-[32%] min-w-0 -translate-y-[0.5px] truncate py-0.5 text-fg-muted">
                 {effortLabel}
               </span>
             )}
           </span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-fg-muted" />
+          <ChevronDown className="h-3 w-3 shrink-0 translate-y-[0.5px] text-fg-muted" />
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -284,7 +344,16 @@ export const AssistantModelControls = memo(function AssistantModelControls({
           <DropdownMenu.Sub>
             <DropdownMenu.SubTrigger className={itemClass}>
               <span className="shrink-0">{t.ai.assistantProvider}</span>
-              <span className="ml-auto truncate text-fg-muted">{providerLabel}</span>
+              <span className="ml-auto flex min-w-0 items-center gap-1.5 text-fg-muted">
+                {provider && (
+                  <AiProviderLogo
+                    kind={provider.kind}
+                    preset={provider.acp?.preset}
+                    className="h-3.5 w-3.5 shrink-0"
+                  />
+                )}
+                <span className="truncate">{providerLabel}</span>
+              </span>
               <ChevronRight className="h-3.5 w-3.5 shrink-0" />
             </DropdownMenu.SubTrigger>
             <DropdownMenu.Portal>
@@ -293,23 +362,70 @@ export const AssistantModelControls = memo(function AssistantModelControls({
                   value={selectedProvider?.id ?? ''}
                   onValueChange={(id) => {
                     const next = ai.providers.find((item) => item.id === id)
-                    setSelection(repoKey, next ? { providerId: next.id, model: next.model.trim() } : undefined)
+                    setSelection(repoKey, next ? { providerId: next.id, model: next.kind === 'acp' ? '' : next.model.trim() } : undefined)
                   }}
                 >
-                  {[{ id: '', name: t.ai.assistantDefaultProvider }, ...ai.providers].map(({ id, name }) => (
-                    <DropdownMenu.RadioItem key={id} value={id} className={itemClass}>
-                      <span className="flex-1 truncate">{name}</span>
+                  <DropdownMenu.RadioItem value="" className={itemClass}>
+                    <span className="flex-1 truncate">{t.ai.assistantDefaultProvider}</span>
+                    <DropdownMenu.ItemIndicator asChild>
+                      <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+                    </DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                  {ai.providers.filter((item) => item.kind !== 'acp').map((item) => (
+                    <DropdownMenu.RadioItem key={item.id} value={item.id} className={itemClass}>
+                      <AiProviderLogo
+                        kind={item.kind}
+                        preset={item.acp?.preset}
+                        className="h-3.5 w-3.5 shrink-0 text-fg-secondary"
+                      />
+                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
                       <DropdownMenu.ItemIndicator asChild>
                         <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
                       </DropdownMenu.ItemIndicator>
                     </DropdownMenu.RadioItem>
                   ))}
+                  {ai.providers.some((item) => item.kind === 'acp') && (
+                    <DropdownMenu.Group>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
+                      {ai.providers.filter((item) => item.kind === 'acp').map((item) => (
+                        <DropdownMenu.RadioItem key={item.id} value={item.id} className={itemClass}>
+                          <AiProviderLogo
+                            kind={item.kind}
+                            preset={item.acp?.preset}
+                            className="h-3.5 w-3.5 shrink-0 text-fg-secondary"
+                          />
+                          <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                          <span className="shrink-0 rounded bg-bg-selected px-1 text-2xs text-accent">ACP</span>
+                          <DropdownMenu.ItemIndicator asChild>
+                            <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          </DropdownMenu.ItemIndicator>
+                        </DropdownMenu.RadioItem>
+                      ))}
+                    </DropdownMenu.Group>
+                  )}
                 </DropdownMenu.RadioGroup>
               </DropdownMenu.SubContent>
             </DropdownMenu.Portal>
           </DropdownMenu.Sub>
 
-          {provider && (
+          {acp && (modelOptions.length === 0 || catalog?.pending || catalog?.error) && (
+            <>
+              {acpChoices && modelOptions.length === 0 && !catalog?.pending && !catalog?.error && (
+                <DropdownMenu.Label className="px-2 py-1.5 text-fg-muted">{t.ai.acpManagedModel}</DropdownMenu.Label>
+              )}
+              {repoPath && (
+                <DropdownMenu.Item
+                  className={itemClass}
+                  disabled={catalog?.pending}
+                  onSelect={(event) => { event.preventDefault(); void loadAcpOptions() }}
+                >
+                  {catalog?.pending ? t.ai.modelsLoading : t.ai.acpLoadModels}
+                </DropdownMenu.Item>
+              )}
+              {catalog?.error && <DropdownMenu.Label className="px-2 py-1.5 text-status-deleted [overflow-wrap:anywhere]">{catalog.error}</DropdownMenu.Label>}
+            </>
+          )}
+          {provider && (!acp || modelOptions.length > 0) && (
             <DropdownMenu.Sub>
               <DropdownMenu.SubTrigger className={itemClass}>
                 <span className="shrink-0">{t.ai.model}</span>
@@ -320,17 +436,28 @@ export const AssistantModelControls = memo(function AssistantModelControls({
                 <DropdownMenu.SubContent sideOffset={5} collisionPadding={8} className={menuClass}>
                   <DropdownMenu.RadioGroup
                     value={modelId}
-                    onValueChange={(model) => setSelection(repoKey, { providerId: provider.id, model })}
+                    onValueChange={(model) => {
+                      if (acp) void loadAcpOptions({ providerId: provider.id, model })
+                      else setSelection(repoKey, { providerId: provider.id, model })
+                    }}
                   >
-                    {modelOptions.map(({ value, label }) => {
+                    {modelOptions.map(({ value, label, limit, catalogLimit }) => {
                       const separator = value.indexOf('/')
                       const prefix = separator > 0 ? value.slice(0, separator + 1) : ''
                       const itemLabel = prefix && !label.toLowerCase().startsWith(prefix.toLowerCase())
                         ? `${prefix}${label}`
                         : label
+                      const measuredLimit = value === modelId ? acpLimit : limit
+                      const windowTokens = measuredLimit ?? catalogLimit
                       return (
-                        <DropdownMenu.RadioItem key={value} value={value} className={itemClass}>
+                        <DropdownMenu.RadioItem key={value} value={value} disabled={acp && catalog?.pending} className={itemClass}>
                           <span className="min-w-0 flex-1 truncate" title={itemLabel}>{itemLabel}</span>
+                          {acp && windowTokens !== undefined && (
+                            <span className="shrink-0 text-fg-muted tabular-nums"
+                              title={measuredLimit === undefined ? t.ai.acpCatalogContext : t.ai.acpMeasuredContext}>
+                              {formatTokens.format(windowTokens)}
+                            </span>
+                          )}
                           <DropdownMenu.ItemIndicator asChild>
                             <Check className="h-3.5 w-3.5 shrink-0 text-accent" />
                           </DropdownMenu.ItemIndicator>
@@ -359,11 +486,13 @@ export const AssistantModelControls = memo(function AssistantModelControls({
             </DropdownMenu.Sub>
           )}
 
-          {provider && levels.length > 0 && (
+          {provider && levels.length > 0 && !catalog?.pending && (
             <ReasoningEffortControl
               key={JSON.stringify([provider.id, modelId, levels])}
               levels={levels}
               effort={effort}
+              labels={acpEfforts}
+              includeDefault={!acp}
               onChange={(level) => setSelection(repoKey, { providerId: provider.id, model: modelId, reasoningEffort: level || null })}
             />
           )}

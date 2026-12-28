@@ -204,10 +204,14 @@ const api: GitDesktopAPI = {
   aiSetApiKey: (providerId, apiKey) => ipcRenderer.invoke('ai:setApiKey', providerId, apiKey),
   aiTestProvider: (providerId) => ipcRenderer.invoke('ai:testProvider', providerId),
   aiListModels: (providerId, refresh) => ipcRenderer.invoke('ai:listModels', providerId, refresh),
+  aiLoadAcpOptions: (providerId, repoPath, threadId, selection) =>
+    ipcRenderer.invoke('ai:loadAcpOptions', providerId, repoPath, threadId, selection),
   aiStart: (taskId, request) => ipcRenderer.invoke('ai:start', taskId, request),
   aiCancel: (taskId) => ipcRenderer.invoke('ai:cancel', taskId),
+  aiRespondPermission: (taskId, requestId, decision) => ipcRenderer.invoke('ai:respondPermission', taskId, requestId, decision),
   aiLoadChat: (repoPath) => ipcRenderer.invoke('ai:loadChat', repoPath),
   aiSaveChat: (repoPath, threads) => ipcRenderer.invoke('ai:saveChat', repoPath, threads),
+  aiDeleteAssistantThread: (repoPath, threadId) => ipcRenderer.invoke('ai:deleteAssistantThread', repoPath, threadId),
 
   onAiEvent: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, event: AiTaskEvent) => listener(event)
