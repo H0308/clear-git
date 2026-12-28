@@ -1,5 +1,5 @@
 import { existsSync, watch as fsWatch } from 'node:fs'
-import { resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import type { RefreshScope, RepoChangeEvent } from '@shared/git-types'
 import type { GitExecutor } from './executor'
@@ -125,7 +125,8 @@ export class RepoWatcher {
           ignoreInitial: true,
           persistent: true,
           depth: 8,
-          ignored: WORKTREE_IGNORED,
+          // Match repository entries, not directory names above the repository root.
+          ignored: (path: string) => isIgnoredWorktreePath(relative(repoPath, path)),
           awaitWriteFinish: {
             stabilityThreshold: 120,
             pollInterval: 50
