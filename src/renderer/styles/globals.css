@@ -1061,7 +1061,18 @@ html[data-glass] .glass-pane-tint {
   transition: height 220ms var(--ease-drawer);
 }
 
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms !important;
+  }
+
   .ui-overlay-anim,
   .ui-dialog-anim,
   .ui-popover-anim,

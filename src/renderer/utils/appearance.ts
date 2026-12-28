@@ -80,38 +80,57 @@ export function resolveSettingsMonoFontFamily(
   )
 }
 
+let lastAppliedTheme: ResolvedTheme | null = null
+
 export function applyAppearanceToDocument(settings: AppSettings): void {
   const root = document.documentElement
   const resolved = resolveTheme(settings.theme)
-  root.setAttribute('data-theme', resolved)
-  root.setAttribute('data-layout', settings.layoutMode || 'compact')
-  root.lang = settings.locale
+  const themeChanged = lastAppliedTheme !== null && lastAppliedTheme !== resolved
+  lastAppliedTheme = resolved
 
-  const colors = resolveThemeColors(settings, resolved === 'dark')
-  if (settings.glassEnabled && settings.glassIntensity === LIQUID_GLASS_INTENSITY) {
-    root.setAttribute('data-glass', 'liquid')
-    root.style.removeProperty('--glass-surface-tint')
-  } else if (settings.glassEnabled) {
-    root.setAttribute('data-glass', 'on')
-    const intensity = Math.min(100, Math.max(10, settings.glassIntensity ?? 55))
-    const progress = (intensity - 10) / 90
-    root.style.setProperty('--glass-surface-tint', `${88 - progress * 40}%`)
-  } else {
-    root.removeAttribute('data-glass')
-    root.style.removeProperty('--glass-surface-tint')
-  }
-  for (const [name, value] of Object.entries(colors.vars)) {
-    root.style.setProperty(name, value)
-  }
-  root.style.setProperty('--island-radius', `${settings.islandRadius ?? 10}px`)
+  const apply = () => {
+    root.setAttribute('data-theme', resolved)
+    root.setAttribute('data-layout', settings.layoutMode || 'compact')
+    root.lang = settings.locale
 
-  const uiFontFamily = resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
-  root.style.setProperty('--font-sans', uiFontFamily)
-  // UI identifiers (hashes, branch names, counts, URL inputs): fixed mono fonts, CJK via the UI font
-  root.style.setProperty('--font-mono', resolveMonoFontFamily('jetbrains', '', '', uiFontFamily))
-  // Code surfaces (diff, editor, code blocks, logs, terminal) follow the user's code font settings
-  root.style.setProperty('--font-code', resolveSettingsMonoFontFamily(settings))
-  root.style.setProperty('--ui-font-size', `${settings.uiFontSize}px`)
-  root.style.setProperty('--code-font-size', `${settings.codeFontSize}px`)
-  root.style.setProperty('--diff-tab-size', String(settings.tabSize))
+    const colors = resolveThemeColors(settings, resolved === 'dark')
+    if (settings.glassEnabled && settings.glassIntensity === LIQUID_GLASS_INTENSITY) {
+      root.setAttribute('data-glass', 'liquid')
+      root.style.removeProperty('--glass-surface-tint')
+    } else if (settings.glassEnabled) {
+      root.setAttribute('data-glass', 'on')
+      const intensity = Math.min(100, Math.max(10, settings.glassIntensity ?? 55))
+      const progress = (intensity - 10) / 90
+      root.style.setProperty('--glass-surface-tint', `${88 - progress * 40}%`)
+    } else {
+      root.removeAttribute('data-glass')
+      root.style.removeProperty('--glass-surface-tint')
+    }
+    for (const [name, value] of Object.entries(colors.vars)) {
+      root.style.setProperty(name, value)
+    }
+    root.style.setProperty('--island-radius', `${settings.islandRadius ?? 10}px`)
+
+    const uiFontFamily = resolveUiFontFamily(settings.uiFontPreset, settings.uiCustomFont)
+    root.style.setProperty('--font-sans', uiFontFamily)
+    // UI identifiers (hashes, branch names, counts, URL inputs): fixed mono fonts, CJK via the UI font
+    root.style.setProperty('--font-mono', resolveMonoFontFamily('jetbrains', '', '', uiFontFamily))
+    // Code surfaces (diff, editor, code blocks, logs, terminal) follow the user's code font settings
+    root.style.setProperty('--font-code', resolveSettingsMonoFontFamily(settings))
+    root.style.setProperty('--ui-font-size', `${settings.uiFontSize}px`)
+    root.style.setProperty('--code-font-size', `${settings.codeFontSize}px`)
+    root.style.setProperty('--diff-tab-size', String(settings.tabSize))
+  }
+
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  if (themeChanged && !reducedMotion && typeof document.startViewTransition === 'function') {
+    const transition = document.startViewTransition(apply)
+    void transition.finished.catch(() => {})
+    return
+  }
+
+  apply()
 }
