@@ -182,6 +182,24 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
     hintZh: '已完成多轮仓库检查，但模型未能生成回复，请重试或换一个模型。',
     hintEn: 'Multiple inspection rounds finished, but the model returned no answer. Try again or switch models.'
   },
+  STREAM_INTERRUPTED: {
+    titleZh: '上游回复流提前中断',
+    titleEn: 'Model stream interrupted',
+    hintZh: '模型服务或代理网关在输出结束前断开了连接。请重试，或检查本地网关/代理的超时设置。',
+    hintEn: 'The model service or gateway closed the stream before finishing. Retry or check gateway timeout settings.'
+  },
+  OUTPUT_LENGTH_LIMIT: {
+    titleZh: '思考或输出达到长度上限',
+    titleEn: 'Output length limit reached',
+    hintZh: '模型在生成最终正文前耗尽了输出预算。请降低思考程度，或缩小问题范围后重试。',
+    hintEn: 'The model exhausted its output budget before producing a final answer. Lower reasoning effort or retry with a narrower prompt.'
+  },
+  CONTENT_FILTER: {
+    titleZh: '回复被安全策略拦截',
+    titleEn: 'Response blocked by safety filter',
+    hintZh: '模型服务商触发了内容过滤策略，未能返回正文。请调整提问内容或换用其他模型。',
+    hintEn: 'The provider stopped output due to a content filter. Adjust the prompt or switch models.'
+  },
   TIMEOUT: {
     titleZh: 'AI 生成超时',
     titleEn: 'AI generation timed out',

@@ -18,6 +18,7 @@ export interface RunningAiTask {
 export interface AiTaskHandlers {
   /** Receives the full text produced so far */
   onText: (fullText: string) => void
+  onThought?: (delta: string) => void
   onActivity?: (activity: AiAssistantActivity) => void
   onContextUsage?: (usage: AiAssistantContextUsage) => void
   onTool?: (label: string) => void
@@ -31,7 +32,7 @@ export function startAiTask(
   handlers: AiTaskHandlers | ((fullText: string) => void)
 ): RunningAiTask {
   const callbacks: AiTaskHandlers = typeof handlers === 'function' ? { onText: handlers } : handlers
-  const { onText, onActivity, onContextUsage, onTool, onPlan } = callbacks
+  const { onText, onThought, onActivity, onContextUsage, onTool, onPlan } = callbacks
   const taskId = crypto.randomUUID()
   let text = ''
   let canceled = false
@@ -60,6 +61,11 @@ export function startAiTask(
       }
       if (event.kind === 'plan') {
         onPlan?.(event.plan)
+        return
+      }
+      if (event.kind === 'thought') {
+        if (onThought) onThought(event.text)
+        else callbacks.onAcpEvent?.(event)
         return
       }
       if (event.kind !== 'done' && event.kind !== 'error') {

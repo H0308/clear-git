@@ -40,6 +40,20 @@ export interface AiToolChatRequest {
   maxTokens: number
 }
 
+export type AiStopReason =
+  | 'stop'
+  | 'tool_calls'
+  | 'length'
+  | 'content_filter'
+  | 'aborted_eof'
+  | 'unknown'
+
+export interface AiToolTurnResult {
+  calls: AiToolCall[]
+  stopReason: AiStopReason
+  sawReasoning: boolean
+}
+
 export interface AiToolNextOptions {
   disableTools?: boolean
   omitReasoning?: boolean
@@ -51,16 +65,51 @@ export interface AiToolNextOptions {
  */
 export interface AiToolSession {
   estimateInputTokens(): number
-  /** Streams the model's text; resolves with the tools it asked for (empty = final answer) */
+  /** Streams text and optional reasoning deltas; resolves with tool calls and structured stop state */
   next(
     signal: AbortSignal,
     onText: (text: string) => void,
     reportProgress: () => void,
     reportUsage: (inputTokens: number) => void,
-    options?: AiToolNextOptions
-  ): Promise<AiToolCall[]>
+    options?: AiToolNextOptions,
+    onThought?: (text: string) => void
+  ): Promise<AiToolTurnResult>
   addToolResults(results: AiToolResult[]): void
   addUserMessage(text: string): void
+}
+
+function mapOpenAiFinishReason(reason: string | null): AiStopReason {
+  if (!reason) return 'aborted_eof'
+  if (reason === 'stop') return 'stop'
+  if (reason === 'tool_calls' || reason === 'function_call') return 'tool_calls'
+  if (reason === 'length') return 'length'
+  if (reason === 'content_filter') return 'content_filter'
+  return 'unknown'
+}
+
+function mapAnthropicStopReason(reason: string | null | undefined): AiStopReason {
+  if (!reason) return 'aborted_eof'
+  if (reason === 'end_turn' || reason === 'stop_sequence') return 'stop'
+  if (reason === 'tool_use') return 'tool_calls'
+  if (reason === 'max_tokens' || reason === 'model_context_window_exceeded') return 'length'
+  if (reason === 'refusal') return 'content_filter'
+  return 'unknown'
+}
+
+function mapGeminiFinishReason(reason: string | undefined, hasCalls: boolean): AiStopReason {
+  if (!reason) return 'aborted_eof'
+  if (reason === 'MAX_TOKENS') return 'length'
+  if (
+    reason === 'SAFETY' ||
+    reason === 'RECITATION' ||
+    reason === 'BLOCKLIST' ||
+    reason === 'PROHIBITED_CONTENT' ||
+    reason === 'SPII'
+  ) {
+    return 'content_filter'
+  }
+  if (reason === 'STOP') return hasCalls ? 'tool_calls' : 'stop'
+  return 'unknown'
 }
 
 function parseArgs(raw: string): Record<string, unknown> {
@@ -111,9 +160,11 @@ function openAiSession(
 
   return {
     estimateInputTokens: () => estimateAiInputTokens({ messages, tools }),
-    async next(signal, onText, reportProgress, reportUsage, options) {
+    async next(signal, onText, reportProgress, reportUsage, options, onThought) {
       let text = ''
       let receivedAny = false
+      let sawReasoning = false
+      let finishReason: string | null = null
       // Tool call fragments arrive keyed by index: id and name first, then argument chunks
       const partial = new Map<number, { id: string; name: string; args: string }>()
       const runStream = async (withUsage: boolean) => {
@@ -137,9 +188,19 @@ function openAiSession(
           if (typeof chunk.usage?.prompt_tokens === 'number' && chunk.usage.prompt_tokens > 0) {
             reportUsage(chunk.usage.prompt_tokens)
           }
-          const delta = chunk.choices[0]?.delta
+          const choice = chunk.choices[0]
+          if (choice?.finish_reason) finishReason = choice.finish_reason
+          const delta = choice?.delta as (OpenAI.ChatCompletionChunk['choices'][number]['delta'] & {
+            reasoning?: string
+            reasoning_content?: string
+          }) | undefined
           if (!delta) continue
           if (delta.role || openAiDeltaHasProgress(delta)) reportProgress()
+          const thought = delta.reasoning_content || delta.reasoning
+          if (typeof thought === 'string' && thought) {
+            sawReasoning = true
+            onThought?.(thought)
+          }
           if (delta.content) {
             text += delta.content
             onText(delta.content)
@@ -188,7 +249,15 @@ function openAiSession(
             }
           : {})
       })
-      return calls.map((c) => ({ id: c.id, name: c.name, input: parseArgs(c.args) }))
+      const stopReason =
+        finishReason === null && calls.length > 0
+          ? 'tool_calls'
+          : mapOpenAiFinishReason(finishReason)
+      return {
+        calls: calls.map((c) => ({ id: c.id, name: c.name, input: parseArgs(c.args) })),
+        stopReason,
+        sawReasoning
+      }
     },
     addToolResults(results) {
       for (const r of results) {
@@ -222,7 +291,7 @@ function responsesSession(
   }))
   return {
     estimateInputTokens: () => estimateAiInputTokens({ instructions: request.system, input, tools }),
-    async next(signal, onText, reportProgress, reportUsage, options) {
+    async next(signal, onText, reportProgress, reportUsage, options, onThought) {
       const stream = await responseEvents(
         client,
         config,
@@ -234,26 +303,53 @@ function responsesSession(
         options?.omitReasoning
       )
       let completed: OpenAI.Responses.Response | undefined
+      let incompleteReason: string | undefined
+      let sawReasoning = false
       for await (const event of stream) {
+        if (event.type === 'response.incomplete') {
+          incompleteReason = event.response.incomplete_details?.reason
+          completed = event.response
+          break
+        }
         throwOnResponseFailure(event)
         if (responseEventHasProgress(event)) reportProgress()
+        if (
+          (event.type === 'response.reasoning_text.delta' ||
+            event.type === 'response.reasoning_summary_text.delta') &&
+          event.delta
+        ) {
+          sawReasoning = true
+          onThought?.(event.delta)
+        }
         if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
           onText(event.delta)
         }
         if (event.type === 'response.completed') completed = event.response
       }
       signal.throwIfAborted()
-      if (!completed) throw new Error('The model stream ended before completing the response')
+      if (!completed) {
+        return { calls: [], stopReason: 'aborted_eof', sawReasoning }
+      }
       if (completed.usage) reportUsage(completed.usage.input_tokens)
 
-      input.push(...toResponseInputItems(completed.output))
+      const output = incompleteReason
+        ? completed.output.filter((item) => item.type !== 'function_call')
+        : completed.output
+      input.push(...toResponseInputItems(output))
       const calls: AiToolCall[] = []
-      for (const item of completed.output) {
+      for (const item of output) {
         if (item.type === 'function_call') {
           calls.push({ id: item.call_id, name: item.name, input: parseArgs(item.arguments) })
         }
       }
-      return calls
+      const stopReason: AiStopReason = incompleteReason
+        ? (incompleteReason === 'max_output_tokens'
+            ? 'length'
+            : incompleteReason === 'content_filter'
+              ? 'content_filter'
+              : 'unknown')
+        : (calls.length > 0 ? 'tool_calls' : 'stop')
+      return { calls, stopReason, sawReasoning }
     },
     addToolResults(results) {
       for (const result of results) {
@@ -289,7 +385,8 @@ function anthropicSession(
 
   return {
     estimateInputTokens: () => estimateAiInputTokens({ system: request.system, messages, tools }),
-    async next(signal, onText, reportProgress, reportUsage, options) {
+    async next(signal, onText, reportProgress, reportUsage, options, onThought) {
+      let sawReasoning = false
       const stream = client.messages.stream(
         {
           model: config.model,
@@ -314,6 +411,9 @@ function anthropicSession(
           onText(event.content_block.text)
         } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
           onText(event.delta.text)
+        } else if (event.type === 'content_block_delta' && event.delta.type === 'thinking_delta' && event.delta.thinking) {
+          sawReasoning = true
+          onThought?.(event.delta.thinking)
         }
       }
       const content: Anthropic.ContentBlockParam[] = []
@@ -339,7 +439,11 @@ function anthropicSession(
         }
       }
       messages.push({ role: 'assistant', content: content.length > 0 ? content : '(no output)' })
-      return calls
+      return {
+        calls,
+        stopReason: mapAnthropicStopReason(final.stop_reason),
+        sawReasoning
+      }
     },
     addToolResults(results) {
       messages.push({
@@ -388,7 +492,7 @@ function geminiSession(
 
   return {
     estimateInputTokens: () => estimateAiInputTokens({ systemInstruction: request.system, contents, functionDeclarations }),
-    async next(signal, onText, reportProgress, reportUsage, options) {
+    async next(signal, onText, reportProgress, reportUsage, options, onThought) {
       const stream = await client.models.generateContentStream({
         model: config.model,
         contents,
@@ -405,13 +509,24 @@ function geminiSession(
       // Parts are kept as returned (thought signatures included): Gemini requires them back
       const parts: Part[] = []
       let inputTokens: number | undefined
+      let finishReason: string | undefined
+      let sawReasoning = false
       for await (const chunk of stream) {
         inputTokens = chunk.usageMetadata?.promptTokenCount ?? inputTokens
-        const chunkParts = chunk.candidates?.[0]?.content?.parts ?? []
+        const candidate = chunk.candidates?.[0]
+        if (candidate?.finishReason) finishReason = candidate.finishReason
+        const chunkParts = candidate?.content?.parts ?? []
         if (chunkParts.some(geminiPartHasProgress)) reportProgress()
         for (const part of chunkParts) {
           parts.push(part)
-          if (part.text && !part.thought) onText(part.text)
+          if (part.text) {
+            if (part.thought) {
+              sawReasoning = true
+              onThought?.(part.text)
+            } else {
+              onText(part.text)
+            }
+          }
         }
       }
       if (inputTokens !== undefined) reportUsage(inputTokens)
@@ -424,7 +539,11 @@ function geminiSession(
         nativeIds.set(id, fc.id)
         calls.push({ id, name: fc.name, input: (fc.args as Record<string, unknown>) ?? {} })
       }
-      return calls
+      return {
+        calls,
+        stopReason: mapGeminiFinishReason(finishReason, calls.length > 0),
+        sawReasoning
+      }
     },
     addToolResults(results) {
       contents.push({

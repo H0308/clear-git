@@ -408,15 +408,22 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
         }
       }
 
-      // Batch streamed text per animation frame
+      // Batch streamed text and reasoning per animation frame
       let pending: string | null = null
+      let pendingThought: string | null = null
       let frame: number | null = null
       const flush = () => {
         frame = null
-        if (pending === null) return
+        if (pending === null && pendingThought === null) return
         const text = pending
+        const thought = pendingThought
         pending = null
-        patchMessage(key, replyId, (m) => ({ ...m, content: text }))
+        pendingThought = null
+        patchMessage(key, replyId, (m) => ({
+          ...m,
+          ...(text !== null ? { content: text } : {}),
+          ...(thought !== null ? { reasoning: ((m.reasoning ?? '') + thought).slice(0, 40_000) } : {})
+        }))
       }
 
       const task = startAiTask(
@@ -425,6 +432,10 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
         {
           onText: (text) => {
             pending = text
+            if (frame === null) frame = requestAnimationFrame(flush)
+          },
+          onThought: (chunk) => {
+            pendingThought = (pendingThought ?? '') + chunk
             if (frame === null) frame = requestAnimationFrame(flush)
           },
           onActivity: (activity) => patchChat(key, () => ({ activity })),
@@ -436,9 +447,6 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
           onPlan: (plan) => patchMessage(key, replyId, (m) => ({ ...m, plan })),
           onAcpEvent: acp ? (event) => {
             switch (event.kind) {
-              case 'thought':
-                patchMessage(key, replyId, (m) => ({ ...m, reasoning: ((m.reasoning ?? '') + event.text).slice(0, 40_000) }))
-                break
               case 'permissionRequest':
                 patchChat(key, (c) => ({ pendingPermissions: [...c.pendingPermissions, event.request] }))
                 break
