@@ -47,9 +47,10 @@ export function responseEventHasProgress(event: OpenAI.Responses.ResponseStreamE
 }
 
 export function throwOnResponseFailure(event: OpenAI.Responses.ResponseStreamEvent): void {
-  if (event.type === 'error') throw new Error(event.message)
+  if (event.type === 'error') throw Object.assign(new Error(event.message), { code: event.code })
   if (event.type === 'response.failed') {
-    throw new Error(event.response.error?.message ?? 'The model response failed')
+    const error = event.response.error
+    throw Object.assign(new Error(error?.message ?? 'The model response failed'), { code: error?.code })
   }
   if (event.type === 'response.incomplete') {
     const reason = event.response.incomplete_details?.reason

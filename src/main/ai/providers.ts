@@ -12,6 +12,7 @@ import { responseEvents, responseEventHasProgress, throwOnResponseFailure } from
 export interface AiRuntimeProvider extends AiProviderConfig {
   nativeTransport?: AiModelInfo['nativeTransport']
   adaptiveThinking?: boolean
+  inputTokenLimit?: number
 }
 
 export interface AiChatMessage {
@@ -204,6 +205,103 @@ interface CompatibleModel {
   supported_reasoning_levels?: unknown
   native_endpoints?: unknown
   tool_call?: boolean
+  context_length?: unknown
+  context_window?: unknown
+  max_context_size?: unknown
+  max_model_len?: unknown
+  max_input_tokens?: unknown
+  input_token_limit?: unknown
+  top_provider?: { context_length?: unknown }
+}
+
+function positiveTokenLimit(value: unknown): number | undefined {
+  const tokens = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens > 0 ? tokens : undefined
+}
+
+function compatibleInputLimit(model: CompatibleModel): number | undefined {
+  const limits = [
+    model.context_length,
+    model.context_window,
+    model.max_context_size,
+    model.max_model_len,
+    model.max_input_tokens,
+    model.input_token_limit,
+    model.top_provider?.context_length
+  ].flatMap((value) => positiveTokenLimit(value) ?? [])
+  return limits.length ? Math.min(...limits) : undefined
+}
+
+function ollamaNativeBaseUrl(baseUrl: string): string {
+  const raw = (baseUrl || AI_PROVIDER_DEFAULT_BASE_URL.ollama).trim()
+  return raw.replace(/\/+$/, '').replace(/\/v1$/i, '')
+}
+
+function parseOllamaShowContextLimit(data: unknown): number | undefined {
+  if (!data || typeof data !== 'object') return undefined
+  const record = data as { parameters?: unknown; model_info?: unknown }
+  let numCtx: number | undefined
+  if (typeof record.parameters === 'string') {
+    const match = /^\s*num_ctx\s+(\d+)\s*$/m.exec(record.parameters)
+    if (match) numCtx = positiveTokenLimit(match[1])
+  }
+  let nativeMax: number | undefined
+  if (record.model_info && typeof record.model_info === 'object') {
+    const values = Object.entries(record.model_info as Record<string, unknown>)
+      .filter(([key]) => key.endsWith('.context_length'))
+      .flatMap(([, value]) => positiveTokenLimit(value) ?? [])
+    if (values.length) nativeMax = Math.min(...values)
+  }
+  if (numCtx !== undefined && nativeMax !== undefined) return Math.min(numCtx, nativeMax)
+  return numCtx ?? nativeMax
+}
+
+export async function fetchOllamaContextLimit(
+  config: AiProviderConfig,
+  model: string,
+  signal: AbortSignal
+): Promise<number | undefined> {
+  if (!model.trim()) return undefined
+  try {
+    const res = await fetch(`${ollamaNativeBaseUrl(config.baseUrl)}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(2500)])
+    })
+    if (!res.ok) return undefined
+    return parseOllamaShowContextLimit(await res.json())
+  } catch {
+    return undefined
+  }
+}
+
+const MAX_OLLAMA_SHOW_MODELS = 24
+const OLLAMA_SHOW_CONCURRENCY = 4
+
+async function hydrateOllamaLimits(
+  config: AiProviderConfig,
+  models: AiModelInfo[],
+  signal: AbortSignal
+): Promise<AiModelInfo[]> {
+  const configured = config.model.trim()
+  const targets = models
+    .filter((model) => model.inputTokenLimit === undefined)
+    .sort((a, b) => Number(b.id === configured) - Number(a.id === configured))
+    .slice(0, MAX_OLLAMA_SHOW_MODELS)
+  if (!targets.length) return models
+  const resolved = new Map<string, number>()
+  for (let i = 0; i < targets.length && !signal.aborted; i += OLLAMA_SHOW_CONCURRENCY) {
+    const batch = targets.slice(i, i + OLLAMA_SHOW_CONCURRENCY)
+    await Promise.all(batch.map(async (model) => {
+      const limit = await fetchOllamaContextLimit(config, model.id, signal)
+      if (limit !== undefined) resolved.set(model.id, limit)
+    }))
+  }
+  if (!resolved.size) return models
+  return models.map((model) =>
+    resolved.has(model.id) ? { ...model, inputTokenLimit: resolved.get(model.id) } : model
+  )
 }
 
 function reasoningLevels(values: unknown[]): string[] {
@@ -233,6 +331,7 @@ function compatibleModel(model: CompatibleModel): AiModelInfo | null {
     id: model.id,
     label: typeof model.display_name === 'string' ? model.display_name : undefined,
     nativeTransport,
+    inputTokenLimit: compatibleInputLimit(model),
     toolCalling: typeof model.tool_call === 'boolean' ? model.tool_call : undefined,
     reasoningLevels: model.reasoning === false
       ? []
@@ -256,6 +355,7 @@ export async function listAiModels(
       return {
         id: m.id,
         label: m.display_name,
+        inputTokenLimit: positiveTokenLimit(m.max_input_tokens),
         adaptiveThinking: m.capabilities?.thinking?.types?.adaptive?.supported,
         reasoningLevels: effort?.supported ? levels.filter((level) => effort[level]?.supported) : []
       }
@@ -270,7 +370,7 @@ export async function listAiModels(
       // Embedding / image-only models cannot chat
       if (m.supportedActions && !m.supportedActions.includes('generateContent')) return null
       const id = (m.name ?? '').replace(/^models\//, '')
-      return id ? { id, label: m.displayName } : null
+      return id ? { id, label: m.displayName, inputTokenLimit: positiveTokenLimit(m.inputTokenLimit) } : null
     })
   } else {
     const client = new OpenAI({
@@ -280,9 +380,10 @@ export async function listAiModels(
     models = await collect(client.models.list({ signal }), compatibleModel)
   }
   const seen = new Set<string>()
-  return models
+  const unique = models
     .filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
     .sort((a, b) => a.id.localeCompare(b.id))
+  return config.kind === 'ollama' ? hydrateOllamaLimits(config, unique, signal) : unique
 }
 
 const PROVIDERS: Record<AiProviderKind, AiStreamFn> = {

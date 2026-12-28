@@ -1,7 +1,14 @@
-import { memo, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
-import { DEFAULT_AI_SETTINGS } from '@shared/ai-types'
+import {
+  ASSISTANT_HISTORY_MESSAGE_CHARS,
+  ASSISTANT_HISTORY_MESSAGES,
+  DEFAULT_AI_SETTINGS,
+  estimateAiInputTokens,
+  type AiAssistantContextUsage
+} from '@shared/ai-types'
+import { AppTooltip } from '@renderer/components/ui/primitives'
 import { useAiModelCatalog } from '@renderer/hooks/useAiModelCatalog'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { useAiAssistantStore } from '@renderer/stores/aiAssistantStore'
@@ -12,6 +19,62 @@ const menuClass =
   'ui-popover-anim z-[60] w-60 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-lg border border-border-default bg-bg-elevated p-1 text-xs shadow-popover'
 const itemClass =
   'flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover data-[state=open]:bg-bg-hover'
+
+function ContextUsageIndicator({ usage, historyTokens, limit }: {
+  usage?: AiAssistantContextUsage
+  historyTokens?: number
+  limit?: number
+}) {
+  const { t, locale, fmt } = useI18n()
+  const number = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+  const tokens = usage?.inputTokens ?? historyTokens
+  const tokenLabel = tokens === undefined ? undefined : number.format(tokens)
+  const percent = tokens !== undefined && limit !== undefined ? (tokens / limit) * 100 : undefined
+  const tooltip = [
+    t.ai.contextUsageTitle,
+    usage
+      ? fmt(usage.estimated ? t.ai.contextUsageEstimate : t.ai.contextUsageMeasured, {
+          tokens: number.format(usage.inputTokens)
+        })
+      : tokenLabel === undefined
+        ? t.ai.contextUsagePending
+        : fmt(t.ai.contextUsageHistoryEstimate, { tokens: tokenLabel }),
+    limit !== undefined
+      ? (percent === undefined
+          ? fmt(t.ai.contextUsageLimit, { limit: number.format(limit) })
+          : fmt(t.ai.contextUsageCapacity, { percent: percent < 1 ? '<1' : Math.round(percent), limit: number.format(limit) }))
+      : t.ai.contextUsageLimitUnknown,
+    usage?.historyTruncated ? t.ai.contextUsageHistoryTruncated : undefined,
+    usage?.attachmentsTruncated ? t.ai.contextUsageAttachmentsTruncated : undefined,
+    usage?.compacted ? t.ai.contextUsageCompacted : undefined
+  ].filter(Boolean).join('\n')
+
+  return (
+    <AppTooltip side="top" content={tooltip}>
+      <span
+        tabIndex={0}
+        role="img"
+        aria-label={tooltip}
+        className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'h-3.5 w-3.5 rounded-full',
+            percent === undefined && (tokens === undefined
+              ? 'border border-border-strong' : 'border border-dashed border-fg-muted'),
+            percent !== undefined && percent >= 95 ? 'text-status-deleted' :
+              percent !== undefined && percent >= 80 ? 'text-status-modified' : 'text-accent'
+          )}
+          style={percent === undefined ? undefined : {
+            background: `conic-gradient(currentColor ${Math.max(4, Math.min(percent, 100))}%, var(--border-default) 0)`,
+            maskImage: 'radial-gradient(circle, transparent 4.5px, black 5px)'
+          }}
+        />
+      </span>
+    </AppTooltip>
+  )
+}
 
 function ReasoningEffortControl({ levels, effort, onChange }: {
   levels: readonly string[]
@@ -145,12 +208,23 @@ export const AssistantModelControls = memo(function AssistantModelControls({
   const { t } = useI18n()
   const ai = useAppStore((s) => s.settings.ai ?? DEFAULT_AI_SETTINGS)
   const selection = useAiAssistantStore((s) => s.chats[repoKey]?.selection)
+  const usage = useAiAssistantStore((s) => s.chats[repoKey]?.contextUsage)
   const setSelection = useAiAssistantStore((s) => s.setSelection)
   const defaultId = ai.featureProviders.assistant || ai.defaultProviderId
   const selectedProvider = ai.providers.find((item) => item.id === selection?.providerId)
   const provider = selectedProvider ?? ai.providers.find((item) => item.id === defaultId)
   const providerId = provider?.id
-  const modelId = (selectedProvider ? selection?.model : provider?.model) ?? ''
+  const modelId = (selectedProvider ? selection?.model : provider?.model)?.trim() ?? ''
+  const modelUsage = usage?.providerId === providerId && usage?.model === modelId ? usage : undefined
+  const messages = useAiAssistantStore((s) => modelUsage ? undefined : s.chats[repoKey]?.messages)
+  const historyTokens = useMemo(() => {
+    const recent = messages?.slice(-ASSISTANT_HISTORY_MESSAGES)
+      .flatMap(({ role, content }) => {
+        const text = content.trim().slice(0, ASSISTANT_HISTORY_MESSAGE_CHARS)
+        return text ? [{ role, content: text }] : []
+      })
+    return recent?.length ? estimateAiInputTokens(recent) : undefined
+  }, [messages])
   const { models, loading, error, load } = useAiModelCatalog(
     providerId,
     provider ? `${provider.kind}|${provider.baseUrl}` : ''
@@ -172,7 +246,8 @@ export const AssistantModelControls = memo(function AssistantModelControls({
   if (modelId && !modelOptions.some((model) => model.value === modelId)) {
     modelOptions.unshift({ value: modelId, label: modelId })
   }
-  const levels = models?.find((model) => model.id === modelId)?.reasoningLevels ?? []
+  const modelInfo = models?.find((model) => model.id === modelId)
+  const levels = modelInfo?.reasoningLevels ?? []
   const configuredEffort = modelId === provider?.model ? provider?.reasoningEffort : undefined
   const effort =
     selection?.reasoningEffort === null ? '' : (selection?.reasoningEffort ?? configuredEffort ?? '')
@@ -183,6 +258,9 @@ export const AssistantModelControls = memo(function AssistantModelControls({
 
   return (
     <DropdownMenu.Root>
+      {modelId && (
+        <ContextUsageIndicator usage={modelUsage} historyTokens={historyTokens} limit={modelInfo?.inputTokenLimit} />
+      )}
       <DropdownMenu.Trigger asChild disabled={busy}>
         <button
           type="button"

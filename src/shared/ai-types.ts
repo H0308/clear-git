@@ -76,6 +76,7 @@ export interface AiModelInfo {
   /** Human-readable name when the service provides one */
   label?: string
   reasoningLevels?: string[]
+  inputTokenLimit?: number
   /** Native transport advertised by an OpenAI-compatible gateway. */
   nativeTransport?: 'responses' | 'messages'
   adaptiveThinking?: boolean
@@ -150,6 +151,13 @@ export interface AiAssistantSelection {
 
 export const MAX_ASSISTANT_CONTEXTS = 5
 export const MAX_ASSISTANT_SNIPPET = 6000
+export const ASSISTANT_HISTORY_MESSAGES = 20
+export const ASSISTANT_HISTORY_MESSAGE_CHARS = 8000
+
+/** Roughly four UTF-8 bytes per token, before provider-specific framing and tokenization. */
+export function estimateAiInputTokens(input: object): number {
+  return Math.ceil(new TextEncoder().encode(JSON.stringify(input)).length / 4)
+}
 
 export type AiAssistantContext =
   | { kind: 'commit'; hash: string; path?: string }
@@ -188,6 +196,7 @@ export interface AiAssistantThread {
   createdAt: number
   updatedAt: number
   messages: AiAssistantMessage[]
+  contextUsage?: AiAssistantContextUsage
 }
 
 export interface AiAssistantThreads {
@@ -199,6 +208,7 @@ export interface AiAssistantThreads {
 export interface AiAssistantAttachment {
   context: AiAssistantContext
   snippet?: string
+  snippetTruncated?: boolean
 }
 
 export interface AiAssistantRequest {
@@ -311,9 +321,20 @@ export interface AiAssistantMessage {
 
 export type AiAssistantActivity = 'waiting' | 'active' | 'delayed'
 
+export interface AiAssistantContextUsage {
+  providerId: string
+  model: string
+  inputTokens: number
+  estimated: boolean
+  historyTruncated: boolean
+  attachmentsTruncated: boolean
+  compacted?: boolean
+}
+
 export type AiTaskEvent =
   | { taskId: string; kind: 'delta'; text: string }
   | { taskId: string; kind: 'activity'; activity: AiAssistantActivity }
+  | { taskId: string; kind: 'contextUsage'; usage: AiAssistantContextUsage }
   /** The assistant ran a read-only tool; `label` is a short description such as "git status" */
   | { taskId: string; kind: 'tool'; label: string }
   /** The assistant proposed write operations; nothing has run yet */

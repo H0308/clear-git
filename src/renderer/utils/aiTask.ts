@@ -1,4 +1,4 @@
-import type { AiAssistantActivity, AiPlan, AiTaskRequest } from '@shared/ai-types'
+import type { AiAssistantActivity, AiAssistantContextUsage, AiPlan, AiTaskRequest } from '@shared/ai-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 
 export interface AiTaskResult {
@@ -19,6 +19,7 @@ export interface AiTaskHandlers {
   /** Receives the full text produced so far */
   onText: (fullText: string) => void
   onActivity?: (activity: AiAssistantActivity) => void
+  onContextUsage?: (usage: AiAssistantContextUsage) => void
   onTool?: (label: string) => void
   onPlan?: (plan: AiPlan) => void
 }
@@ -29,7 +30,7 @@ export function startAiTask(
   handlers: AiTaskHandlers | ((fullText: string) => void)
 ): RunningAiTask {
   const callbacks: AiTaskHandlers = typeof handlers === 'function' ? { onText: handlers } : handlers
-  const { onText, onActivity, onTool, onPlan } = callbacks
+  const { onText, onActivity, onContextUsage, onTool, onPlan } = callbacks
   const taskId = crypto.randomUUID()
   let text = ''
   let canceled = false
@@ -46,6 +47,10 @@ export function startAiTask(
       }
       if (event.kind === 'activity') {
         onActivity?.(event.activity)
+        return
+      }
+      if (event.kind === 'contextUsage') {
+        onContextUsage?.(event.usage)
         return
       }
       if (event.kind === 'tool') {

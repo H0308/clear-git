@@ -2,7 +2,7 @@ import OpenAI from 'openai'
 import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import Anthropic from '@anthropic-ai/sdk'
 import { FunctionCallingConfigMode, GoogleGenAI, type Content, type Part } from '@google/genai'
-import { AI_PROVIDER_DEFAULT_BASE_URL, type AiProviderConfig } from '@shared/ai-types'
+import { AI_PROVIDER_DEFAULT_BASE_URL, estimateAiInputTokens, type AiProviderConfig } from '@shared/ai-types'
 import {
   anthropicBaseUrl,
   anthropicReasoning,
@@ -49,11 +49,13 @@ export interface AiToolNextOptions {
  * provider needs back verbatim (Gemini thought signatures, Anthropic block ids) survive the loop.
  */
 export interface AiToolSession {
+  estimateInputTokens(): number
   /** Streams the model's text; resolves with the tools it asked for (empty = final answer) */
   next(
     signal: AbortSignal,
     onText: (text: string) => void,
     reportProgress: () => void,
+    reportUsage: (inputTokens: number) => void,
     options?: AiToolNextOptions
   ): Promise<AiToolCall[]>
   addToolResults(results: AiToolResult[]): void
@@ -70,6 +72,16 @@ function parseArgs(raw: string): Record<string, unknown> {
   } catch {
     return {}
   }
+}
+
+/** Endpoints known to reject OpenAI `stream_options.include_usage` */
+const streamUsageUnsupported = new Set<string>()
+
+function isStreamOptionsError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const status = (err as { status?: unknown }).status
+  if (status !== undefined && status !== 400 && status !== 422) return false
+  return /stream_options|include_usage/i.test(err.message)
 }
 
 function openAiSession(
@@ -93,41 +105,68 @@ function openAiSession(
     config.kind === 'openai'
       ? { max_completion_tokens: request.maxTokens }
       : { max_tokens: request.maxTokens }
+  const usageKey = `${config.kind}:${config.baseUrl}`
+  let includeUsage = config.kind === 'openai' || !streamUsageUnsupported.has(usageKey)
 
   return {
-    async next(signal, onText, reportProgress, options) {
-      const stream = await client.chat.completions.create(
-        {
-          model: config.model,
-          reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'],
-          stream: true,
-          messages,
-          tools,
-          ...(options?.disableTools ? { tool_choice: 'none' as const } : {}),
-          ...tokenLimit
-        },
-        { signal }
-      )
+    estimateInputTokens: () => estimateAiInputTokens({ messages, tools }),
+    async next(signal, onText, reportProgress, reportUsage, options) {
       let text = ''
+      let receivedAny = false
       // Tool call fragments arrive keyed by index: id and name first, then argument chunks
       const partial = new Map<number, { id: string; name: string; args: string }>()
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta
-        if (!delta) continue
-        if (delta.role || openAiDeltaHasProgress(delta)) reportProgress()
-        if (delta.content) {
-          text += delta.content
-          onText(delta.content)
+      const runStream = async (withUsage: boolean) => {
+        const stream = await client.chat.completions.create(
+          {
+            model: config.model,
+            reasoning_effort: config.reasoningEffort as OpenAI.ChatCompletionCreateParamsStreaming['reasoning_effort'],
+            stream: true,
+            ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+            messages,
+            tools,
+            ...(options?.disableTools ? { tool_choice: 'none' as const } : {}),
+            ...tokenLimit
+          },
+          { signal }
+        )
+        for await (const chunk of stream) {
+          receivedAny = true
+          if (typeof chunk.usage?.prompt_tokens === 'number' && chunk.usage.prompt_tokens > 0) {
+            reportUsage(chunk.usage.prompt_tokens)
+          }
+          const delta = chunk.choices[0]?.delta
+          if (!delta) continue
+          if (delta.role || openAiDeltaHasProgress(delta)) reportProgress()
+          if (delta.content) {
+            text += delta.content
+            onText(delta.content)
+          }
+          for (const tc of delta.tool_calls ?? []) {
+            // Some compatible servers send each complete call in one chunk without an index
+            const index = typeof tc.index === 'number' ? tc.index : partial.size
+            const cur = partial.get(index) ?? { id: '', name: '', args: '' }
+            if (tc.id) cur.id = tc.id
+            if (tc.function?.name) cur.name += tc.function.name
+            if (tc.function?.arguments) cur.args += tc.function.arguments
+            partial.set(index, cur)
+          }
         }
-        for (const tc of delta.tool_calls ?? []) {
-          // Some compatible servers send each complete call in one chunk without an index
-          const index = typeof tc.index === 'number' ? tc.index : partial.size
-          const cur = partial.get(index) ?? { id: '', name: '', args: '' }
-          if (tc.id) cur.id = tc.id
-          if (tc.function?.name) cur.name += tc.function.name
-          if (tc.function?.arguments) cur.args += tc.function.arguments
-          partial.set(index, cur)
+      }
+      try {
+        await runStream(includeUsage)
+      } catch (err) {
+        if (
+          !includeUsage ||
+          config.kind === 'openai' ||
+          signal.aborted ||
+          receivedAny ||
+          !isStreamOptionsError(err)
+        ) {
+          throw err
         }
+        streamUsageUnsupported.add(usageKey)
+        includeUsage = false
+        await runStream(false)
       }
       const calls = [...partial.entries()]
         .sort(([a], [b]) => a - b)
@@ -154,7 +193,12 @@ function openAiSession(
       }
     },
     addUserMessage(text) {
-      messages.push({ role: 'user', content: text })
+      const last = messages[messages.length - 1]
+      if (last && last.role === 'user' && typeof last.content === 'string') {
+        last.content = `${last.content}\n\n${text}`
+      } else {
+        messages.push({ role: 'user', content: text })
+      }
     }
   }
 }
@@ -174,7 +218,8 @@ function responsesSession(
     strict: false
   }))
   return {
-    async next(signal, onText, reportProgress, options) {
+    estimateInputTokens: () => estimateAiInputTokens({ instructions: request.system, input, tools }),
+    async next(signal, onText, reportProgress, reportUsage, options) {
       const stream = await responseEvents(
         client,
         config,
@@ -195,6 +240,7 @@ function responsesSession(
       }
       signal.throwIfAborted()
       if (!completed) throw new Error('The model stream ended before completing the response')
+      if (completed.usage) reportUsage(completed.usage.input_tokens)
 
       input.push(...toResponseInputItems(completed.output))
       const calls: AiToolCall[] = []
@@ -211,7 +257,12 @@ function responsesSession(
       }
     },
     addUserMessage(text) {
-      input.push({ role: 'user', content: text })
+      const last = input[input.length - 1]
+      if (last && 'role' in last && last.role === 'user' && typeof last.content === 'string') {
+        last.content = `${last.content}\n\n${text}`
+      } else {
+        input.push({ role: 'user', content: text })
+      }
     }
   }
 }
@@ -233,7 +284,8 @@ function anthropicSession(
   }))
 
   return {
-    async next(signal, onText, reportProgress, options) {
+    estimateInputTokens: () => estimateAiInputTokens({ system: request.system, messages, tools }),
+    async next(signal, onText, reportProgress, reportUsage, options) {
       const stream = client.messages.stream(
         {
           model: config.model,
@@ -262,7 +314,13 @@ function anthropicSession(
       }
       const content: Anthropic.ContentBlockParam[] = []
       const calls: AiToolCall[] = []
-      for (const block of (await stream.finalMessage()).content) {
+      const final = await stream.finalMessage()
+      const usage = final.usage
+      if (typeof usage?.input_tokens === 'number') {
+        const cached = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)
+        reportUsage(usage.input_tokens + cached)
+      }
+      for (const block of final.content) {
         if (block.type === 'text' && block.text) {
           content.push({ type: 'text', text: block.text })
         } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
@@ -292,8 +350,9 @@ function anthropicSession(
     },
     addUserMessage(text) {
       const last = messages[messages.length - 1]
-      if (last && last.role === 'user' && Array.isArray(last.content)) {
-        last.content.push({ type: 'text', text })
+      if (last && last.role === 'user') {
+        if (Array.isArray(last.content)) last.content.push({ type: 'text', text })
+        else last.content = `${last.content}\n\n${text}`
       } else {
         messages.push({ role: 'user', content: text })
       }
@@ -324,7 +383,8 @@ function geminiSession(
   let callSeq = 0
 
   return {
-    async next(signal, onText, reportProgress, options) {
+    estimateInputTokens: () => estimateAiInputTokens({ systemInstruction: request.system, contents, functionDeclarations }),
+    async next(signal, onText, reportProgress, reportUsage, options) {
       const stream = await client.models.generateContentStream({
         model: config.model,
         contents,
@@ -340,7 +400,9 @@ function geminiSession(
       })
       // Parts are kept as returned (thought signatures included): Gemini requires them back
       const parts: Part[] = []
+      let inputTokens: number | undefined
       for await (const chunk of stream) {
+        inputTokens = chunk.usageMetadata?.promptTokenCount ?? inputTokens
         const chunkParts = chunk.candidates?.[0]?.content?.parts ?? []
         if (chunkParts.some(geminiPartHasProgress)) reportProgress()
         for (const part of chunkParts) {
@@ -348,6 +410,7 @@ function geminiSession(
           if (part.text && !part.thought) onText(part.text)
         }
       }
+      if (inputTokens !== undefined) reportUsage(inputTokens)
       contents.push({ role: 'model', parts: parts.length > 0 ? parts : [{ text: '' }] })
       const calls: AiToolCall[] = []
       for (const part of parts) {

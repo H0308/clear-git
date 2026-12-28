@@ -63,7 +63,7 @@ export function parseAttachments(raw: unknown): AiAssistantAttachment[] {
   return raw.map((item) => {
     if (!item || typeof item !== 'object') throw new Error('invalid attachment')
     if (item.snippet !== undefined && (typeof item.snippet !== 'string' || item.snippet.length > MAX_ASSISTANT_SNIPPET)) throw new Error('invalid attachment snapshot')
-    return { context: parseContext(item.context), snippet: item.snippet }
+    return { context: parseContext(item.context), snippet: item.snippet, snippetTruncated: item.snippetTruncated === true }
   })
 }
 
@@ -207,10 +207,12 @@ export class AssistantContextResolver {
 
   async attachments(items: AiAssistantAttachment[]) {
     const budget = Math.min(14_000, Math.floor((28_000 - 2 * items.length) / Math.max(items.length, 1)))
+    let truncated = items.some((item) => item.snippetTruncated)
     const limit = (text: string) => {
       const redacted = maybeRedact(text, this.redact)
       const bytes = Buffer.from(redacted, 'utf8')
       if (bytes.length <= budget) return redacted
+      truncated = true
       return bytes.subarray(0, budget - 28).toString('utf8').replace(/\ufffd$/, '') + '\n[Context truncated]'
     }
     const resolved = await Promise.all(items.map(async (item) => {
@@ -223,7 +225,7 @@ export class AssistantContextResolver {
         return limit([heading, '(Context could not be loaded.)', item.snippet].filter(Boolean).join('\n'))
       }
     }))
-    return resolved.join('\n\n')
+    return { text: resolved.join('\n\n'), truncated }
   }
 
   async run(name: string, input: Record<string, unknown>) {

@@ -635,7 +635,7 @@ const AssistantComposer = React.memo(function AssistantComposer({
           <button type="button" title={t.ai.attachCurrent} aria-label={t.ai.attachCurrent}
             className="ui-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-secondary hover:bg-bg-hover hover:text-fg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-40" onClick={attachCurrent}
             disabled={!canAttachCurrent || pending.length >= MAX_ASSISTANT_CONTEXTS}><Plus className="h-4 w-4" /></button>
-          <div className="ml-auto min-w-0">
+          <div className="ml-auto flex min-w-0 items-center">
             <AssistantModelControls repoKey={repoKey} busy={busy} />
           </div>
           <AppTooltip side="top" content={busy ? t.ai.stop : t.ai.assistantSendShortcut}>

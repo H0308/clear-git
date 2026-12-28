@@ -1,5 +1,5 @@
 import { basename } from 'node:path'
-import type { AiAssistantMessage, AiPlan, AiPlanStep, AiPlanStepKind } from '@shared/ai-types'
+import { ASSISTANT_HISTORY_MESSAGE_CHARS, type AiAssistantMessage, type AiPlan, type AiPlanStep, type AiPlanStepKind } from '@shared/ai-types'
 import type { LocaleCode } from '@shared/settings-types'
 import type { GitService } from '../git/service'
 import type { AiChatMessage } from './providers'
@@ -7,7 +7,6 @@ import { clipHead, maybeRedact, outputLanguage } from './text'
 import type { AiToolDef } from './tool-chat'
 
 const TOOL_OUTPUT_LIMIT = 12_000
-const HISTORY_MESSAGES = 20
 export const PROPOSE_PLAN_TOOL = 'propose_plan'
 
 const PLAN_KINDS: readonly AiPlanStepKind[] = [
@@ -370,19 +369,33 @@ function describePlanOutcome(plan: AiPlan): string {
 }
 
 /** Stored conversation -> plain chat turns (tool calls are not replayed; plan outcomes are noted) */
-export function toChatHistory(messages: AiAssistantMessage[]): AiChatMessage[] {
+export function toChatHistory(messages: AiAssistantMessage[]): { history: AiChatMessage[]; truncated: boolean } {
   const out: AiChatMessage[] = []
-  for (const m of messages.slice(-HISTORY_MESSAGES)) {
+  let truncated = false
+  for (const m of messages) {
     let content = m.content.trim()
     if (m.role === 'assistant' && m.plan) content = `${content}\n\n${describePlanOutcome(m.plan)}`.trim()
     if (!content) continue
     // Providers want alternating roles; merge accidental repeats
     const last = out[out.length - 1]
-    if (last && last.role === m.role) last.content += `\n\n${content}`
-    else out.push({ role: m.role, content: content.slice(0, 8000) })
+    if (last && last.role === m.role) {
+      const merged = `${last.content}\n\n${content}`
+      if (merged.length > ASSISTANT_HISTORY_MESSAGE_CHARS) {
+        truncated = true
+        last.content = merged.slice(0, ASSISTANT_HISTORY_MESSAGE_CHARS)
+      } else {
+        last.content = merged
+      }
+    } else {
+      if (content.length > ASSISTANT_HISTORY_MESSAGE_CHARS) truncated = true
+      out.push({ role: m.role, content: content.slice(0, ASSISTANT_HISTORY_MESSAGE_CHARS) })
+    }
   }
-  while (out.length > 0 && out[0].role !== 'user') out.shift()
-  return out
+  if (out[0]?.role === 'assistant') {
+    out.shift()
+    truncated = true
+  }
+  return { history: out, truncated }
 }
 
 export function buildAssistantSystem(repoPath: string, locale: LocaleCode): string {

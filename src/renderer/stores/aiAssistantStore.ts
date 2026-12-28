@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantActivity, type AiAssistantAttachment, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
+import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantActivity, type AiAssistantAttachment, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
 import type { ForcePushLease } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
@@ -20,6 +20,7 @@ export interface AssistantChat {
   loaded: boolean
   busy: boolean
   activity?: AiAssistantActivity | 'tool'
+  contextUsage?: AiAssistantContextUsage
   runningPlan: boolean
   error: string
   selection?: AiAssistantSelection
@@ -144,7 +145,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       (m) => m.role === 'user' || m.content.trim() || m.plan || m.tools?.length
     )
     const threads = chat.activeThreadId ? chat.threads.map((thread) =>
-      thread.id === chat.activeThreadId ? { ...thread, messages: messages.slice(-100) } : thread
+      thread.id === chat.activeThreadId ? { ...thread, messages: messages.slice(-100), contextUsage: chat.contextUsage } : thread
     ) : chat.threads
     patchChat(key, () => ({ threads }))
     void window.gitDesktop.aiSaveChat(repoPath, { activeThreadId: chat.activeThreadId, threads })
@@ -189,7 +190,13 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
             )
           }))
           const active = threads.find((thread) => thread.id === loaded.activeThreadId) ?? threads[0]
-          patchChat(key, () => ({ threads, activeThreadId: active?.id ?? null, messages: active?.messages ?? [], loaded: true }))
+          patchChat(key, () => ({
+            threads,
+            activeThreadId: active?.id ?? null,
+            messages: active?.messages ?? [],
+            contextUsage: active?.contextUsage,
+            loaded: true
+          }))
         })
         .catch((error: unknown) => {
           if (loading.get(key) === promise) {
@@ -209,8 +216,12 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       if (!app.settings.ai.enabled || app.settings.ai.disabledRepos.includes(key) ||
           !app.settings.activeRepoPath || aiRepoKey(app.settings.activeRepoPath) !== key) return
       const snapshot = attachment.snippet
-      const clean = { context: attachment.context, snippet: attachment.context.kind === 'terminal'
-        ? snapshot?.slice(-MAX_ASSISTANT_SNIPPET) : snapshot?.slice(0, MAX_ASSISTANT_SNIPPET) }
+      const clean = {
+        context: attachment.context,
+        snippet: attachment.context.kind === 'terminal'
+          ? snapshot?.slice(-MAX_ASSISTANT_SNIPPET) : snapshot?.slice(0, MAX_ASSISTANT_SNIPPET),
+        snippetTruncated: attachment.snippetTruncated || (snapshot?.length ?? 0) > MAX_ASSISTANT_SNIPPET
+      }
       const identity = JSON.stringify(clean.context)
       patchChat(key, (chat) => {
         const index = chat.pending.findIndex((item) => JSON.stringify(item.context) === identity && item.snippet === clean.snippet)
@@ -254,7 +265,15 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       const now = Date.now()
       const thread = existing ?? { id: crypto.randomUUID(), title: '', messages: [], createdAt: now, updatedAt: now }
       const threads = [thread, ...chat.threads.filter((item) => item.id !== thread.id)].slice(0, 20)
-      patchChat(key, () => ({ threads, activeThreadId: thread.id, messages: thread.messages, pending: [], suggestedPrompt: undefined, error: '' }))
+      patchChat(key, () => ({
+        threads,
+        activeThreadId: thread.id,
+        messages: thread.messages,
+        pending: [],
+        suggestedPrompt: undefined,
+        contextUsage: existing?.contextUsage,
+        error: ''
+      }))
       persist(repoPath)
     },
 
@@ -299,6 +318,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
         messages: [...history, reply], busy: true, error: '', pending: previous >= 0 ? chat.pending : [],
         suggestedPrompt: undefined,
         activity: 'waiting',
+        contextUsage: undefined,
         turnAttachments: Object.fromEntries([
           ...Object.entries(chat.turnAttachments).filter(([id]) => id !== messageId),
           [userMsg.id, attachments]
@@ -330,6 +350,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
             if (frame === null) frame = requestAnimationFrame(flush)
           },
           onActivity: (activity) => patchChat(key, () => ({ activity })),
+          onContextUsage: (contextUsage) => patchChat(key, () => ({ contextUsage })),
           onTool: (label) => {
             patchChat(key, () => ({ activity: 'tool' }))
             patchMessage(key, replyId, (m) => ({ ...m, tools: [...(m.tools ?? []), label] }))
@@ -441,6 +462,7 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
           threads,
           activeThreadId: threads[0]?.id ?? null,
           messages: threads[0]?.messages ?? [],
+          contextUsage: threads[0]?.contextUsage,
           pending: [],
           suggestedPrompt: undefined,
           error: ''

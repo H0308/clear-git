@@ -114,6 +114,12 @@ const AI_ERROR_TEXT: Record<string, LocalizedErrorText> = {
     hintZh: '可以重试一次，或换一个模型。',
     hintEn: 'Try again or switch to another model.'
   },
+  CONTEXT_LIMIT: {
+    titleZh: '请求超过模型上下文上限',
+    titleEn: 'The request exceeds the model context limit',
+    hintZh: '请缩短本轮问题或附件，或者选择上下文更大的模型。',
+    hintEn: 'Shorten this question or its attachments, or choose a model with a larger context window.'
+  },
   EMPTY_AFTER_TOOLS: {
     titleZh: '模型未能输出最终总结',
     titleEn: 'The model did not produce a final summary',

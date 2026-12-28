@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
-import { aiRepoKey, MAX_ASSISTANT_CONTEXTS, type AiAssistantMessage, type AiAssistantThreads } from '@shared/ai-types'
+import { aiRepoKey, MAX_ASSISTANT_CONTEXTS, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantThreads } from '@shared/ai-types'
 import { parseContext } from './context-resolver'
 
 const MAX_MESSAGES_PER_REPO = 100
@@ -11,6 +11,21 @@ const MAX_CONTENT = 40_000
 
 type ChatRepos = Record<string, AiAssistantThreads>
 const EMPTY_THREADS: AiAssistantThreads = { activeThreadId: null, threads: [] }
+
+function cleanContextUsage(usage: AiAssistantContextUsage | undefined): AiAssistantContextUsage | undefined {
+  if (!usage || typeof usage.providerId !== 'string' || typeof usage.model !== 'string' ||
+      !Number.isSafeInteger(usage.inputTokens) || usage.inputTokens <= 0 ||
+      typeof usage.estimated !== 'boolean') return undefined
+  return {
+    providerId: usage.providerId,
+    model: usage.model,
+    inputTokens: usage.inputTokens,
+    estimated: usage.estimated,
+    historyTruncated: usage.historyTruncated === true,
+    attachmentsTruncated: usage.attachmentsTruncated === true,
+    compacted: usage.compacted === true
+  }
+}
 
 function cleanMessages(messages: AiAssistantMessage[]): AiAssistantMessage[] {
   return messages
@@ -100,7 +115,8 @@ export class AiChatStore {
       .slice(0, 20)
       .map((thread) => ({
         id: thread.id, title: String(thread.title ?? '').slice(0, 100), createdAt: thread.createdAt,
-        updatedAt: thread.updatedAt, messages: cleanMessages(thread.messages)
+        updatedAt: thread.updatedAt, messages: cleanMessages(thread.messages),
+        contextUsage: cleanContextUsage(thread.contextUsage)
       }))
     const repos = { ...this.chats }
     if (threads.length) repos[key] = {
