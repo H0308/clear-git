@@ -176,7 +176,7 @@ export function StorageSettingsPanel() {
       ? fmt(text.storageChatsCount, { repos: item.repoCount ?? 0, threads: item.threadCount ?? 0 })
       : item.itemCount === undefined ? null : fmt(text.storageItemCount, { count: item.itemCount }))
     return (
-      <div key={id} className="flex items-center justify-between gap-3 px-3 py-3">
+      <div key={id} data-setting={id} tabIndex={-1} className="flex items-center justify-between gap-3 px-3 py-3">
         <div className="flex min-w-0 flex-1 items-start gap-2.5 text-xs">
           <span className="flex h-[1lh] shrink-0 items-center text-fg-muted" aria-hidden="true">
             <Icon className="h-4 w-4" />
@@ -216,7 +216,7 @@ export function StorageSettingsPanel() {
 
   return (
     <div className="min-w-0 space-y-5 [container-type:inline-size]">
-      <section className="rounded-xl border border-border-default bg-bg-sidebar p-3">
+      <section data-setting="storageOverview" tabIndex={-1} className="rounded-xl border border-border-default bg-bg-sidebar p-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-xs font-semibold text-fg-muted">{text.storageCacheTotalLabel}</h3>

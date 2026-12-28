@@ -55,6 +55,7 @@ import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AiSettingsPanel } from '@renderer/components/modals/AiSettingsPanel'
 import { StorageSettingsPanel } from '@renderer/components/modals/StorageSettingsPanel'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
+import { SettingsSearch, type SettingsSearchTarget } from '@renderer/components/modals/SettingsSearch'
 import {
   AppSelect,
   AppSwitch,
@@ -235,6 +236,8 @@ export function SettingsModal() {
   const setOnboardingModalOpen = useAppStore((s) => s.setOnboardingModalOpen)
 
   const [tabAnimKey, setTabAnimKey] = useState(0)
+  const [searchTarget, setSearchTarget] = useState<SettingsSearchTarget | null>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const [gitName, setGitName] = useState('')
   const [gitEmail, setGitEmail] = useState('')
   const [identitySaving, setIdentitySaving] = useState(false)
@@ -254,6 +257,17 @@ export function SettingsModal() {
   >({})
   const [appInfo, setAppInfo] = useState<AppRuntimeInfo | null>(null)
   const [updaterActionBusy, setUpdaterActionBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open || !searchTarget || searchTarget.tab !== tab) return
+    const content = contentRef.current
+    const target =
+      content?.querySelector<HTMLElement>(`[data-setting="${searchTarget.key}"]`) ??
+      content?.querySelector<HTMLElement>(`[data-setting="${searchTarget.anchor}"]`)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
+    setSearchTarget(null)
+  }, [open, searchTarget, tab])
 
   useEffect(() => {
     if (!open || tab !== 'about') return
@@ -543,6 +557,17 @@ export function SettingsModal() {
     { mode: 'system', label: t.settings.themeSystem, icon: <Monitor className="h-4 w-4" /> }
   ]
 
+  const openTab = (nextTab: SettingsTab) => {
+    if (tab === nextTab) return
+    setTab(nextTab)
+    setTabAnimKey((key) => key + 1)
+  }
+
+  const openSearchResult = (target: SettingsSearchTarget) => {
+    openTab(target.tab)
+    setSearchTarget({ tab: target.tab, key: target.key, anchor: target.anchor })
+  }
+
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
@@ -554,32 +579,29 @@ export function SettingsModal() {
               <Settings className="h-4 w-4 text-accent" />
               <Dialog.Title>{t.settings.title}</Dialog.Title>
             </div>
-            <div className="space-y-0.5">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (tab !== item.id) {
-                      setTab(item.id)
-                      setTabAnimKey((k) => k + 1)
-                    }
-                  }}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors text-left',
-                    tab === item.id
-                      ? 'bg-bg-selected text-fg-primary'
-                      : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
-                  )}
-                >
-                  <span className={tab === item.id ? 'text-accent' : 'text-fg-muted'}>
-                    {item.icon}
-                  </span>
-                  <span className="truncate flex-1">{item.label}</span>
-                  {item.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
-                </button>
-              ))}
-            </div>
+            <SettingsSearch categories={navItems} onSelect={openSearchResult}>
+              <div className="space-y-0.5">
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openTab(item.id)}
+                    className={cn(
+                      'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors text-left',
+                      tab === item.id
+                        ? 'bg-bg-selected text-fg-primary'
+                        : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
+                    )}
+                  >
+                    <span className={tab === item.id ? 'text-accent' : 'text-fg-muted'}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate flex-1">{item.label}</span>
+                    {item.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
+                  </button>
+                ))}
+              </div>
+            </SettingsSearch>
           </div>
 
           {/* Right Settings Content */}
@@ -593,8 +615,9 @@ export function SettingsModal() {
 
             <div
               key={tabAnimKey}
+              ref={contentRef}
               className={cn(
-                'flex-1 overflow-y-auto p-5 space-y-5',
+                'settings-content flex-1 overflow-y-auto p-5 space-y-5',
                 tabAnimKey > 0 && 'ui-overlay-anim'
               )}
             >
@@ -602,7 +625,7 @@ export function SettingsModal() {
               {tab === 'appearance' && (
                 <>
                   {/* Theme Mode */}
-                  <section className="space-y-2">
+                  <section data-setting="themeLabel" tabIndex={-1} className="space-y-2">
                     <div>
                       <div className="text-xs font-semibold text-fg-primary">
                         {t.settings.themeLabel}
@@ -633,7 +656,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Color Theme Presets */}
-                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                  <section data-setting="colorThemeLabel" tabIndex={-1} className="space-y-2 border-t border-border-subtle pt-4">
                     <div>
                       <div className="text-xs font-semibold text-fg-primary">
                         {t.settings.colorThemeLabel}
@@ -675,7 +698,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Accent Color Swatches */}
-                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                  <section data-setting="accentLabel" tabIndex={-1} className="space-y-2 border-t border-border-subtle pt-4">
                     <div className="text-xs font-semibold text-fg-primary">
                       {t.settings.accentLabel}
                     </div>
@@ -713,7 +736,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Custom Color Overrides (per light / dark) */}
-                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                  <section data-setting="customColorsLabel" tabIndex={-1} className="space-y-2 border-t border-border-subtle pt-4">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -777,7 +800,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Project Icon: visibility switch + color palette */}
-                  <section className="space-y-2 border-t border-border-subtle pt-4">
+                  <section data-setting="repoIconLabel" tabIndex={-1} className="space-y-2 border-t border-border-subtle pt-4">
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-fg-primary">
@@ -831,7 +854,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Layout Mode & Island Radius */}
-                  <section className="space-y-3 border-t border-border-subtle pt-4">
+                  <section data-setting="layoutLabel" tabIndex={-1} className="space-y-3 border-t border-border-subtle pt-4">
                     <div className="text-xs font-semibold text-fg-primary">
                       {t.settings.layoutLabel}
                     </div>
@@ -875,7 +898,7 @@ export function SettingsModal() {
                       })}
                     </div>
 
-                    <div className="space-y-2 pt-1">
+                    <div data-setting="repoNavLabel" tabIndex={-1} className="space-y-2 pt-1">
                       <div className="text-xs font-medium text-fg-secondary">
                         {t.settings.repoNavLabel}
                       </div>
@@ -927,7 +950,7 @@ export function SettingsModal() {
                     </div>
 
                     {settings.layoutMode === 'islands' && (
-                      <div className="flex items-center justify-between gap-4 pt-1">
+                      <div data-setting="islandRadiusLabel" tabIndex={-1} className="flex items-center justify-between gap-4 pt-1">
                         <span className="text-xs font-medium text-fg-secondary">
                           {t.settings.islandRadiusLabel}
                         </span>
@@ -963,7 +986,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Glassmorphism Toggle & Live Intensity Control */}
-                  <section className="space-y-3 border-t border-border-subtle pt-4">
+                  <section data-setting="glassLabel" tabIndex={-1} className="space-y-3 border-t border-border-subtle pt-4">
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <div className="text-xs font-semibold text-fg-primary">
@@ -978,7 +1001,7 @@ export function SettingsModal() {
                     </div>
 
                     {settings.glassEnabled && (
-                      <div className="rounded-lg border border-border-subtle bg-bg-sidebar/55 p-3 space-y-2.5">
+                      <div data-setting="glassIntensityLabel" tabIndex={-1} className="rounded-lg border border-border-subtle bg-bg-sidebar/55 p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-xs font-medium text-fg-secondary">
                             {t.settings.glassIntensityLabel}
@@ -1019,6 +1042,7 @@ export function SettingsModal() {
                               <button
                                 key={preset.val}
                                 type="button"
+                                data-setting={preset.val === LIQUID_GLASS_INTENSITY ? 'glassLiquid' : undefined}
                                 aria-pressed={active}
                                 onClick={() => {
                                   setGlassSlider(preset.val)
@@ -1041,7 +1065,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Interface Zoom */}
-                  <section className="space-y-2.5 border-t border-border-subtle pt-4">
+                  <section data-setting="zoomLabel" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <div className="text-xs font-semibold text-fg-primary">
@@ -1102,7 +1126,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Customizable Top Navigation Bar */}
-                  <section className="space-y-2.5 border-t border-border-subtle pt-4">
+                  <section data-setting="toolbarCustomLabel" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <div className="text-xs font-semibold text-fg-primary">
@@ -1201,7 +1225,7 @@ export function SettingsModal() {
                     })()}
                   </section>
                   {/* Interface Language */}
-                  <section className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <section data-setting="languageLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-semibold text-fg-primary">
                       {t.settings.languageLabel}
                     </span>
@@ -1227,7 +1251,7 @@ export function SettingsModal() {
                   {/* UI Font Picker & Segmented Size Pills */}
                   <section className="space-y-3 border-t border-border-subtle pt-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                      <div>
+                      <div data-setting="uiFontLabel" tabIndex={-1}>
                         <label className="block text-xs font-semibold text-fg-primary mb-1.5">
                           {t.settings.uiFontLabel}
                         </label>
@@ -1260,7 +1284,7 @@ export function SettingsModal() {
                         />
                       </div>
 
-                      <div>
+                      <div data-setting="uiFontSizeLabel" tabIndex={-1}>
                         <label className="block text-xs font-semibold text-fg-primary mb-1.5">
                           {t.settings.uiFontSizeLabel}
                         </label>
@@ -1291,7 +1315,7 @@ export function SettingsModal() {
                   {/* Code / Diff Monospace Font Picker & Segmented Size Pills */}
                   <section className="space-y-3 border-t border-border-subtle pt-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                      <div>
+                      <div data-setting="monoFontLabel" tabIndex={-1}>
                         <label className="block text-xs font-semibold text-fg-primary mb-1.5">
                           {t.settings.monoFontLabel}
                         </label>
@@ -1323,7 +1347,7 @@ export function SettingsModal() {
                         />
                       </div>
 
-                      <div>
+                      <div data-setting="codeFontSizeLabel" tabIndex={-1}>
                         <label className="block text-xs font-semibold text-fg-primary mb-1.5">
                           {t.settings.codeFontSizeLabel}
                         </label>
@@ -1351,7 +1375,7 @@ export function SettingsModal() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                      <div>
+                      <div data-setting="monoFallbackLabel" tabIndex={-1}>
                         <label className="block text-xs font-semibold text-fg-primary mb-1.5">
                           {t.settings.monoFallbackLabel}
                         </label>
@@ -1396,6 +1420,7 @@ export function SettingsModal() {
                       </span>
                       <button
                         type="button"
+                        data-setting="resetAppearance"
                         onClick={() => void resetAppearance()}
                         className="inline-flex items-center gap-1 text-2xs text-fg-secondary hover:text-accent"
                       >
@@ -1421,7 +1446,7 @@ export function SettingsModal() {
               {/* TAB 2: DIFF & COMMIT */}
               {tab === 'diff' && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-4">
+                  <div data-setting="diffDefaultModeLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.diffDefaultModeLabel}
                     </span>
@@ -1444,7 +1469,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="diffContextLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.diffContextLabel}
                     </span>
@@ -1463,7 +1488,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="tabSizeLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.tabSizeLabel}
                     </span>
@@ -1479,7 +1504,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="commitLimitLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.commitLimitLabel}
                     </span>
@@ -1496,7 +1521,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="defaultCommitActionLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.defaultCommitActionLabel}
                     </span>
@@ -1513,14 +1538,14 @@ export function SettingsModal() {
                   </div>
 
                   <div className="space-y-3 border-t border-border-subtle pt-4">
-                    <div className="flex items-center justify-between gap-4">
+                    <div data-setting="diffWordWrapLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
                       <span className="text-xs text-fg-primary">{t.settings.diffWordWrapLabel}</span>
                       <AppSwitch
                         checked={settings.wordWrap}
                         onCheckedChange={(checked) => void updateSettings({ wordWrap: checked })}
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-4">
+                    <div data-setting="diffCollapseLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
                       <span className="text-xs text-fg-primary">{t.settings.diffCollapseLabel}</span>
                       <AppSwitch
                         checked={settings.collapseUnchanged}
@@ -1529,7 +1554,7 @@ export function SettingsModal() {
                         }
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-4">
+                    <div data-setting="diffWhitespaceLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
                       <span className="text-xs text-fg-primary">
                         {t.settings.diffWhitespaceLabel}
                       </span>
@@ -1548,7 +1573,7 @@ export function SettingsModal() {
               {/* TAB 3: GIT & SYNC */}
               {tab === 'git' && (
                 <div className="space-y-5">
-                  <section className="rounded-lg border border-border-default bg-bg-sidebar/60 p-3.5 space-y-3">
+                  <section data-setting="gitIdentityTitle" tabIndex={-1} className="rounded-lg border border-border-default bg-bg-sidebar/60 p-3.5 space-y-3">
                     <div>
                       <div className="text-xs font-semibold text-fg-primary">
                         {t.settings.gitIdentityTitle}
@@ -1556,7 +1581,7 @@ export function SettingsModal() {
                       <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.gitIdentityDesc}</p>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      <div>
+                      <div data-setting="gitUserName" tabIndex={-1}>
                         <label className="block text-2xs font-medium text-fg-secondary mb-1">
                           {t.settings.gitUserName}
                         </label>
@@ -1567,7 +1592,7 @@ export function SettingsModal() {
                           className="w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 text-xs text-fg-primary focus:border-accent focus:outline-none"
                         />
                       </div>
-                      <div>
+                      <div data-setting="gitUserEmail" tabIndex={-1}>
                         <label className="block text-2xs font-medium text-fg-secondary mb-1">
                           {t.settings.gitUserEmail}
                         </label>
@@ -1592,7 +1617,7 @@ export function SettingsModal() {
                     </div>
                   </section>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="autoFetchLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <div>
                       <div className="text-xs font-medium text-fg-primary">
                         {t.settings.autoFetchLabel}
@@ -1614,7 +1639,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="historyLimitLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.historyLimitLabel}
                     </span>
@@ -1636,7 +1661,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="defaultBranchLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.defaultBranchLabel}
                     </span>
@@ -1648,7 +1673,7 @@ export function SettingsModal() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="repoScanDepthLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <div>
                       <div className="text-xs font-medium text-fg-primary">
                         {t.settings.repoScanDepthLabel}
@@ -1708,6 +1733,8 @@ export function SettingsModal() {
                     return (
                       <section
                         key={item.id}
+                        data-setting={item.id}
+                        tabIndex={-1}
                         className="rounded-lg border border-border-default bg-bg-sidebar/55 p-3.5 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -1773,7 +1800,7 @@ export function SettingsModal() {
                         </div>
 
                         {item.id === 'gitlab' && (
-                          <div className="pt-1">
+                          <div data-setting="forgeGitlabHostsLabel" tabIndex={-1} className="pt-1">
                             <label className="block text-2xs font-medium text-fg-secondary mb-1">
                               {t.settings.forgeGitlabHostsLabel}
                             </label>
@@ -1819,7 +1846,7 @@ export function SettingsModal() {
               {/* TAB 5: GENERAL, WINDOW & SHORTCUTS */}
               {tab === 'general' && (
                 <div className="space-y-5">
-                  <div className="flex items-center justify-between gap-4">
+                  <div data-setting="closeToTrayLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
                     <div>
                       <div className="text-xs font-semibold text-fg-primary">
                         {t.settings.closeToTrayLabel}
@@ -1832,7 +1859,7 @@ export function SettingsModal() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="terminalLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.terminalLabel}
                     </span>
@@ -1853,7 +1880,7 @@ export function SettingsModal() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                  <div data-setting="onboardingRowLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <div>
                       <div className="text-xs font-medium text-fg-primary">
                         {t.settings.onboardingRowLabel}
@@ -1874,7 +1901,7 @@ export function SettingsModal() {
                     </Button>
                   </div>
 
-                  <section className="border-t border-border-subtle pt-4">
+                  <section data-setting="shortcutsTitle" tabIndex={-1} className="border-t border-border-subtle pt-4">
                     <div className="mb-2.5 text-xs font-semibold text-fg-primary">
                       {t.settings.shortcutsTitle}
                     </div>
@@ -1911,7 +1938,7 @@ export function SettingsModal() {
               {tab === 'about' && (
                 <div className="space-y-4">
                   {/* Brand Hero & GitHub Repository Links */}
-                  <section className="rounded-xl border border-border-default bg-bg-sidebar p-4 space-y-3.5">
+                  <section data-setting="aboutLinks" tabIndex={-1} className="rounded-xl border border-border-default bg-bg-sidebar p-4 space-y-3.5">
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-solid text-accent-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ring-1 ring-inset ring-black/10">
@@ -1998,7 +2025,7 @@ export function SettingsModal() {
                   </section>
 
                   {/* Update Checker & Auto-Update Controls */}
-                  <section className="rounded-xl border border-border-default bg-bg-surface p-4 space-y-3.5">
+                  <section data-setting="updateSectionTitle" tabIndex={-1} className="rounded-xl border border-border-default bg-bg-surface p-4 space-y-3.5">
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center gap-2 text-xs font-semibold text-fg-primary">
@@ -2181,7 +2208,7 @@ export function SettingsModal() {
                       </p>
                     )}
 
-                    <div className="flex items-center justify-between gap-4 border-t border-border-subtle pt-3">
+                    <div data-setting="updateAutoCheckLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-3">
                       <div>
                         <div className="text-xs font-medium text-fg-primary">
                           {t.settings.updateAutoCheckLabel}

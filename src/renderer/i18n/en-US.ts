@@ -625,6 +625,9 @@ export const enUS: TranslationSchema = {
     actualSize: 'Actual Size'
   },
   settings: {
+    searchPlaceholder: 'Search settings',
+    searchClear: 'Clear search',
+    searchEmpty: 'No matching settings',
     title: 'Preferences',
     tabAppearance: 'Appearance & Fonts',
     tabDiff: 'Diff & Commit',

@@ -619,6 +619,9 @@ export const zhCN = {
   },
   settings: {
     title: '偏好设置',
+    searchPlaceholder: '搜索设置项',
+    searchClear: '清除搜索',
+    searchEmpty: '没有匹配的设置项',
     tabAppearance: '外观与字体',
     tabDiff: '差异与提交',
     tabGit: 'Git 与同步',

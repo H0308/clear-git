@@ -184,6 +184,19 @@ textarea {
   outline-offset: 1px;
 }
 
+.settings-content [data-setting] {
+  scroll-margin-block: 8px;
+}
+
+.settings-content [data-setting][tabindex="-1"]:focus {
+  outline: none;
+}
+
+.settings-content button[data-setting]:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
 ::selection {
   background-color: color-mix(in srgb, var(--accent) 36%, transparent);
   color: var(--fg-primary);

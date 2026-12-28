@@ -387,7 +387,7 @@ const ProviderCard = memo(function ProviderCard({
             }}
           />
         </div>
-        <label className="space-y-1 min-w-0">
+        <label data-setting="model" tabIndex={-1} className="space-y-1 min-w-0">
           <span className="block text-2xs font-medium text-fg-secondary">{t.ai.model}</span>
           <ModelCombobox
             value={provider.model}
@@ -396,7 +396,7 @@ const ProviderCard = memo(function ProviderCard({
             onCommit={(model) => onChange(provider.id, { model, reasoningEffort: undefined })}
           />
         </label>
-        <label className="space-y-1 min-w-0">
+        <label data-setting="baseUrl" tabIndex={-1} className="space-y-1 min-w-0">
           <span className="block text-2xs font-medium text-fg-secondary">{t.ai.baseUrl}</span>
           <BlurCommitInput
             mono
@@ -438,7 +438,7 @@ const ProviderCard = memo(function ProviderCard({
         <p className="text-2xs text-fg-muted leading-relaxed">{t.ai.compatibleHint}</p>
       )}
 
-      <div className="space-y-1">
+      <div data-setting="apiKey" tabIndex={-1} className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           <span className="text-2xs font-medium text-fg-secondary">{t.ai.apiKey}</span>
           <span
@@ -610,7 +610,7 @@ export function AiSettingsPanel() {
     <div className="space-y-5">
       <p className="text-2xs text-fg-muted leading-relaxed">{t.ai.settingsIntro}</p>
 
-      <div className="flex items-center justify-between gap-4">
+      <div data-setting="enableLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-fg-primary">{t.ai.enableLabel}</div>
           <div className="text-2xs text-fg-muted">{t.ai.enableDesc}</div>
@@ -629,7 +629,7 @@ export function AiSettingsPanel() {
         </p>
       )}
 
-      <section className="space-y-2.5 border-t border-border-subtle pt-4">
+      <section data-setting="providersTitle" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-fg-primary">{t.ai.providersTitle}</span>
           <Button size="xs" onClick={addProvider}>
@@ -658,7 +658,7 @@ export function AiSettingsPanel() {
       </section>
 
       {ai.providers.length > 1 && (
-        <section className="space-y-2.5 border-t border-border-subtle pt-4">
+        <section data-setting="featureTitle" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
           <span className="text-xs font-semibold text-fg-primary">{t.ai.featureTitle}</span>
           {AI_FEATURES.map((feature) => (
             <div key={feature} className="flex items-center justify-between gap-4">
@@ -687,7 +687,7 @@ export function AiSettingsPanel() {
 
       <section className="space-y-2.5 border-t border-border-subtle pt-4">
         <span className="text-xs font-semibold text-fg-primary">{t.ai.privacyTitle}</span>
-        <div className="flex items-center justify-between gap-4">
+        <div data-setting="redactLabel" tabIndex={-1} className="flex items-center justify-between gap-4">
           <div className="min-w-0">
             <div className="text-xs font-medium text-fg-primary">{t.ai.redactLabel}</div>
             <div className="text-2xs text-fg-muted leading-relaxed">{t.ai.redactDesc}</div>
@@ -699,7 +699,7 @@ export function AiSettingsPanel() {
         </div>
       </section>
 
-      <section className="space-y-2.5 border-t border-border-subtle pt-4">
+      <section data-setting="repoTitle" tabIndex={-1} className="space-y-2.5 border-t border-border-subtle pt-4">
         <span className="text-xs font-semibold text-fg-primary">{t.ai.repoTitle}</span>
         {!activeRepoPath || !repoKey ? (
           <p className="text-2xs text-fg-subtle">{t.ai.repoNone}</p>
@@ -724,7 +724,7 @@ export function AiSettingsPanel() {
                 }
               />
             </div>
-            <label className="block space-y-1">
+            <label data-setting="commitPromptLabel" tabIndex={-1} className="block space-y-1">
               <span className="block text-xs font-medium text-fg-primary">
                 {t.ai.commitPromptLabel}
               </span>
