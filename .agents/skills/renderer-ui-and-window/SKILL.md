@@ -15,11 +15,15 @@ description: >-
 
 语义主题令牌（如 `bg-bg-app`、`bg-accent`、`bg-status-deleted` 等）引用的是原始 CSS 自定义属性（`var(--...)`），**不是** RGB 通道三元组。严禁在 CSS 变量颜色后追加 Tailwind 透明度修饰符（例如 `bg-status-deleted/90`），否则浏览器会直接丢弃整条规则。
 
+主题预设与自定义配色由 `src/shared/themes.ts` 与 `src/renderer/utils/appearance.ts` 统一解析并写入根元素变量。新增语义颜色令牌时，须同时覆盖亮暗两套主题并在 `globals.css` 与 `themes.ts` 中保持一致。
+
 原生输入框和文本域的默认键盘焦点轮廓使用 `--accent`。由组件绘制焦点边框时，复用 `focus:border-accent` 或 `focus-within:border-accent`。
 
 ## Radix Portal 与堆叠层级
 
 必须在 `src/renderer/styles/globals.css` 中保留 `#root { position: relative; z-index: 0; }` 与 `[data-radix-popper-content-wrapper] { z-index: 70 !important; }`，确保下拉菜单与右键菜单始终浮于毛玻璃图层之上。
+
+虚拟列表和自定义坐标右键菜单统一复用 `FixedContextMenu`（`src/renderer/components/ui/FixedContextMenu.tsx`），通过 Portal 渲染并在绘制前按未缩放尺寸钳制在视口内，避免在各视图中重复硬编码边界偏移。
 
 ## Windows 无边框窗口与材质
 
@@ -29,7 +33,7 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 液态玻璃是普通磨砂 100% 之后的独立档位，通过 `data-glass='liquid'` 设置反光、透明度和背景滤镜。折射使用渲染页内的 SVG 位移滤镜，只作用于浮层后方的内容。系统要求降低透明度或提高对比度时，该档位使用实色背景。
 
-对话框、弹出面板和上下文菜单使用共享液态玻璃控件样式。保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。
+对话框、弹出面板和上下文菜单使用共享液态玻璃控件样式。保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。`ui-popover-anim` 与 `ui-context-anim` 保持纯透明度淡入（`uiFadeIn`），避免对菜单容器做 `scale` 缩放动画导致文字和图标在入场结束重光栅化时发生轻微偏移。
 
 ## 悬停提示
 
@@ -73,8 +77,15 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 - 变更布局时，以 1140×680 为基准覆盖默认缩放和应用内放大、双侧栏与 AI 助手同时展开、`zh-CN` 和 `en-US` 长文案，以及从窄窗拉宽后的恢复。改动共享工作区时，检查工作区变更、提交历史、项目文件、Reflog、PR、Issue 和 CI/CD。
 - 自动化回归用元素尺寸、可见性和操作结果判定。至少验证 Diff 正文达到该布局要求的可用宽度或已切换为统一视图，助手的关闭和发送按钮可见且在面板内，CI/CD 运行及排队提示没有越过日志内容区。失败时记录页面、窗口尺寸、缩放和布局状态，并附截图。本地构建、启动和测试仍须遵守根 `AGENTS.md` 的授权规则。
 
-## 性能隔离
+## 共享交互与设置索引约定
+
+- 双仓库导航布局：仓库导航同时支持左侧 `RepoRail` 与顶部 `RepoTabs` 两种形态，数据源、下拉菜单项与右键菜单项统一复用 `src/renderer/components/layout/repoNavShared.tsx`，修改仓库导航交互时须确保两种模式一致。
+- 设置项搜索同步：在设置弹窗中新增、重命名或移动设置项时，须在对应控件上标注 `data-setting` 锚点，并同步更新 `src/renderer/components/modals/SettingsSearch.tsx` 中的搜索条目，保证设置搜索与定位跳转可用。
+
+## 性能隔离与视图保活
 
 将高频输入控件（提交表单、搜索栏、评论编辑器、行内编辑器）隔离到 `React.memo` 子组件中，避免打字触发虚拟列表（`@tanstack/react-virtual`）或 `DiffViewer` 重渲染。同时为单行 `<input>` 限制最大长度（如 `maxLength={500}`），防止 Chromium/Skia 单行 GPU 纹理溢出。
 
 项目文件的文本编辑区使用 CodeMirror 6 管理文档、可见行、行号和换行。语法和搜索装饰按可见区域生成。`FilesView` 用 CodeMirror 的不可变 `Text` 保存各标签的草稿，只将行数和未保存状态交给 React 状态。保存、复制和文件预览在读取全文时再转为字符串，磁盘写入继续走已有 IPC 和修改时间校验。
+
+文件视图以及 PR、Issue、CI 页面（`src/renderer/components/forge/forgeViewCache.ts`）通过内存快照保留视图切换状态与筛选条件。切换仓库或文件时须过滤过期异步请求并延迟显示加载提示，避免界面闪烁和跨仓库数据串台。

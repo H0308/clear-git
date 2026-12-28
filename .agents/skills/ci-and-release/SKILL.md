@@ -18,7 +18,7 @@ description: >-
 
 ## 打包与发布约定
 
-- `electron-builder.yml` 配置了 macOS DMG/ZIP 与 Linux AppImage/DEB 打包目标，并将 `node-pty` 保持在 ASAR 归档之外；Linux 发布任务会在打包前重新编译 `node-pty`。
+- `electron-builder.yml` 配置了 macOS DMG/ZIP 与 Linux AppImage/DEB 打包目标，并将 `node-pty` 保持在 ASAR 归档之外；Linux 在 CI 与发布任务中都会重新编译 `node-pty`，macOS 两侧均须为 `node-pty` 的 `spawn-helper` 补加可执行权限（`chmod +x`）。
 - 使用与 `package.json` 版本一致的发布标签 `vX.Y.Z`。发布工作流先根据本地发布说明准备草稿，再构建并上传各平台安装包与自动更新清单，所有构建成功后执行发布。
 
 ## 版本号递增规则
