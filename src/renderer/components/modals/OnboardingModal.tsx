@@ -1,26 +1,30 @@
 import { useEffect, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
-  Archive,
   ArrowLeft,
   ArrowRight,
+  Bot,
   Check,
   Compass,
+  Download,
   FileCode2,
   FileDiff,
   FolderOpen,
   GitBranch,
+  GitMerge,
   Globe,
   Keyboard,
   LayoutPanelLeft,
+  MessageSquare,
   Monitor,
   Moon,
+  Network,
   Plus,
   Settings,
+  ShieldCheck,
   Sparkles,
   Sun,
-  Terminal,
-  Undo2
+  Terminal
 } from 'lucide-react'
 import type { AccentChoice, ThemeMode } from '@shared/settings-types'
 import { getThemePalette } from '@shared/themes'
@@ -32,7 +36,7 @@ import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton
 import { ACCENT_PALETTES, resolveTheme } from '@renderer/utils/appearance'
 import { cn } from '@renderer/utils/cn'
 
-const TOTAL_STEPS = 5
+const TOTAL_STEPS = 6
 
 export function OnboardingModal() {
   const { t, fmt } = useI18n()
@@ -41,6 +45,7 @@ export function OnboardingModal() {
   const settings = useAppStore((s) => s.settings)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const addRepository = useAppStore((s) => s.addRepository)
+  const setCloneModalOpen = useAppStore((s) => s.setCloneModalOpen)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
 
   const [step, setStep] = useState(0)
@@ -114,11 +119,18 @@ export function OnboardingModal() {
       desc: t.onboarding.steps.toolsDesc
     },
     {
+      icon: <Sparkles className="h-5 w-5" />,
+      title: t.onboarding.steps.aiTitle,
+      desc: t.onboarding.steps.aiDesc
+    },
+    {
       icon: <Keyboard className="h-5 w-5" />,
       title: t.onboarding.steps.shortcutsTitle,
       desc: t.onboarding.steps.shortcutsDesc
     }
   ]
+
+  const isTopTabs = (settings.repoNavPosition ?? 'sidebar') === 'tabs'
 
   const current = stepMeta[step]
 
@@ -154,7 +166,7 @@ export function OnboardingModal() {
                     aria-label={meta.title}
                     onClick={() => setStep(idx)}
                     className={cn(
-                      'h-2 rounded-full transition-all duration-150',
+                      'h-2 rounded-full transition-[width,background-color] duration-150',
                       idx === step
                         ? 'w-5 bg-accent'
                         : idx < step
@@ -189,7 +201,7 @@ export function OnboardingModal() {
 
               {/* STEP 0: Welcome & Live Preferences */}
               {step === 0 && (
-                <div className="space-y-3.5 rounded-xl border border-border-default bg-bg-surface p-4">
+                <div className="space-y-3 rounded-xl border border-border-default bg-bg-surface p-3.5">
                   {/* Language */}
                   <div className="flex items-center justify-between gap-4">
                     <span className="text-xs font-medium text-fg-primary">
@@ -287,6 +299,57 @@ export function OnboardingModal() {
                     </div>
                   </div>
 
+                  {/* Repository List Position */}
+                  <div className="space-y-2 border-t border-border-subtle pt-3">
+                    <div className="text-xs font-medium text-fg-primary">
+                      {t.onboarding.steps.welcomeRepoNavLabel}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: 'sidebar', label: t.settings.repoNavSidebar },
+                          { id: 'tabs', label: t.settings.repoNavTabs }
+                        ] as const
+                      ).map((opt) => {
+                        const active = (settings.repoNavPosition ?? 'sidebar') === opt.id
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void updateSettings({ repoNavPosition: opt.id })}
+                            className={cn(
+                              'ui-press flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-medium',
+                              active
+                                ? 'border-accent bg-accent-soft text-accent'
+                                : 'border-border-default bg-bg-app text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
+                            )}
+                          >
+                            {opt.id === 'sidebar' ? (
+                              <div className="flex h-6 w-9 shrink-0 overflow-hidden rounded-[3px] border border-current/35 bg-bg-app">
+                                <div className="flex w-2.5 flex-col gap-[2px] border-r border-current/25 bg-current/10 p-[2px]">
+                                  <div className="h-[2.5px] rounded-[1px] bg-current/45" />
+                                  <div className="h-[2.5px] rounded-[1px] bg-current/25" />
+                                  <div className="h-[2.5px] rounded-[1px] bg-current/25" />
+                                </div>
+                                <div className="flex-1" />
+                              </div>
+                            ) : (
+                              <div className="flex h-6 w-9 shrink-0 flex-col overflow-hidden rounded-[3px] border border-current/35 bg-bg-app">
+                                <div className="flex h-2 items-end gap-[2px] border-b border-current/25 bg-current/10 px-[2px]">
+                                  <div className="h-[4px] w-2 rounded-t-[1px] bg-current/45" />
+                                  <div className="h-[4px] w-2 rounded-t-[1px] bg-current/25" />
+                                  <div className="h-[4px] w-2 rounded-t-[1px] bg-current/25" />
+                                </div>
+                                <div className="flex-1" />
+                              </div>
+                            )}
+                            <span className="truncate">{opt.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
                   {/* Accent Swatches */}
                   <div className="space-y-2 border-t border-border-subtle pt-3">
                     <div className="text-xs font-medium text-fg-primary">
@@ -330,48 +393,85 @@ export function OnboardingModal() {
               {/* STEP 1: Workspace & Multi-Repo */}
               {step === 1 && (
                 <div className="space-y-3">
-                  {/* Visual 3-zone schematic */}
+                  {/* Visual workspace schematic */}
                   <div className="rounded-xl border border-border-default bg-bg-sidebar p-3">
-                    <div className="grid grid-cols-12 gap-2 h-[96px]">
-                      <div className="col-span-3 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="h-4 w-4 rounded bg-accent" />
-                          <span className="h-2 flex-1 rounded bg-border-default" />
+                    {isTopTabs ? (
+                      <div className="flex h-[104px] flex-col gap-2">
+                        <div className="flex h-7 items-center gap-1.5 rounded-lg border border-border-default bg-bg-app px-2">
+                          <span className="h-3.5 w-14 rounded bg-accent-soft border border-accent" />
+                          <span className="h-3.5 w-12 rounded bg-border-subtle" />
+                          <span className="h-3.5 w-12 rounded bg-border-subtle" />
+                          <span className="ml-auto text-[10px] font-semibold text-accent truncate">
+                            {t.onboarding.steps.zoneRailTitle}
+                          </span>
                         </div>
-                        <div className="space-y-1">
-                          <div className="h-2 w-4/5 rounded bg-border-subtle" />
-                          <div className="h-2 w-3/5 rounded bg-border-subtle" />
-                        </div>
-                        <span className="text-[10px] font-semibold text-accent truncate">
-                          {t.onboarding.steps.zoneRailTitle}
-                        </span>
-                      </div>
-                      <div className="col-span-3 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
-                        <div className="space-y-1">
-                          <div className="h-2 w-full rounded bg-accent-soft" />
-                          <div className="h-2 w-3/4 rounded bg-border-subtle" />
-                          <div className="h-2 w-2/3 rounded bg-border-subtle" />
-                        </div>
-                        <span className="text-[10px] font-semibold text-fg-primary truncate">
-                          {t.onboarding.steps.zoneSidebarTitle}
-                        </span>
-                      </div>
-                      <div className="col-span-6 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <div className="h-9 rounded border border-border-subtle bg-bg-sidebar p-1 space-y-1">
-                            <div className="h-1.5 w-3/4 rounded bg-status-deletedBg" />
-                            <div className="h-1.5 w-1/2 rounded bg-border-subtle" />
+                        <div className="grid flex-1 grid-cols-12 gap-2">
+                          <div className="col-span-4 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
+                            <div className="space-y-1">
+                              <div className="h-2 w-full rounded bg-accent-soft" />
+                              <div className="h-2 w-3/4 rounded bg-border-subtle" />
+                            </div>
+                            <span className="text-[10px] font-semibold text-fg-primary truncate">
+                              {t.onboarding.steps.zoneSidebarTitle}
+                            </span>
                           </div>
-                          <div className="h-9 rounded border border-border-subtle bg-bg-sidebar p-1 space-y-1">
-                            <div className="h-1.5 w-4/5 rounded bg-status-addedBg" />
-                            <div className="h-1.5 w-2/3 rounded bg-border-subtle" />
+                          <div className="col-span-8 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div className="h-6 rounded border border-border-subtle bg-bg-sidebar p-1">
+                                <div className="h-1.5 w-3/4 rounded bg-status-deletedBg" />
+                              </div>
+                              <div className="h-6 rounded border border-border-subtle bg-bg-sidebar p-1">
+                                <div className="h-1.5 w-4/5 rounded bg-status-addedBg" />
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-semibold text-fg-primary truncate">
+                              {t.onboarding.steps.zoneCanvasTitle}
+                            </span>
                           </div>
                         </div>
-                        <span className="text-[10px] font-semibold text-fg-primary truncate">
-                          {t.onboarding.steps.zoneCanvasTitle}
-                        </span>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="grid grid-cols-12 gap-2 h-[104px]">
+                        <div className="col-span-3 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="h-4 w-4 rounded bg-accent" />
+                            <span className="h-2 flex-1 rounded bg-border-default" />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="h-2 w-4/5 rounded bg-border-subtle" />
+                            <div className="h-2 w-3/5 rounded bg-border-subtle" />
+                          </div>
+                          <span className="text-[10px] font-semibold text-accent truncate">
+                            {t.onboarding.steps.zoneRailTitle}
+                          </span>
+                        </div>
+                        <div className="col-span-3 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
+                          <div className="space-y-1">
+                            <div className="h-2 w-full rounded bg-accent-soft" />
+                            <div className="h-2 w-3/4 rounded bg-border-subtle" />
+                            <div className="h-2 w-2/3 rounded bg-border-subtle" />
+                          </div>
+                          <span className="text-[10px] font-semibold text-fg-primary truncate">
+                            {t.onboarding.steps.zoneSidebarTitle}
+                          </span>
+                        </div>
+                        <div className="col-span-6 flex flex-col justify-between rounded-lg border border-border-default bg-bg-app p-2">
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div className="h-10 rounded border border-border-subtle bg-bg-sidebar p-1 space-y-1">
+                              <div className="h-1.5 w-3/4 rounded bg-status-deletedBg" />
+                              <div className="h-1.5 w-1/2 rounded bg-border-subtle" />
+                            </div>
+                            <div className="h-10 rounded border border-border-subtle bg-bg-sidebar p-1 space-y-1">
+                              <div className="h-1.5 w-4/5 rounded bg-status-addedBg" />
+                              <div className="h-1.5 w-2/3 rounded bg-border-subtle" />
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-semibold text-fg-primary truncate">
+                            {t.onboarding.steps.zoneCanvasTitle}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -396,8 +496,8 @@ export function OnboardingModal() {
                         key={card.title}
                         className="rounded-xl border border-border-default bg-bg-surface p-3 space-y-1.5"
                       >
-                        <div className="flex items-center gap-2 text-xs font-semibold text-fg-primary">
-                          {card.icon}
+                        <div className="flex items-start gap-2 text-xs font-semibold text-fg-primary">
+                          <span className="flex h-[1lh] shrink-0 items-center">{card.icon}</span>
                           <span>{card.title}</span>
                         </div>
                         <p className="text-2xs leading-relaxed text-fg-muted">{card.desc}</p>
@@ -405,7 +505,17 @@ export function OnboardingModal() {
                     ))}
                   </div>
 
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        finishAndClose()
+                        setCloneModalOpen(true)
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {t.onboarding.steps.quickCloneRepo}
+                    </Button>
                     <Button
                       size="xs"
                       onClick={() => {
@@ -420,7 +530,7 @@ export function OnboardingModal() {
                 </div>
               )}
 
-              {/* STEP 2: Precision Diff & Safe Undo */}
+              {/* STEP 2: Precision Diff, 3-Way Merge & Safe Git */}
               {step === 2 && (
                 <div className="space-y-2.5">
                   {[
@@ -430,12 +540,12 @@ export function OnboardingModal() {
                       desc: t.onboarding.steps.diffCard1Desc
                     },
                     {
-                      icon: <Undo2 className="h-4 w-4 text-status-modified" />,
+                      icon: <GitMerge className="h-4 w-4 text-status-modified" />,
                       title: t.onboarding.steps.diffCard2Title,
                       desc: t.onboarding.steps.diffCard2Desc
                     },
                     {
-                      icon: <Archive className="h-4 w-4 text-status-added" />,
+                      icon: <ShieldCheck className="h-4 w-4 text-status-added" />,
                       title: t.onboarding.steps.diffCard3Title,
                       desc: t.onboarding.steps.diffCard3Desc
                     }
@@ -444,7 +554,7 @@ export function OnboardingModal() {
                       key={item.title}
                       className="flex items-start gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5"
                     >
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-app">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-app">
                         {item.icon}
                       </span>
                       <div className="min-w-0">
@@ -480,7 +590,7 @@ export function OnboardingModal() {
                       key={item.title}
                       className="flex items-start gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5"
                     >
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-app">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-app">
                         {item.icon}
                       </span>
                       <div className="min-w-0">
@@ -505,8 +615,57 @@ export function OnboardingModal() {
                 </div>
               )}
 
-              {/* STEP 4: Shortcuts & Finish */}
+              {/* STEP 4: Optional AI Assistant & Local ACP Agents */}
               {step === 4 && (
+                <div className="space-y-2.5">
+                  {[
+                    {
+                      icon: <Bot className="h-4 w-4 text-accent" />,
+                      title: t.onboarding.steps.aiCard1Title,
+                      desc: t.onboarding.steps.aiCard1Desc
+                    },
+                    {
+                      icon: <MessageSquare className="h-4 w-4 text-status-added" />,
+                      title: t.onboarding.steps.aiCard2Title,
+                      desc: t.onboarding.steps.aiCard2Desc
+                    },
+                    {
+                      icon: <ShieldCheck className="h-4 w-4 text-status-modified" />,
+                      title: t.onboarding.steps.aiCard3Title,
+                      desc: t.onboarding.steps.aiCard3Desc
+                    }
+                  ].map((item) => (
+                    <div
+                      key={item.title}
+                      className="flex items-start gap-3 rounded-xl border border-border-default bg-bg-surface p-3.5"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-bg-app">
+                        {item.icon}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-fg-primary">{item.title}</div>
+                        <p className="mt-1 text-2xs leading-relaxed text-fg-muted">{item.desc}</p>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div className="flex justify-end pt-0.5">
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        finishAndClose()
+                        setSettingsModalOpen(true, 'ai')
+                      }}
+                    >
+                      <Settings className="h-3.5 w-3.5" />
+                      {t.onboarding.steps.openAiConfig}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 5: Shortcuts & Finish */}
+              {step === 5 && (
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {[
@@ -517,6 +676,8 @@ export function OnboardingModal() {
                       { label: t.settings.shortcutFiles, keys: 'Ctrl + 4' },
                       { label: t.settings.shortcutSidebar, keys: 'Ctrl + B' },
                       { label: t.settings.shortcutTerminal, keys: 'Ctrl + `' },
+                      { label: t.settings.shortcutLogs, keys: 'Ctrl + J' },
+                      { label: t.settings.shortcutAssistant, keys: 'Ctrl + Shift + A' },
                       { label: t.settings.shortcutZoom, keys: 'Ctrl + = / - / 0' }
                     ].map((row) => (
                       <div
@@ -532,7 +693,9 @@ export function OnboardingModal() {
                   </div>
 
                   <div className="flex items-start gap-2 rounded-xl border border-border-subtle bg-bg-sidebar px-3.5 py-2.5 text-2xs leading-relaxed text-fg-secondary">
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span className="flex h-[1lh] shrink-0 items-center">
+                      <Sparkles className="h-3.5 w-3.5 text-accent" />
+                    </span>
                     <span>{t.onboarding.steps.reopenTip}</span>
                   </div>
 
@@ -546,6 +709,16 @@ export function OnboardingModal() {
                     >
                       <GitBranch className="h-3.5 w-3.5" />
                       {t.onboarding.steps.openGitConfig}
+                    </Button>
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        finishAndClose()
+                        setSettingsModalOpen(true, 'network')
+                      }}
+                    >
+                      <Network className="h-3.5 w-3.5" />
+                      {t.onboarding.steps.openNetworkConfig}
                     </Button>
                     <Button
                       size="xs"
