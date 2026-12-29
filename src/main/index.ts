@@ -66,10 +66,27 @@ function computeSolidBaseBg(settings: AppSettings): string {
   return resolveWindowBaseColor(settings, isDark)
 }
 
+const MAC_TOOLBAR_HEIGHT = 44
+const MAC_TRAFFIC_LIGHT_X = 14
+const MAC_TRAFFIC_LIGHT_HEIGHT = 14
+
 function clampZoomFactor(value: number | undefined): number {
   const n = Number(value)
   if (!Number.isFinite(n)) return 1
   return Math.min(1.3, Math.max(0.8, Math.round(n * 100) / 100))
+}
+
+function computeMacTrafficLightPosition(zoomFactor: number): { x: number; y: number } {
+  const scaledHeight = MAC_TOOLBAR_HEIGHT * zoomFactor
+  return {
+    x: MAC_TRAFFIC_LIGHT_X,
+    y: Math.max(8, Math.round((scaledHeight - MAC_TRAFFIC_LIGHT_HEIGHT) / 2))
+  }
+}
+
+function syncMacTrafficLightPosition(win: BrowserWindow, zoomFactor: number): void {
+  if (process.platform !== 'darwin' || win.isDestroyed() || win.isFullScreen()) return
+  win.setWindowButtonPosition(computeMacTrafficLightPosition(zoomFactor))
 }
 
 function showAndFocusMainWindow(): void {
@@ -145,7 +162,9 @@ export function applyWindowBackdrop(win: BrowserWindow | null, settings: AppSett
   if (!win || win.isDestroyed()) return
   win.setBackgroundColor(computeSolidBaseBg(settings))
   if (!win.webContents.isDestroyed()) {
-    win.webContents.setZoomFactor(clampZoomFactor(settings.zoomFactor))
+    const zoom = clampZoomFactor(settings.zoomFactor)
+    win.webContents.setZoomFactor(zoom)
+    syncMacTrafficLightPosition(win, zoom)
   }
 }
 
@@ -156,6 +175,7 @@ function createMainWindow(): void {
   const windowIcon = resolveWindowIcon()
 
   const isMac = process.platform === 'darwin'
+  const initialZoom = clampZoomFactor(settings.zoomFactor)
   mainWindow = new BrowserWindow({
     title: 'ClearGit',
     icon: windowIcon,
@@ -166,7 +186,10 @@ function createMainWindow(): void {
     show: false,
     backgroundColor: baseBg,
     ...(isMac
-      ? { titleBarStyle: 'hiddenInset' as const }
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: computeMacTrafficLightPosition(initialZoom)
+        }
       : { frame: false, thickFrame: true }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -181,6 +204,15 @@ function createMainWindow(): void {
   })
   mainWindow.on('unmaximize', () => {
     mainWindow?.webContents.send('event:windowMaximized', false)
+  })
+  mainWindow.on('enter-full-screen', () => {
+    mainWindow?.webContents.send('event:windowFullScreen', true)
+  })
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow?.webContents.send('event:windowFullScreen', false)
+    if (mainWindow && settingsStore) {
+      syncMacTrafficLightPosition(mainWindow, clampZoomFactor(settingsStore.get().zoomFactor))
+    }
   })
 
   if (process.platform === 'win32') {

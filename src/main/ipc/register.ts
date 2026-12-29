@@ -226,6 +226,7 @@ export function registerIpcHandlers(
     getMainWindow()?.close()
   })
   ipcMain.handle('window:isMaximized', () => Boolean(getMainWindow()?.isMaximized()))
+  ipcMain.handle('window:isFullScreen', () => Boolean(getMainWindow()?.isFullScreen()))
 
   // App info & auto-updater
   ipcMain.handle('app:getInfo', () => updaterService.getAppInfo())

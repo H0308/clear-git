@@ -97,6 +97,8 @@ export interface GitDesktopAPI {
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   onWindowMaximizedChange: (listener: (maximized: boolean) => void) => () => void
+  windowIsFullScreen: () => Promise<boolean>
+  onWindowFullScreenChange: (listener: (fullScreen: boolean) => void) => () => void
 
   // App settings & repos
   getAppInfo: () => Promise<AppRuntimeInfo>

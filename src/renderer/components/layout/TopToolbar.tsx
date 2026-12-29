@@ -35,6 +35,9 @@ import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { cn } from '@renderer/utils/cn'
 import { BranchProtectionLock } from './BranchProtection'
 
+const MAC_TRAFFIC_LIGHT_SAFE_INSET = 82
+const DEFAULT_TOOLBAR_PADDING_LEFT = 12
+
 export function TopToolbar({ protectedBranches }: { protectedBranches?: ReadonlySet<string> }) {
   const { t, fmt, locale } = useI18n()
   const settings = useAppStore((s) => s.settings)
@@ -119,13 +122,36 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
     'app-no-drag ui-press inline-flex h-7 items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-2 text-xs font-medium text-fg-secondary hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-fg-secondary'
 
   const [isMaximized, setIsMaximized] = useState(false)
-  const showCustomWindowControls = window.gitDesktop.platform !== 'darwin'
+  const [isFullScreen, setIsFullScreen] = useState(false)
+  const isMac = window.gitDesktop.platform === 'darwin'
+  const showCustomWindowControls = !isMac
 
   useEffect(() => {
     if (!showCustomWindowControls) return
     void window.gitDesktop.windowIsMaximized().then(setIsMaximized)
     return window.gitDesktop.onWindowMaximizedChange(setIsMaximized)
   }, [showCustomWindowControls])
+
+  useEffect(() => {
+    if (!isMac) return
+    if (typeof window.gitDesktop.windowIsFullScreen === 'function') {
+      void window.gitDesktop.windowIsFullScreen().then(setIsFullScreen)
+    }
+    if (typeof window.gitDesktop.onWindowFullScreenChange === 'function') {
+      return window.gitDesktop.onWindowFullScreenChange(setIsFullScreen)
+    }
+    return undefined
+  }, [isMac])
+
+  const rawZoom = Number(settings.zoomFactor)
+  const zoomFactor = Number.isFinite(rawZoom) ? Math.min(1.3, Math.max(0.8, rawZoom)) : 1
+  const macLeftPadding =
+    isMac && !isFullScreen
+      ? Math.max(
+          DEFAULT_TOOLBAR_PADDING_LEFT,
+          Math.ceil(MAC_TRAFFIC_LIGHT_SAFE_INSET / zoomFactor)
+        )
+      : undefined
 
   const isIslands = settings.layoutMode === 'islands'
   const toolbar = settings.toolbarItems ?? DEFAULT_SETTINGS.toolbarItems
@@ -149,8 +175,10 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
 
   return (
     <header
+      style={macLeftPadding !== undefined ? { paddingLeft: `${macLeftPadding}px` } : undefined}
       className={cn(
-        'app-drag flex h-[44px] shrink-0 items-center pl-3 select-none',
+        'app-drag flex h-[44px] shrink-0 items-center select-none',
+        macLeftPadding === undefined && 'pl-3',
         showCustomWindowControls ? 'pr-0' : 'pr-3',
         isIslands ? 'bg-transparent' : 'border-b border-border-subtle bg-bg-app'
       )}

@@ -20,6 +20,12 @@ const api: GitDesktopAPI = {
     ipcRenderer.on('event:windowMaximized', handler)
     return () => ipcRenderer.removeListener('event:windowMaximized', handler)
   },
+  windowIsFullScreen: () => ipcRenderer.invoke('window:isFullScreen'),
+  onWindowFullScreenChange: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, fullScreen: boolean) => listener(fullScreen)
+    ipcRenderer.on('event:windowFullScreen', handler)
+    return () => ipcRenderer.removeListener('event:windowFullScreen', handler)
+  },
 
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   updaterGetState: () => ipcRenderer.invoke('updater:getState'),
