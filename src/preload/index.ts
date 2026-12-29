@@ -110,6 +110,10 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('git:addToGitignore', repoPath, pattern, exactPath),
   resolveConflict: (repoPath, filePath, strategy) =>
     ipcRenderer.invoke('git:resolveConflict', repoPath, filePath, strategy),
+  getConflictContext: (repoPath, filePath) =>
+    ipcRenderer.invoke('git:getConflictContext', repoPath, filePath),
+  saveConflictResolution: (repoPath, filePath, options) =>
+    ipcRenderer.invoke('git:saveConflictResolution', repoPath, filePath, options),
   workflowControl: (repoPath, action) =>
     ipcRenderer.invoke('git:workflowControl', repoPath, action),
 

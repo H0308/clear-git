@@ -12,6 +12,7 @@ import type {
   PushOptions,
   RemoteInfo,
   ResetMode,
+  SaveConflictResolutionOptions,
   TerminalProfileId,
   UndoCommitRequest,
   WorkflowControlAction
@@ -543,6 +544,18 @@ export function registerIpcHandlers(
     'git:resolveConflict',
     (_e, repoPath: string, filePath: string, strategy: ConflictResolutionStrategy) =>
       wrapIpc(() => gitService.resolveConflict(repoPath, filePath, strategy))
+  )
+
+  ipcMain.handle(
+    'git:getConflictContext',
+    (_e, repoPath: string, filePath: string) =>
+      wrapIpc(() => gitService.getConflictContext(repoPath, filePath))
+  )
+
+  ipcMain.handle(
+    'git:saveConflictResolution',
+    (_e, repoPath: string, filePath: string, options: SaveConflictResolutionOptions) =>
+      wrapIpc(() => gitService.saveConflictResolution(repoPath, filePath, options))
   )
 
   ipcMain.handle('git:workflowControl', (_e, repoPath: string, action: WorkflowControlAction) =>

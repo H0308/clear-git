@@ -123,6 +123,45 @@ export interface FileHistoryEntry {
 
 export type ConflictResolutionStrategy = 'ours' | 'theirs'
 
+export type ConflictKind =
+  | 'content'
+  | 'modify-delete'
+  | 'binary'
+  | 'too-large'
+  | 'not-unmerged'
+
+export interface ConflictFileContext {
+  path: string
+  language: string
+  kind: ConflictKind
+  hasBase: boolean
+  hasOurs: boolean
+  hasTheirs: boolean
+  baseContent: string | null
+  oursContent: string | null
+  theirsContent: string | null
+  workingContent: string | null
+  workingExists: boolean
+  workingMtimeMs: number | null
+  eol: '\r\n' | '\n'
+  oursLabel: string
+  theirsLabel: string
+  isRebasing: boolean
+  sizeBytes?: number
+}
+
+export interface SaveConflictResolutionOptions {
+  content: string
+  expectedMtimeMs?: number | null
+  force?: boolean
+  stage?: boolean
+}
+
+export interface SaveConflictResolutionResult {
+  mtimeMs: number
+  staged: boolean
+}
+
 export type WorkflowControlAction =
   | 'merge-abort'
   | 'merge-continue'

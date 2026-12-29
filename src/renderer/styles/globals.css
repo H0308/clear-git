@@ -618,6 +618,57 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
+.merge-pane-container {
+  container-type: inline-size;
+  container-name: merge-pane;
+}
+
+@container merge-pane (max-width: 640px) {
+  .merge-meta-pill,
+  .merge-toggle-label,
+  .merge-side-btn-label {
+    display: none;
+  }
+}
+
+@container merge-pane (max-width: 480px) {
+  .merge-mode-label,
+  .merge-action-label,
+  .merge-ref-pill {
+    display: none;
+  }
+}
+
+.merge-result-line-unresolved {
+  background-color: var(--status-conflict-bg);
+}
+
+.merge-result-line-ours {
+  background-color: var(--status-added-bg);
+}
+
+.merge-result-line-theirs {
+  background-color: var(--status-renamed-bg);
+}
+
+.merge-result-line-both {
+  background-color: var(--accent-soft);
+}
+
+.merge-result-line-manual {
+  background-color: var(--status-modified-bg);
+}
+
+.merge-result-line-active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.merge-result-line-marker {
+  background-color: var(--status-conflict-bg);
+  color: var(--status-conflict);
+  font-weight: 600;
+}
+
 .forge-view-container {
   container-type: inline-size;
   container-name: forge-view;

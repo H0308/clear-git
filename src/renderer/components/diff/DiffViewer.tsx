@@ -33,6 +33,7 @@ interface DiffViewerProps {
   staged?: boolean
   untracked?: boolean
   emptyHint?: string
+  extraHeaderActions?: React.ReactNode
   onHunkAction?: (action: 'stage' | 'unstage' | 'discard', hunkIndex: number) => void
   onLinesAction?: (action: 'stage' | 'unstage' | 'discard', hunkGroups: Array<{ hunkIndex: number; lineIds: string[] }>) => void
 }
@@ -166,6 +167,7 @@ export const DiffViewer = React.memo(function DiffViewer({
   staged = false,
   untracked = false,
   emptyHint,
+  extraHeaderActions,
   onHunkAction,
   onLinesAction
 }: DiffViewerProps) {
@@ -574,6 +576,7 @@ export const DiffViewer = React.memo(function DiffViewer({
             />
           )}
           <OpenWorkingFileButton path={diff.path} />
+          {extraHeaderActions}
           {/* Split / Unified switcher */}
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5">
             <button

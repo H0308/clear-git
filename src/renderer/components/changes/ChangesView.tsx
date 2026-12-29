@@ -17,6 +17,7 @@ import {
   FileCode2,
   FolderOpen,
   GitCommitHorizontal,
+  GitMerge,
   Loader2,
   Minus,
   Play,
@@ -37,6 +38,7 @@ import { AppCheckbox, Button, StatusBadge } from '@renderer/components/ui/primit
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
+import { ThreeWayMergeEditor } from '@renderer/components/diff/ThreeWayMergeEditor'
 import { cn, splitFilePath } from '@renderer/utils/cn'
 import { MAX_COMMIT_BODY_LEN, MAX_COMMIT_SUMMARY_LEN, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
 import { parseCommitMessage, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
@@ -819,6 +821,17 @@ export function ChangesView() {
     return [...status.conflicted, ...status.unstaged, ...status.untracked]
   }, [status])
 
+  const selectedConflictedFile = useMemo(() => {
+    if (!status || !selectedChange || selectedChange.staged) return null
+    return status.conflicted.find((f) => f.path === selectedChange.path) ?? null
+  }, [status, selectedChange])
+
+  const [conflictViewMode, setConflictViewMode] = useState<'merge' | 'diff'>('merge')
+
+  useEffect(() => {
+    setConflictViewMode('merge')
+  }, [repoPath, selectedConflictedFile?.path])
+
   const stagedList = status?.staged ?? []
 
   if (!repoPath || !status) {
@@ -1255,21 +1268,42 @@ export function ChangesView() {
         className={isIslands ? 'w-2 island-handle island-handle-h' : 'w-[1px]'}
       />
 
-      {/* Right column: Modern Diff Viewer */}
+      {/* Right column: Three-Way Merge Editor (for conflicted files) or Modern Diff Viewer */}
       <Panel
         defaultSize={66}
         minSize={diffPane.minSize}
         className={cn('min-w-0', isIslands && 'island-card bg-bg-app')}
       >
-        <DiffViewer
-          diff={activeDiff}
-          loading={diffLoading}
-          interactive={Boolean(selectedChange)}
-          staged={Boolean(selectedChange?.staged)}
-          untracked={Boolean(selectedChange?.untracked)}
-          onHunkAction={handleHunkAction}
-          onLinesAction={handleLinesAction}
-        />
+        {selectedConflictedFile && conflictViewMode === 'merge' ? (
+          <ThreeWayMergeEditor
+            repoPath={repoPath}
+            filePath={selectedConflictedFile.path}
+            onSwitchToDiff={() => setConflictViewMode('diff')}
+          />
+        ) : (
+          <DiffViewer
+            diff={activeDiff}
+            loading={diffLoading}
+            interactive={Boolean(selectedChange)}
+            staged={Boolean(selectedChange?.staged)}
+            untracked={Boolean(selectedChange?.untracked)}
+            extraHeaderActions={
+              selectedConflictedFile ? (
+                <button
+                  type="button"
+                  title={t.merge.modeThreeWay}
+                  onClick={() => setConflictViewMode('merge')}
+                  className="ui-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-border-default bg-bg-app px-2 text-[11px] font-medium text-fg-secondary transition-colors hover:bg-bg-hover hover:text-fg-primary"
+                >
+                  <GitMerge className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                  <span className="diff-mode-label">{t.merge.modeThreeWay}</span>
+                </button>
+              ) : undefined
+            }
+            onHunkAction={handleHunkAction}
+            onLinesAction={handleLinesAction}
+          />
+        )}
       </Panel>
     </PanelGroup>
     </div>

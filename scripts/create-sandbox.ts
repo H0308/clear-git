@@ -8,6 +8,7 @@ const DEMO_APP = join(SANDBOX_ROOT, 'demo-app')
 const DEMO_WORKTREE = join(SANDBOX_ROOT, 'demo-worktree')
 const DEMO_WORKTREE_STALE = join(SANDBOX_ROOT, 'demo-worktree-stale')
 const DOCS_KIT = join(SANDBOX_ROOT, 'docs-kit')
+const MERGE_LAB = join(SANDBOX_ROOT, 'merge-lab')
 
 function git(cwd: string, args: string[], envExtra?: Record<string, string>): string {
   return execFileSync('git', args, {
@@ -23,6 +24,15 @@ function git(cwd: string, args: string[], envExtra?: Record<string, string>): st
       ...envExtra
     }
   }).trim()
+}
+
+function gitAllowConflict(cwd: string, args: string[], envExtra?: Record<string, string>): void {
+  try {
+    git(cwd, args, envExtra)
+  } catch (err) {
+    const status = (err as { status?: number })?.status
+    if (status !== 1) throw err
+  }
 }
 
 function write(base: string, rel: string, content: string | Buffer): void {
@@ -591,11 +601,222 @@ function createSandbox(): void {
   git(DOCS_KIT, ['commit', '-m', 'docs: 初始化文档仓库'])
   write(DOCS_KIT, 'guide/快速开始.md', '# 快速开始\n\n欢迎使用 Git Desktop。\n\n## 快捷键\n- Ctrl+K 打开命令面板\n')
 
+  // 4. Dedicated three-way merge conflict lab (opens directly in active merge conflict state)
+  mkdirSync(MERGE_LAB, { recursive: true })
+  git(MERGE_LAB, ['init', '-b', 'main'])
+  git(MERGE_LAB, ['config', 'user.name', '林澈'])
+  git(MERGE_LAB, ['config', 'user.email', 'linche@example.com'])
+  git(MERGE_LAB, ['config', 'core.quotepath', 'false'])
+
+  // Base commit shared by main and feature/three-way-incoming
+  write(
+    MERGE_LAB,
+    'README.md',
+    '# Merge Lab 三方合并冲突沙盒\n\n此仓库默认处于合并冲突状态，可直接体验上二下一三方合并视图。\n'
+  )
+  write(
+    MERGE_LAB,
+    'src/scheduler.ts',
+    [
+      'export interface SchedulerOptions {',
+      '  maxRetries: number',
+      '  timeoutMs: number',
+      '  backoffFactor: number',
+      '}',
+      '',
+      'export const defaultSchedulerOptions: SchedulerOptions = {',
+      '  maxRetries: 3,',
+      '  timeoutMs: 10000,',
+      '  backoffFactor: 1.5',
+      '}',
+      '',
+      'export function computeBackoff(attempt: number, factor: number): number {',
+      '  return Math.round(500 * Math.pow(factor, attempt))',
+      '}',
+      '',
+      'export function describeJob(id: string): string {',
+      '  return `job:${id}`',
+      '}',
+      '',
+      'export function runBatch(items: string[]): string[] {',
+      '  return items.map((item) => item.trim())',
+      '}',
+      '',
+      'export function isEmptyBatch(items: string[]): boolean {',
+      '  return items.length === 0',
+      '}',
+      '',
+      'export function legacyCleanup(ids: string[]): number {',
+      '  return ids.length',
+      '}',
+      '',
+      'export const SCHEDULER_VERSION = 1',
+      ''
+    ].join('\n')
+  )
+  write(
+    MERGE_LAB,
+    'src/legacy-adapter.ts',
+    [
+      'export function adaptLegacyPayload(raw: string): string {',
+      '  return raw.trim()',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(MERGE_LAB, ['add', '.'])
+  git(
+    MERGE_LAB,
+    ['commit', '-m', 'chore: 初始化三方合并测试基线'],
+    { GIT_AUTHOR_DATE: '2026-12-25T10:00:00+08:00', GIT_COMMITTER_DATE: '2026-12-25T10:00:00+08:00' }
+  )
+
+  // Incoming branch: edits 3 regions in scheduler.ts (plus 1 theirs-only edit), adds 中文清单 & binary banner, deletes legacy-adapter
+  git(MERGE_LAB, ['checkout', '-b', 'feature/three-way-incoming'])
+  write(
+    MERGE_LAB,
+    'src/scheduler.ts',
+    [
+      'export interface SchedulerOptions {',
+      '  maxRetries: number',
+      '  timeoutMs: number',
+      '  backoffFactor: number',
+      '}',
+      '',
+      'export const defaultSchedulerOptions: SchedulerOptions = {',
+      '  maxRetries: 4,',
+      '  timeoutMs: 8000,',
+      '  backoffFactor: 1.25',
+      '}',
+      '',
+      'export function computeBackoff(attempt: number, factor: number): number {',
+      '  return Math.round(500 * Math.pow(factor, attempt))',
+      '}',
+      '',
+      'export function describeJob(id: string): string {',
+      '  return `task#${id}`',
+      '}',
+      '',
+      'export function runBatch(items: string[]): string[] {',
+      '  return Array.from(new Set(items.map((item) => item.trim())))',
+      '}',
+      '',
+      'export function isEmptyBatch(items: string[]): boolean {',
+      '  return items.length === 0',
+      '}',
+      '',
+      'export function legacyCleanup(ids: string[]): number {',
+      '  return ids.filter(Boolean).length',
+      '}',
+      '',
+      'export const SCHEDULER_VERSION = 1',
+      ''
+    ].join('\n')
+  )
+  write(
+    MERGE_LAB,
+    'docs/发布清单.md',
+    [
+      '# 发布清单',
+      '',
+      '- 检查版本号与变更日志',
+      '- 验证三方合并冲突视图交互',
+      '- 核对中英文词典键一致性',
+      ''
+    ].join('\n')
+  )
+  write(MERGE_LAB, 'assets/banner.png', GREEN_PNG)
+  git(MERGE_LAB, ['rm', 'src/legacy-adapter.ts'])
+  git(MERGE_LAB, ['add', '-A'])
+  git(
+    MERGE_LAB,
+    ['commit', '-m', 'feat(merge-lab): 传入分支调整调度策略并移除旧适配器'],
+    {
+      GIT_AUTHOR_NAME: '陈曦',
+      GIT_AUTHOR_EMAIL: 'chenxi@example.com',
+      GIT_AUTHOR_DATE: '2026-12-26T11:00:00+08:00',
+      GIT_COMMITTER_DATE: '2026-12-26T11:00:00+08:00'
+    }
+  )
+
+  // Main branch (Ours): edits conflicting regions + 1 ours-only edit + deletes legacyCleanup, adds conflicting 中文清单 & binary banner, updates legacy-adapter
+  git(MERGE_LAB, ['checkout', 'main'])
+  write(
+    MERGE_LAB,
+    'src/scheduler.ts',
+    [
+      'export interface SchedulerOptions {',
+      '  maxRetries: number',
+      '  timeoutMs: number',
+      '  backoffFactor: number',
+      '}',
+      '',
+      'export const defaultSchedulerOptions: SchedulerOptions = {',
+      '  maxRetries: 5,',
+      '  timeoutMs: 15000,',
+      '  backoffFactor: 2',
+      '}',
+      '',
+      'export function computeBackoff(attempt: number, factor: number): number {',
+      '  if (attempt <= 0) return 500',
+      '  return Math.round(500 * Math.pow(factor, attempt))',
+      '}',
+      '',
+      'export function describeJob(id: string): string {',
+      '  return `job:${id}`',
+      '}',
+      '',
+      'export function runBatch(items: string[]): string[] {',
+      '  return items.map((item) => item.trim()).filter(Boolean)',
+      '}',
+      '',
+      'export function isEmptyBatch(items: string[]): boolean {',
+      '  return items.length === 0',
+      '}',
+      '',
+      'export const SCHEDULER_VERSION = 1',
+      ''
+    ].join('\n')
+  )
+  write(
+    MERGE_LAB,
+    'docs/发布清单.md',
+    [
+      '# 发布清单',
+      '',
+      '- 检查版本号与变更日志',
+      '- 验证 Windows 打包产物与签名',
+      '- 核对亮暗主题与磨砂材质',
+      ''
+    ].join('\n')
+  )
+  write(MERGE_LAB, 'assets/banner.png', BLUE_PNG)
+  write(
+    MERGE_LAB,
+    'src/legacy-adapter.ts',
+    [
+      'export function adaptLegacyPayload(raw: string): string {',
+      '  return raw.trim().toLowerCase()',
+      '}',
+      ''
+    ].join('\n')
+  )
+  git(MERGE_LAB, ['add', '-A'])
+  git(
+    MERGE_LAB,
+    ['commit', '-m', 'refactor(merge-lab): 主干优化调度参数并保留旧适配器'],
+    { GIT_AUTHOR_DATE: '2026-12-26T15:30:00+08:00', GIT_COMMITTER_DATE: '2026-12-26T15:30:00+08:00' }
+  )
+
+  // Trigger merge to leave MERGE_LAB directly in an active 4-file conflict state
+  gitAllowConflict(MERGE_LAB, ['merge', 'feature/three-way-incoming'])
+
   console.log('Sandbox repositories created successfully:')
   console.log(' - Remote:', REMOTE_DEMO)
   console.log(' - Demo App:', DEMO_APP)
   console.log(' - Demo Worktree:', DEMO_WORKTREE)
   console.log(' - Docs Kit:', DOCS_KIT)
+  console.log(' - Merge Lab (active 3-way conflicts):', MERGE_LAB)
 }
 
 createSandbox()

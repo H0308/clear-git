@@ -11,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { classifyGitError } from '../../shared/error-codes'
 import type {
   BranchInfo,
@@ -20,6 +20,7 @@ import type {
   CommitNode,
   CommitQueryOptions,
   CommitResult,
+  ConflictFileContext,
   ConflictResolutionStrategy,
   FileDiff,
   FileHistoryEntry,
@@ -36,6 +37,8 @@ import type {
   RepoStatus,
   RepoSummary,
   ResetMode,
+  SaveConflictResolutionOptions,
+  SaveConflictResolutionResult,
   StashEntry,
   TagInfo,
   UndoCommitRequest,
@@ -48,6 +51,7 @@ import { RepoTaskScheduler } from './scheduler'
 import { parsePorcelainV2Status } from './parsers/status'
 import {
   buildUntrackedFileDiff,
+  detectLanguage,
   getImageMime,
   isImageFile,
   parseUnifiedDiff
@@ -68,6 +72,14 @@ function isFullOid(value: string): boolean {
 
 function sha256Hex(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
+}
+
+function looksBinaryBuffer(buf: Buffer): boolean {
+  const checkLen = Math.min(buf.length, 8192)
+  for (let i = 0; i < checkLen; i += 1) {
+    if (buf[i] === 0) return true
+  }
+  return false
 }
 
 function withLiteralPathspecs(args: string[]): string[] {
@@ -670,9 +682,39 @@ export class GitService {
         }
       }
 
+      const normalizedPath = filePath.replace(/\\/g, '/')
+      const unmergedStages = new Set<'1' | '2' | '3'>()
+      if (!staged) {
+        const stagesRes = await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['ls-files', '-u', '-z', '--', normalizedPath]),
+          isWrite: false,
+          skipLog: true,
+          allowNonZeroExit: true
+        })
+        for (const entry of stagesRes.stdout.split('\0')) {
+          if (!entry) continue
+          const tabIdx = entry.indexOf('\t')
+          if (tabIdx <= 0) continue
+          if (entry.slice(tabIdx + 1) !== normalizedPath) continue
+          const meta = entry.slice(0, tabIdx).trim().split(/\s+/)
+          const stage = meta[2]
+          if (stage === '1' || stage === '2' || stage === '3') {
+            unmergedStages.add(stage)
+          }
+        }
+      }
+      const isUnmerged = unmergedStages.size > 0
+
       const clampedContext = Math.max(1, contextLines)
       const args = withLiteralPathspecs(['diff', `--unified=${clampedContext}`, '--no-color'])
-      if (staged) args.push('--cached')
+      if (staged) {
+        args.push('--cached')
+      } else if (isUnmerged) {
+        if (unmergedStages.has('2')) args.push('--ours')
+        else if (unmergedStages.has('3')) args.push('--theirs')
+        else args.push('--base')
+      }
       if (ignoreWhitespace) args.push('-w')
       args.push('--', filePath)
 
@@ -684,7 +726,8 @@ export class GitService {
       })
       assertNotTruncated(res, 'git diff')
 
-      const diff = parseUnifiedDiff(res.stdout, filePath)
+      const diff = parseUnifiedDiff(res.stdout, filePath, isUnmerged ? 'unmerged' : 'modified')
+      if (isUnmerged) diff.status = 'unmerged'
       diff.rawDiffHash = sha256Hex(res.stdout)
       diff.contextLines = clampedContext
       diff.ignoreWhitespace = ignoreWhitespace
@@ -692,7 +735,15 @@ export class GitService {
       // Populate image previews when comparing image files
       if (diff.isImage) {
         const mime = getImageMime(filePath)
-        const oldRef = staged ? `HEAD:${filePath}` : `:${filePath}`
+        const oldRef = staged
+          ? `HEAD:${filePath}`
+          : isUnmerged
+            ? unmergedStages.has('2')
+              ? `:2:${normalizedPath}`
+              : unmergedStages.has('3')
+                ? `:3:${normalizedPath}`
+                : `:1:${normalizedPath}`
+            : `:${filePath}`
         const oldBuf = await this.execPreviewBuffer(repoPath, ['show', oldRef])
         if (oldBuf && oldBuf.length > 0) {
           diff.oldImageDataUrl = `data:${mime};base64,${oldBuf.toString('base64')}`
@@ -2176,6 +2227,376 @@ export class GitService {
         isWrite: true
       })
     })
+  }
+
+  private async resolveConflictSideLabels(
+    repoPath: string,
+    status: RepoStatus
+  ): Promise<{ oursLabel: string; theirsLabel: string }> {
+    const shortRev = async (ref: string): Promise<string | null> => {
+      const res = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--short', ref],
+        isWrite: false,
+        skipLog: true,
+        allowNonZeroExit: true
+      })
+      return res.exitCode === 0 ? res.stdout.trim() || null : null
+    }
+
+    const readGitFile = async (relGitPath: string): Promise<string | null> => {
+      const pathRes = await this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--git-path', relGitPath],
+        isWrite: false,
+        skipLog: true,
+        allowNonZeroExit: true
+      })
+      if (pathRes.exitCode !== 0 || !pathRes.stdout.trim()) return null
+      const fullPath = resolve(repoPath, pathRes.stdout.trim())
+      if (!existsSync(fullPath)) return null
+      try {
+        return readFileSync(fullPath, 'utf-8').trim()
+      } catch {
+        return null
+      }
+    }
+
+    const headLabel = status.branch || (await shortRev('HEAD')) || 'HEAD'
+
+    if (status.isRebasing) {
+      const headNameRaw =
+        (await readGitFile('rebase-merge/head-name')) ||
+        (await readGitFile('rebase-apply/head-name'))
+      const rebasedBranch = headNameRaw?.replace(/^refs\/heads\//, '') || null
+      const rebaseHead = await shortRev('REBASE_HEAD')
+      const theirsLabel =
+        rebasedBranch && rebaseHead
+          ? `${rebasedBranch} (${rebaseHead})`
+          : rebasedBranch || rebaseHead || 'Rebased'
+      return {
+        oursLabel: headLabel,
+        theirsLabel
+      }
+    }
+
+    if (status.isMerging) {
+      const mergeMsg = await readGitFile('MERGE_MSG')
+      const firstLine = mergeMsg?.split(/\r?\n/)[0]?.trim() || ''
+      const branchMatch =
+        /^Merge (?:remote-tracking )?branch '([^']+)'/.exec(firstLine) ||
+        /^Merge tag '([^']+)'/.exec(firstLine) ||
+        /^Merge pull request (#\d+)/.exec(firstLine)
+      const mergeHead = await shortRev('MERGE_HEAD')
+      return {
+        oursLabel: headLabel,
+        theirsLabel: branchMatch?.[1] || mergeHead || 'Incoming'
+      }
+    }
+
+    if (status.isCherryPicking) {
+      const cpHead = await shortRev('CHERRY_PICK_HEAD')
+      return {
+        oursLabel: headLabel,
+        theirsLabel: cpHead ? `cherry-pick ${cpHead}` : 'Cherry-pick'
+      }
+    }
+
+    if (status.isReverting) {
+      const revHead = await shortRev('REVERT_HEAD')
+      return {
+        oursLabel: headLabel,
+        theirsLabel: revHead ? `revert ${revHead}` : 'Revert'
+      }
+    }
+
+    return {
+      oursLabel: headLabel,
+      theirsLabel: 'Incoming'
+    }
+  }
+
+  async getConflictContext(repoPath: string, filePath: string): Promise<ConflictFileContext> {
+    return this.scheduler.runRead(repoPath, async () => {
+      const normalizedPath = filePath.replace(/\\/g, '/')
+      const language = detectLanguage(normalizedPath)
+      const [status, stagesRes] = await Promise.all([
+        this.readStatusDirect(repoPath, true),
+        this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['ls-files', '-u', '-z', '--', normalizedPath]),
+          isWrite: false,
+          skipLog: true,
+          allowNonZeroExit: true
+        })
+      ])
+
+      const { oursLabel, theirsLabel } = await this.resolveConflictSideLabels(repoPath, status)
+      const stages = new Map<'1' | '2' | '3', { mode: string; oid: string }>()
+      for (const entry of stagesRes.stdout.split('\0')) {
+        if (!entry) continue
+        const tabIdx = entry.indexOf('\t')
+        if (tabIdx <= 0) continue
+        const entryPath = entry.slice(tabIdx + 1)
+        if (entryPath !== normalizedPath) continue
+        const meta = entry.slice(0, tabIdx).trim().split(/\s+/)
+        const stage = meta[2]
+        if ((stage === '1' || stage === '2' || stage === '3') && meta[1]) {
+          stages.set(stage, { mode: meta[0], oid: meta[1] })
+        }
+      }
+
+      const absPath = resolveSafeRepoPath(repoPath, normalizedPath, {
+        allowRoot: false,
+        allowGitDir: false,
+        followFinalSymlink: true
+      })
+
+      let workingExists = false
+      let workingMtimeMs: number | null = null
+      let workingSize = 0
+      try {
+        const st = statSync(absPath)
+        if (st.isFile()) {
+          workingExists = true
+          workingMtimeMs = st.mtimeMs
+          workingSize = st.size
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          throw err
+        }
+      }
+
+      const hasBase = stages.has('1')
+      const hasOurs = stages.has('2')
+      const hasTheirs = stages.has('3')
+
+      if (workingExists && workingSize > MAX_TEXT_DIFF_BYTES) {
+        return {
+          path: normalizedPath,
+          language,
+          kind: 'too-large',
+          hasBase,
+          hasOurs,
+          hasTheirs,
+          baseContent: null,
+          oursContent: null,
+          theirsContent: null,
+          workingContent: null,
+          workingExists,
+          workingMtimeMs,
+          eol: '\n',
+          oursLabel,
+          theirsLabel,
+          isRebasing: status.isRebasing,
+          sizeBytes: workingSize
+        }
+      }
+
+      if (stages.size === 0) {
+        let workingContent: string | null = null
+        let eol: '\r\n' | '\n' = '\n'
+        if (workingExists) {
+          const buf = readFileSync(absPath)
+          if (!looksBinaryBuffer(buf)) {
+            workingContent = buf.toString('utf-8')
+            if (workingContent.includes('\r\n')) eol = '\r\n'
+          }
+        }
+        return {
+          path: normalizedPath,
+          language,
+          kind: 'not-unmerged',
+          hasBase: false,
+          hasOurs: false,
+          hasTheirs: false,
+          baseContent: null,
+          oursContent: null,
+          theirsContent: null,
+          workingContent,
+          workingExists,
+          workingMtimeMs,
+          eol,
+          oursLabel,
+          theirsLabel,
+          isRebasing: status.isRebasing
+        }
+      }
+
+      // Check blob sizes before pulling content into memory
+      const stageKeys: Array<'1' | '2' | '3'> = ['1', '2', '3']
+      const stageSizes = await Promise.all(
+        stageKeys.map(async (key) => {
+          const info = stages.get(key)
+          if (!info) return 0
+          const sizeRes = await this.executor.exec({
+            cwd: repoPath,
+            args: ['cat-file', '-s', info.oid],
+            isWrite: false,
+            skipLog: true,
+            allowNonZeroExit: true
+          })
+          return sizeRes.exitCode === 0 ? Number.parseInt(sizeRes.stdout.trim(), 10) || 0 : 0
+        })
+      )
+      const maxStageSize = Math.max(...stageSizes)
+      if (maxStageSize > MAX_TEXT_DIFF_BYTES) {
+        return {
+          path: normalizedPath,
+          language,
+          kind: 'too-large',
+          hasBase,
+          hasOurs,
+          hasTheirs,
+          baseContent: null,
+          oursContent: null,
+          theirsContent: null,
+          workingContent: null,
+          workingExists,
+          workingMtimeMs,
+          eol: '\n',
+          oursLabel,
+          theirsLabel,
+          isRebasing: status.isRebasing,
+          sizeBytes: maxStageSize
+        }
+      }
+
+      const [baseBuf, oursBuf, theirsBuf] = await Promise.all(
+        stageKeys.map(async (key) => {
+          const info = stages.get(key)
+          if (!info) return null
+          return this.executor.execBuffer(repoPath, ['cat-file', '-p', info.oid])
+        })
+      )
+      const workingBuf = workingExists ? readFileSync(absPath) : null
+
+      if (
+        (baseBuf && looksBinaryBuffer(baseBuf)) ||
+        (oursBuf && looksBinaryBuffer(oursBuf)) ||
+        (theirsBuf && looksBinaryBuffer(theirsBuf)) ||
+        (workingBuf && looksBinaryBuffer(workingBuf))
+      ) {
+        return {
+          path: normalizedPath,
+          language,
+          kind: 'binary',
+          hasBase,
+          hasOurs,
+          hasTheirs,
+          baseContent: null,
+          oursContent: null,
+          theirsContent: null,
+          workingContent: null,
+          workingExists,
+          workingMtimeMs,
+          eol: '\n',
+          oursLabel,
+          theirsLabel,
+          isRebasing: status.isRebasing
+        }
+      }
+
+      const baseContent = baseBuf ? baseBuf.toString('utf-8') : null
+      const oursContent = oursBuf ? oursBuf.toString('utf-8') : null
+      const theirsContent = theirsBuf ? theirsBuf.toString('utf-8') : null
+      const workingContent = workingBuf ? workingBuf.toString('utf-8') : null
+
+      const eol: '\r\n' | '\n' =
+        workingContent?.includes('\r\n') ||
+        oursContent?.includes('\r\n') ||
+        theirsContent?.includes('\r\n')
+          ? '\r\n'
+          : '\n'
+
+      return {
+        path: normalizedPath,
+        language,
+        kind: hasOurs && hasTheirs ? 'content' : 'modify-delete',
+        hasBase,
+        hasOurs,
+        hasTheirs,
+        baseContent,
+        oursContent,
+        theirsContent,
+        workingContent,
+        workingExists,
+        workingMtimeMs,
+        eol,
+        oursLabel,
+        theirsLabel,
+        isRebasing: status.isRebasing
+      }
+    })
+  }
+
+  async saveConflictResolution(
+    repoPath: string,
+    filePath: string,
+    options: SaveConflictResolutionOptions
+  ): Promise<SaveConflictResolutionResult> {
+    const normalizedPath = filePath.replace(/\\/g, '/')
+    return this.scheduler.runWrite(
+      repoPath,
+      options.stage ? `保存并解决冲突 ${normalizedPath}` : `保存冲突文件 ${normalizedPath}`,
+      async () => {
+        const absPath = resolveSafeRepoPath(repoPath, normalizedPath, {
+          allowRoot: false,
+          allowGitDir: false,
+          followFinalSymlink: true
+        })
+
+        if (!options.force && options.expectedMtimeMs !== undefined) {
+          if (options.expectedMtimeMs === null) {
+            if (existsSync(absPath)) {
+              throw new Error(`FS_EXTERNAL_CONFLICT:${basename(absPath)}`)
+            }
+          } else {
+            try {
+              const existing = statSync(absPath)
+              if (Math.abs(existing.mtimeMs - options.expectedMtimeMs) > 2) {
+                throw new Error(`FS_EXTERNAL_CONFLICT:${basename(absPath)}`)
+              }
+            } catch (err) {
+              if (err instanceof Error && err.message.startsWith('FS_EXTERNAL_')) {
+                throw err
+              }
+              if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+                throw new Error(`FS_EXTERNAL_DELETED:${basename(absPath)}`)
+              }
+              throw err
+            }
+          }
+        }
+
+        const parentRel = relative(resolve(repoPath), dirname(absPath)).split(sep).join('/')
+        if (parentRel && parentRel !== '.') {
+          resolveSafeRepoPath(repoPath, parentRel, {
+            allowRoot: false,
+            allowGitDir: false,
+            followFinalSymlink: true
+          })
+          mkdirSync(dirname(absPath), { recursive: true })
+        }
+
+        writeFileSync(absPath, options.content, 'utf-8')
+        const nextStat = statSync(absPath)
+
+        if (options.stage) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: withLiteralPathspecs(['add', '--', normalizedPath]),
+            isWrite: true
+          })
+        }
+
+        return {
+          mtimeMs: nextStat.mtimeMs,
+          staged: Boolean(options.stage)
+        }
+      }
+    )
   }
 
   async workflowControl(repoPath: string, action: WorkflowControlAction): Promise<void> {

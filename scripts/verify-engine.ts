@@ -6,26 +6,36 @@ import { GitService } from '../src/main/git/service'
 import { redactSecrets } from '../src/main/git/executor'
 import { RepoWatcher } from '../src/main/git/watcher'
 import { IntegratedTerminalManager } from '../src/main/terminal/manager'
+import {
+  buildThreeWayMergeModel,
+  countRemainingConflictMarkers,
+  resolveLinesForChoice
+} from '../src/shared/three-way-merge'
 
 const SANDBOX_ROOT = resolve(process.cwd(), '.sandbox')
 const SOURCE_DEMO = join(SANDBOX_ROOT, 'demo-app')
 const SOURCE_DOCS = join(SANDBOX_ROOT, 'docs-kit')
+const SOURCE_MERGE = join(SANDBOX_ROOT, 'merge-lab')
 const SOURCE_REMOTE = join(SANDBOX_ROOT, 'remote-demo.git')
 const TEST_WORK = join(SANDBOX_ROOT, '_verify-copy')
+const TEST_MERGE = join(SANDBOX_ROOT, '_verify-merge')
 const TEST_REMOTE = join(SANDBOX_ROOT, '_verify-remote.git')
 const TEST_EXTRA = join(SANDBOX_ROOT, '_verify-extra')
 const TEST_TRASH = join(SANDBOX_ROOT, '_verify-trash')
 
 async function run(): Promise<void> {
   assert.ok(existsSync(SOURCE_DEMO), 'Sandbox demo-app missing; run pnpm sandbox:create first')
+  assert.ok(existsSync(SOURCE_MERGE), 'Sandbox merge-lab missing; run pnpm sandbox:create first')
 
-  // Copy demo-app and remote-demo.git so verification never mutates user sandboxes
+  // Copy demo-app, merge-lab and remote-demo.git so verification never mutates user sandboxes
   rmSync(TEST_WORK, { recursive: true, force: true })
+  rmSync(TEST_MERGE, { recursive: true, force: true })
   rmSync(TEST_REMOTE, { recursive: true, force: true })
   rmSync(TEST_EXTRA, { recursive: true, force: true })
   rmSync(TEST_TRASH, { recursive: true, force: true })
   mkdirSync(TEST_TRASH, { recursive: true })
   cpSync(SOURCE_DEMO, TEST_WORK, { recursive: true })
+  cpSync(SOURCE_MERGE, TEST_MERGE, { recursive: true })
   cpSync(SOURCE_REMOTE, TEST_REMOTE, { recursive: true })
 
   const git = new GitService(undefined, undefined, {
@@ -841,10 +851,124 @@ async function run(): Promise<void> {
       await git.removeWorktree(wildRepo, wtWatchPath, true)
     }
 
+    // 17. Three-way merge conflict lab (content 3-way, add/add, modify-delete, binary, save & stage)
+    const mergeStatus0 = await git.getStatus(TEST_MERGE)
+    assert.equal(mergeStatus0.isMerging, true, 'merge-lab must start in active merge state')
+    const conflictPaths = mergeStatus0.conflicted.map((f) => f.path)
+    assert.ok(conflictPaths.includes('src/scheduler.ts'), 'Expected 3-way content conflict on src/scheduler.ts')
+    assert.ok(conflictPaths.includes('docs/发布清单.md'), 'Expected add/add conflict on docs/发布清单.md')
+    assert.ok(conflictPaths.includes('src/legacy-adapter.ts'), 'Expected modify/delete conflict on src/legacy-adapter.ts')
+    assert.ok(conflictPaths.includes('assets/banner.png'), 'Expected binary conflict on assets/banner.png')
+
+    const schedulerRawDiff = await git.getFileDiff(TEST_MERGE, 'src/scheduler.ts', { staged: false })
+    assert.equal(schedulerRawDiff.status, 'unmerged', 'Unmerged raw diff must report unmerged status')
+    assert.ok(schedulerRawDiff.hunks.length >= 1, 'Unmerged raw diff must parse conflict hunks')
+
+    const schedulerCtx = await git.getConflictContext(TEST_MERGE, 'src/scheduler.ts')
+    assert.equal(schedulerCtx.kind, 'content')
+    assert.equal(schedulerCtx.hasBase, true)
+    assert.equal(schedulerCtx.hasOurs, true)
+    assert.equal(schedulerCtx.hasTheirs, true)
+    assert.equal(schedulerCtx.oursLabel, 'main')
+    assert.equal(schedulerCtx.theirsLabel, 'feature/three-way-incoming')
+    assert.ok(schedulerCtx.workingMtimeMs !== null)
+
+    const schedulerModel = buildThreeWayMergeModel({
+      baseContent: schedulerCtx.baseContent,
+      oursContent: schedulerCtx.oursContent ?? '',
+      theirsContent: schedulerCtx.theirsContent ?? '',
+      workingContent: schedulerCtx.workingContent,
+      oursLabel: schedulerCtx.oursLabel,
+      theirsLabel: schedulerCtx.theirsLabel
+    })
+    assert.equal(schedulerModel.conflicts.length, 3, `Expected 3 conflict blocks, got ${schedulerModel.conflicts.length}`)
+    assert.ok(schedulerModel.regions.some((r) => r.kind === 'ours-only'), 'Expected auto-merged ours-only region')
+    assert.ok(schedulerModel.regions.some((r) => r.kind === 'theirs-only'), 'Expected auto-merged theirs-only region')
+    assert.equal(countRemainingConflictMarkers(schedulerModel.initialDocText), 3)
+    assert.ok(schedulerModel.initialTracked.every((t) => t.from >= 0 && t.choice === 'unresolved'))
+    assert.equal(schedulerModel.conflicts[2].oursLines.length, 0, 'Conflict #3 should be deleted on ours')
+
+    const addAddCtx = await git.getConflictContext(TEST_MERGE, 'docs/发布清单.md')
+    assert.equal(addAddCtx.kind, 'content')
+    assert.equal(addAddCtx.hasBase, false)
+    assert.equal(addAddCtx.hasOurs, true)
+    assert.equal(addAddCtx.hasTheirs, true)
+    const addAddModel = buildThreeWayMergeModel({
+      baseContent: addAddCtx.baseContent,
+      oursContent: addAddCtx.oursContent ?? '',
+      theirsContent: addAddCtx.theirsContent ?? '',
+      workingContent: addAddCtx.workingContent,
+      oursLabel: addAddCtx.oursLabel,
+      theirsLabel: addAddCtx.theirsLabel
+    })
+    assert.equal(addAddModel.conflicts.length, 1, 'Expected 1 add/add conflict block')
+
+    const modDelCtx = await git.getConflictContext(TEST_MERGE, 'src/legacy-adapter.ts')
+    assert.equal(modDelCtx.kind, 'modify-delete')
+    assert.equal(modDelCtx.hasOurs, true)
+    assert.equal(modDelCtx.hasTheirs, false)
+
+    const binaryCtx = await git.getConflictContext(TEST_MERGE, 'assets/banner.png')
+    assert.equal(binaryCtx.kind, 'binary')
+
+    // Verify saveConflictResolution (draft save, stale mtime guard, then stage)
+    const resolvedSchedulerLines = schedulerModel.regions.flatMap((region) => {
+      if (region.kind === 'conflict') {
+        const choice = region.conflictIndex === 0 ? 'ours' : region.conflictIndex === 1 ? 'both-ours-first' : 'theirs'
+        return resolveLinesForChoice(region, choice, schedulerCtx.oursLabel, schedulerCtx.theirsLabel)
+      }
+      return region.kind === 'theirs-only' ? region.theirsLines : region.oursLines
+    })
+    const resolvedSchedulerText = `${resolvedSchedulerLines.join('\n')}\n`
+    assert.equal(countRemainingConflictMarkers(resolvedSchedulerText), 0)
+
+    const draftSave = await git.saveConflictResolution(TEST_MERGE, 'src/scheduler.ts', {
+      content: resolvedSchedulerText,
+      expectedMtimeMs: schedulerCtx.workingMtimeMs,
+      stage: false
+    })
+    assert.equal(draftSave.staged, false)
+    assert.equal(readFileSync(join(TEST_MERGE, 'src/scheduler.ts'), 'utf-8'), resolvedSchedulerText)
+    assert.ok(
+      (await git.getStatus(TEST_MERGE)).conflicted.some((f) => f.path === 'src/scheduler.ts'),
+      'Draft save without stage=true must keep file in conflicted list'
+    )
+
+    await assert.rejects(
+      () =>
+        git.saveConflictResolution(TEST_MERGE, 'src/scheduler.ts', {
+          content: resolvedSchedulerText,
+          expectedMtimeMs: draftSave.mtimeMs - 5000,
+          stage: true
+        }),
+      /FS_EXTERNAL_CONFLICT/
+    )
+
+    const stagedSave = await git.saveConflictResolution(TEST_MERGE, 'src/scheduler.ts', {
+      content: resolvedSchedulerText,
+      expectedMtimeMs: draftSave.mtimeMs,
+      stage: true
+    })
+    assert.equal(stagedSave.staged, true)
+    assert.ok(!(await git.getStatus(TEST_MERGE)).conflicted.some((f) => f.path === 'src/scheduler.ts'))
+
+    // Resolve remaining 3 conflicts and complete merge
+    await git.saveConflictResolution(TEST_MERGE, 'docs/发布清单.md', {
+      content: '# 发布清单\n\n- 检查版本号与变更日志\n- 验证三方合并冲突视图交互\n- 验证 Windows 打包产物与签名\n',
+      expectedMtimeMs: addAddCtx.workingMtimeMs,
+      stage: true
+    })
+    await git.resolveConflict(TEST_MERGE, 'src/legacy-adapter.ts', 'ours')
+    await git.resolveConflict(TEST_MERGE, 'assets/banner.png', 'theirs')
+    assert.equal((await git.getStatus(TEST_MERGE)).conflicted.length, 0)
+    await git.workflowControl(TEST_MERGE, 'merge-continue')
+    assert.equal((await git.getStatus(TEST_MERGE)).isMerging, false, 'merge-continue must finish merge cleanly')
+
     console.log('ALL GIT ENGINE VERIFICATION CHECKS PASSED!')
   } finally {
     await new Promise((r) => setTimeout(r, 250))
     rmSync(TEST_WORK, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+    rmSync(TEST_MERGE, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
     rmSync(TEST_REMOTE, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
     rmSync(TEST_EXTRA, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
     rmSync(TEST_TRASH, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })

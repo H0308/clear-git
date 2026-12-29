@@ -5,6 +5,7 @@ import type {
   CommitDetail,
   CommitQueryOptions,
   CommitResult,
+  ConflictFileContext,
   ConflictResolutionStrategy,
   FileDiff,
   FileHistoryEntry,
@@ -23,6 +24,8 @@ import type {
   RepoStatus,
   RepoSummary,
   ResetMode,
+  SaveConflictResolutionOptions,
+  SaveConflictResolutionResult,
   TaskStatusEvent,
   TerminalEvent,
   TerminalProfile,
@@ -211,6 +214,15 @@ export interface GitDesktopAPI {
     filePath: string,
     strategy: ConflictResolutionStrategy
   ) => Promise<IpcResult>
+  getConflictContext: (
+    repoPath: string,
+    filePath: string
+  ) => Promise<IpcResult<ConflictFileContext>>
+  saveConflictResolution: (
+    repoPath: string,
+    filePath: string,
+    options: SaveConflictResolutionOptions
+  ) => Promise<IpcResult<SaveConflictResolutionResult>>
   workflowControl: (repoPath: string, action: WorkflowControlAction) => Promise<IpcResult>
 
   // Branch / Tag / History operations
