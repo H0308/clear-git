@@ -1115,11 +1115,16 @@ function CloneRepoModal() {
   const setOpen = useAppStore((s) => s.setCloneModalOpen)
   const setSettingsOpen = useAppStore((s) => s.setSettingsModalOpen)
   const addRepository = useAppStore((s) => s.addRepository)
+  const setRepoForgeAccount = useAppStore((s) => s.setRepoForgeAccount)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
 
   const [url, setUrl] = useState('')
   const [showForgeRepos, setShowForgeRepos] = useState(false)
-  const [selectedRepo, setSelectedRepo] = useState<{ source: ForgeCloneSource; repo: ForgeCloneRepository } | null>(null)
+  const [selectedRepo, setSelectedRepo] = useState<{
+    source: ForgeCloneSource
+    repo: ForgeCloneRepository
+    accountId?: string
+  } | null>(null)
   const [parentDir, setParentDir] = useState('')
   const [folderName, setFolderName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1154,11 +1159,19 @@ function CloneRepoModal() {
       const name = folderName.trim() || undefined
       const res = selectedRepo
         ? await window.gitDesktop.cloneForgeRepository(
-            selectedRepo.source, selectedRepo.repo.fullName, selectedRepo.repo.url, destination, name
+            selectedRepo.source,
+            selectedRepo.repo.fullName,
+            selectedRepo.repo.url,
+            destination,
+            name,
+            selectedRepo.accountId
           )
         : await window.gitDesktop.cloneRepo(url.trim(), destination, name)
       if (!res.ok && res.error) setCloneError(res.error)
       if (handleGitResult(res, fmt(t.toast.repoCloned, { name: res.data?.name || '' })) && res.data) {
+        if (selectedRepo?.accountId) {
+          await setRepoForgeAccount(res.data.path, selectedRepo.accountId)
+        }
         setOpen(false)
         await addRepository(res.data.path)
       }
@@ -1281,8 +1294,8 @@ function CloneRepoModal() {
                 <ForgeRepositoryPicker
                   selectedUrl={selectedRepo?.repo.url}
                   disabled={busy}
-                  onSelect={(source, repo) => {
-                    setSelectedRepo({ source, repo })
+                  onSelect={(source, repo, accountId) => {
+                    setSelectedRepo({ source, repo, accountId })
                     setUrl(repo.url)
                     setCloneError(null)
                   }}

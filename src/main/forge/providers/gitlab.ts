@@ -1,25 +1,27 @@
-import type {
-  ForgeAuthTestResult,
-  ForgeChangedFile,
-  ForgeCiJob,
-  ForgeCiJobLog,
-  ForgeCiListQuery,
-  ForgeCiRun,
-  ForgeCiRunAction,
-  ForgeCiRunDetail,
-  ForgeCiStatus,
-  ForgeCloneRepository,
-  ForgeComment,
-  ForgeCreateIssueInput,
-  ForgeIssue,
-  ForgeIssueDetail,
-  ForgeListPage,
-  ForgeListQuery,
-  ForgePullRequest,
-  ForgePullRequestDetail,
-  ForgeRepoTarget,
-  ForgeUpdatedItem,
-  ForgeUpdateItemInput
+import {
+  normalizeForgeHost,
+  type ForgeAccount,
+  type ForgeAuthTestResult,
+  type ForgeChangedFile,
+  type ForgeCiJob,
+  type ForgeCiJobLog,
+  type ForgeCiListQuery,
+  type ForgeCiRun,
+  type ForgeCiRunAction,
+  type ForgeCiRunDetail,
+  type ForgeCiStatus,
+  type ForgeCloneRepository,
+  type ForgeComment,
+  type ForgeCreateIssueInput,
+  type ForgeIssue,
+  type ForgeIssueDetail,
+  type ForgeListPage,
+  type ForgeListQuery,
+  type ForgePullRequest,
+  type ForgePullRequestDetail,
+  type ForgeRepoTarget,
+  type ForgeUpdatedItem,
+  type ForgeUpdateItemInput
 } from '@shared/forge-types'
 import {
   cleanCiLog,
@@ -174,12 +176,18 @@ const GL_CI_STATUS_PARAM: Record<ForgeCiListQuery['status'], string> = {
 export function parseCustomGitLabHosts(raw: string): Set<string> {
   const set = new Set<string>()
   for (const part of (raw || '').split(/[\s,;]+/)) {
-    const clean = part
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\//, '')
-      .replace(/\/.*$/, '')
+    const clean = normalizeForgeHost(part)
     if (clean) set.add(clean)
+  }
+  return set
+}
+
+export function getConfiguredGitLabHosts(accounts: ForgeAccount[]): Set<string> {
+  const set = new Set<string>()
+  for (const account of accounts) {
+    if (account.provider === 'gitlab' && account.host) {
+      set.add(account.host.toLowerCase())
+    }
   }
   return set
 }
@@ -261,9 +269,9 @@ export class GitLabForgeProvider implements ForgeProvider {
   readonly label = 'GitLab'
 
   async getCloneConnection(ctx: ForgeRequestContext) {
-    const token = ctx.tokens.gitlabToken.trim()
+    const token = ctx.token.trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
-    const host = Array.from(parseCustomGitLabHosts(ctx.tokens.gitlabHosts))[0] ?? 'gitlab.com'
+    const host = normalizeForgeHost(ctx.account?.host || ctx.host || '', 'gitlab.com')
     const url = new URL(`https://${host}`)
     if (!url.hostname || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
       throw new Error('Invalid GitLab host')
@@ -294,23 +302,30 @@ export class GitLabForgeProvider implements ForgeProvider {
   ): ForgeRepoTarget | null {
     const parsed = parseGitRemoteUrl(remoteUrl)
     if (!parsed) return null
-    const customHosts = parseCustomGitLabHosts(ctx.tokens.gitlabHosts)
+    const aliasMatch = ctx.accounts.find(
+      (account) =>
+        account.provider === this.id && account.sshHostAliases.includes(parsed.host)
+    )
+    const configuredHosts = getConfiguredGitLabHosts(ctx.accounts)
+    const canonicalHost = aliasMatch?.host || parsed.host
     const isGitLab =
-      parsed.host === 'gitlab.com' ||
-      parsed.host.includes('gitlab') ||
-      customHosts.has(parsed.host)
+      Boolean(aliasMatch) ||
+      canonicalHost === 'gitlab.com' ||
+      canonicalHost.includes('gitlab') ||
+      configuredHosts.has(canonicalHost)
     if (!isGitLab) return null
 
     return {
       provider: this.id,
-      providerLabel: parsed.host === 'gitlab.com' ? this.label : `GitLab (${parsed.host})`,
-      host: parsed.host,
+      providerLabel: canonicalHost === 'gitlab.com' ? this.label : `GitLab (${canonicalHost})`,
+      host: canonicalHost,
+      ...(parsed.host !== canonicalHost ? { remoteHost: parsed.host } : {}),
       owner: parsed.owner,
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://${parsed.host}/${parsed.fullPath}`,
-      ciWebUrl: `https://${parsed.host}/${parsed.fullPath}/-/pipelines`,
+      webUrl: `https://${canonicalHost}/${parsed.fullPath}`,
+      ciWebUrl: `https://${canonicalHost}/${parsed.fullPath}/-/pipelines`,
       ciApiSupported: true
     }
   }
@@ -319,11 +334,11 @@ export class GitLabForgeProvider implements ForgeProvider {
     // Unlike user-initiated forge actions, this lookup runs on opening a repository.
     if (
       target.host !== 'gitlab.com' &&
-      !parseCustomGitLabHosts(ctx.tokens.gitlabHosts).has(target.host)
+      !getConfiguredGitLabHosts(ctx.accounts).has(target.host.toLowerCase())
     ) {
       return []
     }
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const project = encodeURIComponent(target.fullPath)
     return listProtectedBranchNames((page, perPage) =>
       forgeFetchJson(
@@ -343,21 +358,18 @@ export class GitLabForgeProvider implements ForgeProvider {
     overrideToken?: string,
     overrideHost?: string
   ): Promise<ForgeAuthTestResult> {
-    const token = (overrideToken ?? ctx.tokens.gitlabToken ?? '').trim()
+    const token = (overrideToken ?? ctx.token ?? '').trim()
     if (!token) {
       return { ok: false, providerLabel: this.label, message: '请先填写 GitLab Personal Access Token' }
     }
-    const customHosts = Array.from(parseCustomGitLabHosts(ctx.tokens.gitlabHosts))
-    const host = (overrideHost?.trim() || customHosts[0] || 'gitlab.com')
-      .replace(/^https?:\/\//, '')
-      .replace(/\/.*$/, '')
+    const host = normalizeForgeHost(overrideHost || ctx.host || ctx.account?.host || '', 'gitlab.com')
     try {
       const user = await forgeFetchJson<{ username: string }>(`${apiBase(host)}/user`, {
         providerLabel: this.label,
         headers: buildHeaders(token),
         hasToken: true
       })
-      return { ok: true, username: `${user.username} (${host})`, providerLabel: this.label }
+      return { ok: true, username: user.username, host, providerLabel: this.label }
     } catch (err) {
       return {
         ok: false,
@@ -372,7 +384,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgePullRequest>> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const projectId = encodeURIComponent(target.fullPath)
     const stateParam =
       query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'opened'
@@ -395,7 +407,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgePullRequestDetail> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const headers = buildHeaders(token)
     const projectId = encodeURIComponent(target.fullPath)
     const base = `${apiBase(target.host)}/projects/${projectId}/merge_requests/${number}`
@@ -451,7 +463,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgeIssue>> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const projectId = encodeURIComponent(target.fullPath)
     const stateParam =
       query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'opened'
@@ -474,7 +486,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssueDetail> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const headers = buildHeaders(token)
     const projectId = encodeURIComponent(target.fullPath)
     const base = `${apiBase(target.host)}/projects/${projectId}/issues/${number}`
@@ -505,7 +517,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     input: ForgeCreateIssueInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssue> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectId = encodeURIComponent(target.fullPath)
     const raw = await forgeFetchJson<GlIssueRaw>(
@@ -532,7 +544,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectId = encodeURIComponent(target.fullPath)
     const resource = kind === 'pr' ? 'merge_requests' : 'issues'
@@ -556,7 +568,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     input: ForgeUpdateItemInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeUpdatedItem> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectId = encodeURIComponent(target.fullPath)
     const resource = kind === 'pr' ? 'merge_requests' : 'issues'
@@ -593,7 +605,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectId = encodeURIComponent(target.fullPath)
     const resource = kind === 'pr' ? 'merge_requests' : 'issues'
@@ -617,7 +629,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     commentId: string,
     ctx: ForgeRequestContext
   ): Promise<void> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectId = encodeURIComponent(target.fullPath)
     const resource = kind === 'pr' ? 'merge_requests' : 'issues'
@@ -637,7 +649,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     query: ForgeCiListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgeCiRun>> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const projectId = encodeURIComponent(target.fullPath)
     const perPage = query.perPage ?? 30
     const page = query.page ?? 1
@@ -665,7 +677,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     runId: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeCiRunDetail> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
     const projectBase = `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}`
     const base = `${projectBase}/pipelines/${encodeURIComponent(runId)}`
@@ -696,7 +708,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     jobId: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeCiJobLog> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     const raw = await forgeFetchText(
       `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}/jobs/${encodeURIComponent(jobId)}/trace`,
       { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
@@ -711,7 +723,7 @@ export class GitLabForgeProvider implements ForgeProvider {
     action: ForgeCiRunAction,
     ctx: ForgeRequestContext
   ): Promise<void> {
-    const token = (ctx.tokens.gitlabToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const projectBase = `${apiBase(target.host)}/projects/${encodeURIComponent(target.fullPath)}`
     const options = {

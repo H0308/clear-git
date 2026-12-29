@@ -620,14 +620,20 @@ html[data-glass] .glass-pane-tint {
 
 .forge-view-container {
   container-type: inline-size;
+  container-name: forge-view;
 }
 
-/* CompactSearchBox: inline field on wide toolbars, a button + floating field on narrow ones */
+.forge-toolbar-actions {
+  container-type: inline-size;
+  container-name: forge-toolbar-actions;
+}
+
+/* CompactSearchBox: inline field when right toolbar slot has room, icon button + popover otherwise */
 .compact-search-toggle {
   display: none;
 }
 
-@container (max-width: 680px) {
+@container forge-toolbar-actions (max-width: 320px) {
   .compact-search-inline {
     display: none;
   }
@@ -636,7 +642,7 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
-@container (max-width: 720px) {
+@container forge-view (max-width: 720px) {
   .forge-repo-pill {
     display: none;
   }

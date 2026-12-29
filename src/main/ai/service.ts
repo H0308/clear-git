@@ -227,7 +227,7 @@ export class AiService {
         const settings = this.settings.get()
         if (!settings.ai.enabled) throw aiError('DISABLED')
         this.assistantRepoPath(repoPath, settings)
-        const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge, settings.forgeTokens, settings.ai.redactSecrets, signal)
+        const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge, settings.forge, settings.ai.redactSecrets, signal)
         return [...ASSISTANT_TOOLS, ...await resolver.tools()]
       },
       () => this.networkProxy?.resolveAcpProxyEnv() ?? Promise.resolve({ env: {}, secretsToRedact: [] })
@@ -443,7 +443,7 @@ export class AiService {
         return
       }
 
-      const tokens = this.settings.get().forgeTokens
+      const forgeConfig = this.settings.get().forge
       let chat: AiChatRequest
       let onComplete: ((text: string) => void) | undefined
       switch (request.feature) {
@@ -454,10 +454,10 @@ export class AiService {
           })
           break
         case 'ciAnalysis':
-          chat = await buildCiAnalysisChat(this.git, this.forge, tokens, request, { redact })
+          chat = await buildCiAnalysisChat(this.git, this.forge, forgeConfig, request, { redact })
           break
         case 'itemSummary':
-          chat = await buildItemSummaryChat(this.forge, tokens, request, { redact })
+          chat = await buildItemSummaryChat(this.forge, forgeConfig, request, { redact })
           onComplete = (text) => {
             if (summaryGeneration === this.summaryGeneration) this.summaries.set(request, text)
           }
@@ -528,7 +528,7 @@ export class AiService {
     const signal = controller.signal
     const startedAt = Date.now()
     try {
-      const resolver = new AssistantContextResolver(request.repoPath, this.git, this.repoFs, this.forge, this.settings.get().forgeTokens, redact, signal)
+      const resolver = new AssistantContextResolver(request.repoPath, this.git, this.repoFs, this.forge, this.settings.get().forge, redact, signal)
       const messages = request.messages.slice(-ASSISTANT_HISTORY_MESSAGES).map((message, index, turns) => {
         if (message.role !== 'user') return message
         if (index === turns.length - 1) return !message.content.trim() && request.attachments?.length
@@ -888,7 +888,7 @@ export class AiService {
     try {
       const { repoPath, attachments = [] } = request
       const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge,
-        this.settings.get().forgeTokens, redact, signal)
+        this.settings.get().forge, redact, signal)
       const messages = request.messages.slice(-ASSISTANT_HISTORY_MESSAGES)
       const last = messages.pop()
       if (last?.role !== 'user') throw aiError('REQUEST_FAILED', 'empty conversation')

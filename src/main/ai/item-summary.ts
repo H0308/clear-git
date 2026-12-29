@@ -2,8 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import type { AiItemSummaryRequest } from '@shared/ai-types'
-import type { ForgeComment, ForgeIssueDetail, ForgePullRequestDetail } from '@shared/forge-types'
-import type { ForgeTokensConfig } from '@shared/settings-types'
+import type { ForgeComment, ForgeConfig, ForgeIssueDetail, ForgePullRequestDetail } from '@shared/forge-types'
 import type { ForgeService } from '../forge/service'
 import type { AiChatRequest } from './providers'
 import { clipHead, maybeRedact, outputLanguage } from './text'
@@ -119,14 +118,14 @@ export function selectComments(comments: ForgeComment[]): string {
 
 export async function buildItemSummaryChat(
   forge: ForgeService,
-  tokens: ForgeTokensConfig,
+  forgeConfig: ForgeConfig,
   request: AiItemSummaryRequest,
   options: { redact: boolean }
 ): Promise<AiChatRequest> {
   const detail: ForgeIssueDetail | ForgePullRequestDetail =
     request.kind === 'pr'
-      ? await forge.getPullRequestDetail(request.target, request.number, tokens)
-      : await forge.getIssueDetail(request.target, request.number, tokens)
+      ? await forge.getPullRequestDetail(request.target, request.number, forgeConfig, request.repoPath)
+      : await forge.getIssueDetail(request.target, request.number, forgeConfig, request.repoPath)
 
   const parts = [
     `${request.kind === 'pr' ? 'Pull request' : 'Issue'} #${detail.number}: ${detail.title}`,

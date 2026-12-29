@@ -29,6 +29,7 @@ import type {
   ForgeListQuery,
   ForgeProviderId,
   ForgeRepoTarget,
+  ForgeTestAuthOptions,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
 import { GitCommandError } from '../git/executor'
@@ -244,6 +245,9 @@ export function registerIpcHandlers(
   ipcMain.handle('app:updateSettings', (_e, partial: Partial<AppSettings>) => {
     const previous = settingsStore.get()
     const next = settingsStore.update(partial)
+    if (partial.forge) {
+      forgeService.secrets.prune(next.forge.accounts.map((a) => a.id))
+    }
     aiService.reconcileAcp(next, previous)
     if (partial.theme) {
       nativeTheme.themeSource = next.theme
@@ -294,15 +298,33 @@ export function registerIpcHandlers(
     wrapIpc(() => gitService.cloneRepo(url, parentDir, folderName))
   )
 
-  ipcMain.handle('forge:listCloneRepositories', (_e, source: ForgeCloneSource, page: number) =>
-    wrapIpc(() => forgeService.listCloneRepositories(source, page, settingsStore.get().forgeTokens))
+  ipcMain.handle(
+    'forge:listCloneRepositories',
+    (_e, source: ForgeCloneSource, page: number, accountId?: string) =>
+      wrapIpc(() =>
+        forgeService.listCloneRepositories(source, page, settingsStore.get().forge, accountId)
+      )
   )
 
   ipcMain.handle(
     'forge:cloneRepository',
-    (_e, source: ForgeCloneSource, fullName: string, expectedUrl: string, parentDir: string, folderName?: string) =>
+    (
+      _e,
+      source: ForgeCloneSource,
+      fullName: string,
+      expectedUrl: string,
+      parentDir: string,
+      folderName?: string,
+      accountId?: string
+    ) =>
       wrapIpc(async () => {
-        const { url, auth } = await forgeService.prepareClone(source, fullName, expectedUrl, settingsStore.get().forgeTokens)
+        const { url, auth } = await forgeService.prepareClone(
+          source,
+          fullName,
+          expectedUrl,
+          settingsStore.get().forge,
+          accountId
+        )
         return gitService.cloneRepo(url, parentDir, folderName, auth)
       })
   )
@@ -719,6 +741,17 @@ export function registerIpcHandlers(
   )
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) handlers
+  ipcMain.handle('forge:getSecretStatus', () => forgeService.secrets.getStatus())
+
+  ipcMain.handle('forge:setAccountToken', (_e, accountId: string, token: string) =>
+    wrapIpc(async () => {
+      if (typeof accountId !== 'string' || !accountId.trim() || typeof token !== 'string') {
+        throw new Error('FORGE_API_ERROR:Forge:invalid arguments')
+      }
+      return forgeService.secrets.set(accountId.trim(), token)
+    })
+  )
+
   ipcMain.handle('forge:detectRepo', (_e, repoPath: string, remoteDetails?: RemoteInfo[]) =>
     wrapIpc(async () => {
       // The renderer passes the remotes it just fetched with getRefs; only fall back to running the
@@ -726,53 +759,55 @@ export function registerIpcHandlers(
       const remotes = Array.isArray(remoteDetails)
         ? remoteDetails
         : (await gitService.getRefs(repoPath)).remoteDetails
-      return forgeService.detectFromRemotes(remotes, settingsStore.get().forgeTokens)
+      return forgeService.detectFromRemotes(remotes, settingsStore.get().forge, repoPath)
     })
   )
 
   ipcMain.handle(
     'forge:listProtectedBranchRefs',
-    (_e, remotes: RemoteInfo[]) =>
-      wrapIpc(() => forgeService.listProtectedBranchRefs(remotes, settingsStore.get().forgeTokens))
+    (_e, remotes: RemoteInfo[], repoPath?: string) =>
+      wrapIpc(() =>
+        forgeService.listProtectedBranchRefs(remotes, settingsStore.get().forge, repoPath)
+      )
   )
 
   ipcMain.handle(
     'forge:testAuth',
-    (_e, provider: ForgeProviderId, token?: string, host?: string) =>
-      forgeService.testAuth(provider, settingsStore.get().forgeTokens, token, host)
+    (_e, provider: ForgeProviderId, options?: ForgeTestAuthOptions) =>
+      forgeService.testAuth(provider, settingsStore.get().forge, options)
   )
 
   ipcMain.handle(
     'forge:listPullRequests',
     (_e, target: ForgeRepoTarget, query: ForgeListQuery) =>
-      wrapIpc(() => forgeService.listPullRequests(target, query, settingsStore.get().forgeTokens))
+      wrapIpc(() => forgeService.listPullRequests(target, query, settingsStore.get().forge))
   )
 
   ipcMain.handle('forge:getPullRequestDetail', (_e, target: ForgeRepoTarget, number: number) =>
     wrapIpc(() =>
-      forgeService.getPullRequestDetail(target, number, settingsStore.get().forgeTokens)
+      forgeService.getPullRequestDetail(target, number, settingsStore.get().forge)
     )
   )
 
   ipcMain.handle('forge:listIssues', (_e, target: ForgeRepoTarget, query: ForgeListQuery) =>
-    wrapIpc(() => forgeService.listIssues(target, query, settingsStore.get().forgeTokens))
+    wrapIpc(() => forgeService.listIssues(target, query, settingsStore.get().forge))
   )
 
   ipcMain.handle('forge:getIssueDetail', (_e, target: ForgeRepoTarget, number: number) =>
-    wrapIpc(() => forgeService.getIssueDetail(target, number, settingsStore.get().forgeTokens))
+    wrapIpc(() => forgeService.getIssueDetail(target, number, settingsStore.get().forge))
   )
 
   ipcMain.handle(
     'forge:createIssue',
     (_e, target: ForgeRepoTarget, input: ForgeCreateIssueInput) =>
-      wrapIpc(() => forgeService.createIssue(target, input, settingsStore.get().forgeTokens))
+      wrapIpc(() => forgeService.createIssue(target, input, settingsStore.get().forge))
   )
 
   ipcMain.handle(
     'forge:createComment',
     (_e, target: ForgeRepoTarget, kind: 'pr' | 'issue', number: number, body: string) =>
       wrapIpc(() =>
-        forgeService.createComment(target, kind, number, body, settingsStore.get().forgeTokens)
+        forgeService.createComment(target, kind, number, body, settingsStore.get().forge)
       )
   )
 
@@ -786,7 +821,7 @@ export function registerIpcHandlers(
       input: ForgeUpdateItemInput
     ) =>
       wrapIpc(() =>
-        forgeService.updateItem(target, kind, number, input, settingsStore.get().forgeTokens)
+        forgeService.updateItem(target, kind, number, input, settingsStore.get().forge)
       )
   )
 
@@ -807,7 +842,7 @@ export function registerIpcHandlers(
           number,
           commentId,
           body,
-          settingsStore.get().forgeTokens
+          settingsStore.get().forge
         )
       )
   )
@@ -821,7 +856,7 @@ export function registerIpcHandlers(
           kind,
           number,
           commentId,
-          settingsStore.get().forgeTokens
+          settingsStore.get().forge
         )
       )
   )
@@ -849,15 +884,15 @@ export function registerIpcHandlers(
 
   // CI/CD (GitHub Actions / GitLab pipelines)
   ipcMain.handle('forge:listCiRuns', (_e, target: ForgeRepoTarget, query: ForgeCiListQuery) =>
-    wrapIpc(() => forgeService.listCiRuns(target, query, settingsStore.get().forgeTokens))
+    wrapIpc(() => forgeService.listCiRuns(target, query, settingsStore.get().forge))
   )
 
   ipcMain.handle('forge:getCiRunDetail', (_e, target: ForgeRepoTarget, runId: string) =>
-    wrapIpc(() => forgeService.getCiRunDetail(target, runId, settingsStore.get().forgeTokens))
+    wrapIpc(() => forgeService.getCiRunDetail(target, runId, settingsStore.get().forge))
   )
 
   ipcMain.handle('forge:getCiJobLog', (_e, target: ForgeRepoTarget, jobId: string) =>
-    wrapIpc(() => forgeService.getCiJobLog(target, jobId, settingsStore.get().forgeTokens))
+    wrapIpc(() => forgeService.getCiJobLog(target, jobId, settingsStore.get().forge))
   )
 
   ipcMain.handle(
@@ -867,7 +902,7 @@ export function registerIpcHandlers(
         if (action !== 'rerun' && action !== 'rerun-failed' && action !== 'cancel') {
           throw new Error(`Unknown CI action: ${String(action)}`)
         }
-        await forgeService.runCiAction(target, runId, ref, action, settingsStore.get().forgeTokens)
+        await forgeService.runCiAction(target, runId, ref, action, settingsStore.get().forge)
       })
   )
 

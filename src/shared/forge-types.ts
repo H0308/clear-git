@@ -1,8 +1,300 @@
-export type ForgeProviderId = 'github' | 'gitee' | 'gitlab' | (string & {})
+export type ForgeBuiltinProviderId = 'github' | 'gitee' | 'gitlab'
+
+export type ForgeProviderId = ForgeBuiltinProviderId | (string & {})
 
 export type ForgeItemStateFilter = 'open' | 'closed' | 'all'
 
-export type ForgeCloneSource = 'github' | 'gitee' | 'gitlab'
+export type ForgeCloneSource = ForgeBuiltinProviderId
+
+export type ForgeAccountMatchReason = 'repo' | 'sshAlias' | 'scope' | 'username' | 'default'
+
+export interface ForgeAccount {
+  id: string
+  provider: ForgeBuiltinProviderId
+  /** User-facing display label, e.g. "Personal", "Work" */
+  label: string
+  /** Canonical API / web hostname, e.g. "github.com", "github.company.com", "gitlab.company.com" */
+  host: string
+  /** Optional SSH config host aliases routed to this account, e.g. ["github-work"] */
+  sshHostAliases: string[]
+  /** Optional owner / org / GitLab group prefixes for automatic routing */
+  scopes: string[]
+  /** Cached login/username returned by testAuth (also used for automatic owner matching) */
+  username?: string
+  /** Default fallback account for this provider + host */
+  isDefault?: boolean
+}
+
+export interface ForgeConfig {
+  accounts: ForgeAccount[]
+  /** Normalized repoPath (`forgeRepoKey`) -> `ForgeAccount.id` explicit override */
+  repoAccounts: Record<string, string>
+}
+
+export const DEFAULT_FORGE_CONFIG: ForgeConfig = {
+  accounts: [],
+  repoAccounts: {}
+}
+
+export interface ForgeSecretStatus {
+  encryptionAvailable: boolean
+  weakEncryption: boolean
+  /** accountId -> true when an encrypted token is stored */
+  configured: Record<string, boolean>
+  /** Monotonic revision bumped whenever any forge secret changes */
+  revision: number
+}
+
+export interface ForgeTestAuthOptions {
+  accountId?: string
+  token?: string
+  host?: string
+}
+
+export interface ForgeAccountResolution {
+  account: ForgeAccount
+  matchedBy: ForgeAccountMatchReason
+}
+
+/** Case/separator-insensitive key for per-repository forge account bindings */
+export function forgeRepoKey(repoPath: string): string {
+  return repoPath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+}
+
+export function defaultForgeHost(provider: ForgeBuiltinProviderId): string {
+  if (provider === 'gitee') return 'gitee.com'
+  if (provider === 'gitlab') return 'gitlab.com'
+  return 'github.com'
+}
+
+export function normalizeForgeHost(raw: string, fallback = ''): string {
+  const cleaned = (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:https?|ssh):\/\//, '')
+    .replace(/^[^@/\s]+@/, '')
+    .replace(/\/.*$/, '')
+    .replace(/\.+$/, '')
+  if (!cleaned || /[\s/?#@]/.test(cleaned)) return fallback
+  return cleaned
+}
+
+export function parseForgeList(raw: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of (raw || '').split(/[\s,;]+/)) {
+    const clean = part.trim().toLowerCase().replace(/^\/+|\/+$/g, '')
+    if (clean && !seen.has(clean)) {
+      seen.add(clean)
+      out.push(clean)
+    }
+  }
+  return out
+}
+
+function sanitizeForgeStringList(input: unknown): string[] {
+  if (typeof input === 'string') return parseForgeList(input)
+  if (!Array.isArray(input)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of input) {
+    if (typeof item !== 'string') continue
+    for (const part of parseForgeList(item)) {
+      if (!seen.has(part)) {
+        seen.add(part)
+        out.push(part)
+      }
+    }
+  }
+  return out
+}
+
+export function sanitizeForgeConfig(raw?: Partial<ForgeConfig> | null): ForgeConfig {
+  const accounts: ForgeAccount[] = []
+  const seenIds = new Set<string>()
+  const defaultGroups = new Set<string>()
+
+  if (Array.isArray(raw?.accounts)) {
+    for (const item of raw.accounts) {
+      if (!item || typeof item !== 'object') continue
+      const provider =
+        item.provider === 'github' || item.provider === 'gitee' || item.provider === 'gitlab'
+          ? item.provider
+          : null
+      const id = typeof item.id === 'string' ? item.id.trim() : ''
+      if (!provider || !id || seenIds.has(id)) continue
+      seenIds.add(id)
+
+      const fallbackHost = defaultForgeHost(provider)
+      const host =
+        provider === 'gitee'
+          ? fallbackHost
+          : normalizeForgeHost(typeof item.host === 'string' ? item.host : '', fallbackHost)
+      const label =
+        typeof item.label === 'string' && item.label.trim()
+          ? item.label.trim().slice(0, 80)
+          : host
+      const sshHostAliases = sanitizeForgeStringList(item.sshHostAliases).filter((alias) => alias !== host)
+      const scopes = sanitizeForgeStringList(item.scopes)
+      const username =
+        typeof item.username === 'string' && item.username.trim()
+          ? item.username.trim().slice(0, 120)
+          : undefined
+      const groupKey = `${provider}\0${host}`
+      const wantsDefault = Boolean(item.isDefault) && !defaultGroups.has(groupKey)
+      if (wantsDefault) defaultGroups.add(groupKey)
+
+      accounts.push({
+        id,
+        provider,
+        label,
+        host,
+        sshHostAliases,
+        scopes,
+        ...(username ? { username } : {}),
+        ...(wantsDefault ? { isDefault: true } : {})
+      })
+    }
+  }
+
+  const repoAccounts: Record<string, string> = {}
+  if (raw?.repoAccounts && typeof raw.repoAccounts === 'object') {
+    for (const [key, accountId] of Object.entries(raw.repoAccounts)) {
+      if (typeof key !== 'string' || typeof accountId !== 'string') continue
+      const normalizedKey = forgeRepoKey(key)
+      if (normalizedKey && seenIds.has(accountId)) {
+        repoAccounts[normalizedKey] = accountId
+      }
+    }
+  }
+
+  return { accounts, repoAccounts }
+}
+
+export function accountMatchesTargetHost(
+  account: ForgeAccount,
+  target: Pick<ForgeRepoTarget, 'provider' | 'host' | 'remoteHost'>
+): boolean {
+  if (account.provider !== target.provider) return false
+  const targetHost = target.host.toLowerCase()
+  const remoteHost = target.remoteHost?.toLowerCase()
+  if (account.host.toLowerCase() === targetHost) return true
+  if (remoteHost && account.sshHostAliases.includes(remoteHost)) return true
+  return false
+}
+
+export function listMatchingForgeAccounts(
+  config: ForgeConfig,
+  target: Pick<ForgeRepoTarget, 'provider' | 'host' | 'remoteHost'>
+): ForgeAccount[] {
+  return config.accounts.filter((account) => accountMatchesTargetHost(account, target))
+}
+
+function matchScopeLength(account: ForgeAccount, owner: string): number {
+  const normalizedOwner = owner.toLowerCase()
+  let best = 0
+  for (const scope of account.scopes) {
+    if (normalizedOwner === scope || normalizedOwner.startsWith(`${scope}/`)) {
+      if (scope.length > best) best = scope.length
+    }
+  }
+  return best
+}
+
+function pickBestFromCandidates(
+  candidates: ForgeAccount[],
+  owner: string,
+  preferSingleAs?: ForgeAccountMatchReason
+): ForgeAccountResolution | null {
+  if (candidates.length === 0) return null
+
+  let bestScopeAccount: ForgeAccount | null = null
+  let bestScopeLen = 0
+  for (const account of candidates) {
+    const len = matchScopeLength(account, owner)
+    if (len > bestScopeLen) {
+      bestScopeLen = len
+      bestScopeAccount = account
+    }
+  }
+  if (bestScopeAccount) {
+    return { account: bestScopeAccount, matchedBy: 'scope' }
+  }
+
+  const normalizedOwner = owner.toLowerCase()
+  const topOwner = normalizedOwner.split('/')[0] || normalizedOwner
+  const byUsername = candidates.find((account) => {
+    const user = account.username?.trim().toLowerCase()
+    return Boolean(user && (user === normalizedOwner || user === topOwner))
+  })
+  if (byUsername) {
+    return { account: byUsername, matchedBy: 'username' }
+  }
+
+  if (preferSingleAs && candidates.length === 1) {
+    return { account: candidates[0], matchedBy: preferSingleAs }
+  }
+
+  const defaultAccount = candidates.find((account) => account.isDefault)
+  if (defaultAccount) {
+    return { account: defaultAccount, matchedBy: 'default' }
+  }
+
+  if (preferSingleAs) {
+    return { account: candidates[0], matchedBy: preferSingleAs }
+  }
+
+  return null
+}
+
+/**
+ * Deterministic 3-tier account resolver:
+ * 1. Explicit per-repository binding (`config.repoAccounts[forgeRepoKey(repoPath)]`)
+ * 2. SSH host alias match (`target.remoteHost` in `account.sshHostAliases`)
+ * 3. Same provider + host: scope prefix -> cached username -> default account
+ */
+export function resolveForgeAccount(
+  config: ForgeConfig,
+  target: Pick<ForgeRepoTarget, 'provider' | 'host' | 'remoteHost' | 'owner' | 'fullPath' | 'accountId'>,
+  repoPath?: string
+): ForgeAccountResolution | null {
+  if (repoPath) {
+    const boundId = config.repoAccounts[forgeRepoKey(repoPath)]
+    if (boundId) {
+      const bound = config.accounts.find((a) => a.id === boundId)
+      if (bound && accountMatchesTargetHost(bound, target)) {
+        return { account: bound, matchedBy: 'repo' }
+      }
+    }
+  }
+
+  const remoteHost = target.remoteHost?.toLowerCase()
+  if (remoteHost) {
+    const aliasMatches = config.accounts.filter(
+      (account) =>
+        account.provider === target.provider &&
+        account.host.toLowerCase() === target.host.toLowerCase() &&
+        account.sshHostAliases.includes(remoteHost)
+    )
+    const resolvedByAlias = pickBestFromCandidates(aliasMatches, target.owner, 'sshAlias')
+    if (resolvedByAlias) return resolvedByAlias
+  }
+
+  const hostMatches = config.accounts.filter(
+    (account) =>
+      account.provider === target.provider &&
+      account.host.toLowerCase() === target.host.toLowerCase()
+  )
+  return pickBestFromCandidates(hostMatches, target.owner)
+}
+
+export function formatForgeAccountDisplayName(account: ForgeAccount): string {
+  const user = account.username ? `@${account.username}` : ''
+  if (user && account.label.toLowerCase() !== account.username?.toLowerCase()) {
+    return `${account.label} (${user})`
+  }
+  return account.label || user || account.host
+}
 
 export interface ForgeCloneRepository {
   fullName: string
@@ -20,6 +312,12 @@ export interface ForgeRepoTarget {
   fullPath: string
   remoteName: string
   webUrl: string
+  /** Raw host from Git remote URL when it differs from canonical `host` (e.g. an SSH config alias) */
+  remoteHost?: string
+  /** Resolved ForgeAccount.id when matched to a configured account */
+  accountId?: string
+  /** How `accountId` was matched for this repository */
+  matchedBy?: ForgeAccountMatchReason
   /** Web page listing the repository's CI/CD runs (GitHub Actions, GitLab pipelines, Gitee Go) */
   ciWebUrl: string
   /** Whether CI runs can be listed through the forge API (Gitee only offers the web page) */
@@ -101,6 +399,7 @@ export interface ForgeIssueDetail extends ForgeIssue {
 export interface ForgeAuthTestResult {
   ok: boolean
   username?: string
+  host?: string
   providerLabel: string
   message?: string
 }

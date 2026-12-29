@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { DEFAULT_SETTINGS, type AppSettings } from '@shared/settings-types'
+import { sanitizeForgeConfig } from '@shared/forge-types'
 import { sanitizeNetworkProxyConfig } from '@shared/network-types'
 
 export class SettingsStore {
@@ -53,6 +54,7 @@ export class SettingsStore {
             ...DEFAULT_SETTINGS.forgeTokens,
             ...(raw.forgeTokens ?? {})
           },
+          forge: sanitizeForgeConfig(raw.forge),
           toolbarItems: {
             ...DEFAULT_SETTINGS.toolbarItems,
             ...(raw.toolbarItems ?? {})
@@ -120,6 +122,7 @@ export class SettingsStore {
         ...this.cache.forgeTokens,
         ...(partial.forgeTokens ?? {})
       },
+      ...(partial.forge ? { forge: sanitizeForgeConfig(partial.forge) } : {}),
       toolbarItems: {
         ...this.cache.toolbarItems,
         ...(partial.toolbarItems ?? {})

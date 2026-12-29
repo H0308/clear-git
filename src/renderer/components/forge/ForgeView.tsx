@@ -67,6 +67,7 @@ import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
+import { ForgeAccountSwitcher } from '@renderer/components/forge/ForgeAccountSwitcher'
 import { MentionTextarea, type ForgeRefSuggestion } from '@renderer/components/forge/MentionTextarea'
 import { cn, getRepoGradient } from '@renderer/utils/cn'
 
@@ -1755,6 +1756,7 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
           <span className="forge-repo-pill rounded-md border border-border-subtle bg-bg-app px-2 py-0.5 font-mono text-2xs text-fg-muted truncate max-w-[180px]">
             {forgeTarget.providerLabel} · {forgeTarget.fullPath}
           </span>
+          <ForgeAccountSwitcher repoPath={repoPath} target={forgeTarget} variant="pill" />
 
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5 shrink-0">
             {(['open', 'closed', 'all'] as const).map((st) => (
@@ -1779,7 +1781,7 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
           </div>
         </div>
 
-        <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0">
+        <div className="forge-toolbar-actions flex flex-1 items-center justify-end gap-1.5 min-w-0 overflow-hidden">
           <CompactSearchBox
             placeholder={t.forge.searchPlaceholder}
             debounceMs={260}
@@ -1835,10 +1837,13 @@ function ForgeWorkspace({ kind, cacheKey }: { kind: 'pr' | 'issue'; cacheKey: st
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <AlertCircle className="h-7 w-7 text-status-modified" />
                   <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(listError, locale)}</p>
-                  <Button size="sm" variant="primary" onClick={openForgeSettings}>
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {t.forge.goToForgeSettings}
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <ForgeAccountSwitcher repoPath={repoPath} target={forgeTarget} variant="button" />
+                    <Button size="sm" variant="primary" onClick={openForgeSettings}>
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {t.forge.goToForgeSettings}
+                    </Button>
+                  </div>
                 </div>
               ) : items.length === 0 ? (
                 <div className="flex h-full items-center justify-center p-6 text-center text-xs text-fg-muted">

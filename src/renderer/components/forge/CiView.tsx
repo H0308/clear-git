@@ -44,6 +44,7 @@ import {
   useForgeViewKey,
   type ForgeLoadError
 } from './forgeViewCache'
+import { ForgeAccountSwitcher } from './ForgeAccountSwitcher'
 import { parseCiLogLines } from '@shared/ci-log'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
@@ -566,6 +567,7 @@ function CiWorkspace({ cacheKey }: { cacheKey: string }) {
         <span className="forge-repo-pill rounded-md border border-border-subtle bg-bg-app px-2 py-0.5 font-mono text-2xs text-fg-muted truncate max-w-[180px]">
           {forgeTarget.providerLabel} · {forgeTarget.fullPath}
         </span>
+        {repoPath && <ForgeAccountSwitcher repoPath={repoPath} target={forgeTarget} variant="pill" />}
         {apiSupported && (
           <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5 shrink-0">
             {(['all', 'in_progress', 'success', 'failure'] as const).map((st) => (
@@ -593,7 +595,7 @@ function CiWorkspace({ cacheKey }: { cacheKey: string }) {
         )}
       </div>
 
-      <div className="flex flex-1 items-center justify-end gap-1.5 min-w-0">
+      <div className="forge-toolbar-actions flex flex-1 items-center justify-end gap-1.5 min-w-0 overflow-hidden">
         {apiSupported && (
           <>
             <CompactSearchBox
@@ -667,10 +669,15 @@ function CiWorkspace({ cacheKey }: { cacheKey: string }) {
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
                   <AlertCircle className="h-7 w-7 text-status-modified" />
                   <p className="text-xs text-fg-secondary leading-relaxed">{describeForgeLoadError(listError, locale)}</p>
-                  <Button size="sm" variant="primary" onClick={() => setSettingsModalOpen(true, 'forge')}>
-                    <KeyRound className="h-3.5 w-3.5" />
-                    {t.forge.goToForgeSettings}
-                  </Button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {repoPath && (
+                      <ForgeAccountSwitcher repoPath={repoPath} target={forgeTarget} variant="button" />
+                    )}
+                    <Button size="sm" variant="primary" onClick={() => setSettingsModalOpen(true, 'forge')}>
+                      <KeyRound className="h-3.5 w-3.5" />
+                      {t.forge.goToForgeSettings}
+                    </Button>
+                  </div>
                 </div>
               ) : runs.length === 0 ? (
                 <div className="flex h-full items-center justify-center p-6 text-center text-xs text-fg-muted">

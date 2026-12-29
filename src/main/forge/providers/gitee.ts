@@ -179,7 +179,7 @@ export class GiteeForgeProvider implements ForgeProvider {
   readonly label = 'Gitee'
 
   private getCloneToken(ctx: ForgeRequestContext): string {
-    const token = ctx.tokens.giteeToken.trim()
+    const token = ctx.token.trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     return token
   }
@@ -207,26 +207,37 @@ export class GiteeForgeProvider implements ForgeProvider {
     }
   }
 
-  matchRemote(remoteName: string, remoteUrl: string): ForgeRepoTarget | null {
+  matchRemote(
+    remoteName: string,
+    remoteUrl: string,
+    ctx: ForgeRequestContext
+  ): ForgeRepoTarget | null {
     const parsed = parseGitRemoteUrl(remoteUrl)
-    if (!parsed || parsed.host !== 'gitee.com') return null
+    if (!parsed) return null
+    const aliasMatch = ctx.accounts.find(
+      (account) =>
+        account.provider === this.id && account.sshHostAliases.includes(parsed.host)
+    )
+    if (parsed.host !== 'gitee.com' && !aliasMatch) return null
+    const canonicalHost = aliasMatch?.host || 'gitee.com'
     return {
       provider: this.id,
       providerLabel: this.label,
-      host: parsed.host,
+      host: canonicalHost,
+      ...(parsed.host !== canonicalHost ? { remoteHost: parsed.host } : {}),
       owner: parsed.owner,
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://gitee.com/${parsed.fullPath}`,
+      webUrl: `https://${canonicalHost}/${parsed.fullPath}`,
       // Gitee Go has no public pipeline API: the CI view only links to the web page
-      ciWebUrl: `https://gitee.com/${parsed.fullPath}/gitee_go/pipelines`,
+      ciWebUrl: `https://${canonicalHost}/${parsed.fullPath}/gitee_go/pipelines`,
       ciApiSupported: false
     }
   }
 
   listProtectedBranches(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     const repo = `${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`
     return listProtectedBranchNames((page, perPage) =>
       forgeFetchJson(
@@ -240,7 +251,7 @@ export class GiteeForgeProvider implements ForgeProvider {
   }
 
   async testAuth(ctx: ForgeRequestContext, overrideToken?: string): Promise<ForgeAuthTestResult> {
-    const token = (overrideToken ?? ctx.tokens.giteeToken ?? '').trim()
+    const token = (overrideToken ?? ctx.token ?? '').trim()
     if (!token) {
       return { ok: false, providerLabel: this.label, message: '请先填写 Gitee 私人令牌' }
     }
@@ -249,7 +260,7 @@ export class GiteeForgeProvider implements ForgeProvider {
         withTokenQuery('https://gitee.com/api/v5/user', token),
         { providerLabel: this.label, hasToken: true }
       )
-      return { ok: true, username: user.login, providerLabel: this.label }
+      return { ok: true, username: user.login, host: 'gitee.com', providerLabel: this.label }
     } catch (err) {
       return {
         ok: false,
@@ -264,7 +275,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgePullRequest>> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     const stateParam = query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'open'
     const fetchPage = (page: number, perPage: number) =>
       forgeFetchJson<GiteePrRaw[]>(
@@ -307,7 +318,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgePullRequestDetail> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     const [prRaw, commentsRaw, filesRaw] = await Promise.all([
       forgeFetchJson<GiteePrRaw>(
         withTokenQuery(`https://gitee.com/api/v5/repos/${target.fullPath}/pulls/${number}`, token),
@@ -351,7 +362,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgeIssue>> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     const perPage = query.perPage ?? 40
     const page = query.page ?? 1
     const stateParam = query.state === 'all' ? 'all' : query.state === 'closed' ? 'closed' : 'open'
@@ -377,7 +388,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssueDetail> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     const ident = decodeGiteeIssueIdent(target.fullPath, number)
     const [issueRaw, commentsRaw] = await Promise.all([
       forgeFetchJson<GiteeIssueRaw>(
@@ -408,7 +419,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     input: ForgeCreateIssueInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssue> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const raw = await forgeFetchJson<GiteeIssueRaw>(
       `https://gitee.com/api/v5/repos/${encodeURIComponent(target.owner)}/issues`,
@@ -435,7 +446,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const endpoint =
       kind === 'pr'
@@ -460,7 +471,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     input: ForgeUpdateItemInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeUpdatedItem> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     if (kind === 'pr') {
       const payload: Record<string, unknown> = { access_token: token }
@@ -514,7 +525,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const endpoint =
       kind === 'pr'
@@ -536,7 +547,7 @@ export class GiteeForgeProvider implements ForgeProvider {
     commentId: string,
     ctx: ForgeRequestContext
   ): Promise<void> {
-    const token = (ctx.tokens.giteeToken || '').trim()
+    const token = (ctx.token || '').trim()
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const base =
       kind === 'pr'

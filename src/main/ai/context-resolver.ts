@@ -1,10 +1,9 @@
 import { assistantContextLabel, assistantForgeKey, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantAttachment, type AiAssistantContext } from '@shared/ai-types'
-import type { ForgeRepoTarget } from '@shared/forge-types'
-import type { ForgeTokensConfig } from '@shared/settings-types'
+import type { ForgeConfig, ForgeRepoTarget } from '@shared/forge-types'
 import type { RepoFsService } from '../fs/service'
 import type { ForgeService } from '../forge/service'
 import type { GitService } from '../git/service'
-import { parseCustomGitLabHosts } from '../forge/providers/gitlab'
+import { getConfiguredGitLabHosts } from '../forge/providers/gitlab'
 import { clipHead, clipTail, maybeRedact } from './text'
 import { isEnvFile, redactEnvText } from './redact'
 import { selectComments } from './item-summary'
@@ -116,16 +115,16 @@ export class AssistantContextResolver {
     private readonly git: GitService,
     private readonly fs: RepoFsService,
     private readonly forge: ForgeService,
-    private readonly tokens: ForgeTokensConfig,
+    private readonly forgeConfig: ForgeConfig,
     private readonly redact: boolean,
     private readonly signal: AbortSignal
   ) {}
 
   private forgeTarget() {
     this.target ??= this.git.getRemoteDetails(this.repoPath).then((remoteDetails) => {
-      const target = this.forge.detectFromRemotes(remoteDetails, this.tokens)
+      const target = this.forge.detectFromRemotes(remoteDetails, this.forgeConfig, this.repoPath)
       if (target?.provider === 'gitlab' && target.host !== 'gitlab.com' &&
-          !parseCustomGitLabHosts(this.tokens.gitlabHosts).has(target.host)) return null
+          !getConfiguredGitLabHosts(this.forgeConfig.accounts).has(target.host.toLowerCase())) return null
       return target
     }).catch(() => null)
     return this.target
@@ -157,8 +156,8 @@ export class AssistantContextResolver {
 
   private async remoteItem(target: ForgeRepoTarget, kind: 'pr' | 'issue', number: number, path?: string) {
     const detail = kind === 'pr'
-      ? await this.forge.getPullRequestDetail(target, number, this.tokens)
-      : await this.forge.getIssueDetail(target, number, this.tokens)
+      ? await this.forge.getPullRequestDetail(target, number, this.forgeConfig, this.repoPath)
+      : await this.forge.getIssueDetail(target, number, this.forgeConfig, this.repoPath)
     const files = 'files' in detail ? detail.files : []
     const matching = path ? files.find((file) => file.filename === path) : undefined
     return [`${kind} #${number} · ${detail.title} · ${detail.state}`,
@@ -198,10 +197,10 @@ export class AssistantContextResolver {
             : thread
         }
         if (!target.ciApiSupported) throw new Error('CI is unavailable')
-        const run = await this.forge.getCiRunDetail(target, c.runId, this.tokens)
+        const run = await this.forge.getCiRunDetail(target, c.runId, this.forgeConfig, this.repoPath)
         const job = run.jobs.find((item) => item.id === c.jobId)
         if (!job) throw new Error('Job is no longer in this run')
-        const log = snippet ? '' : selectLogExcerpt((await this.forge.getCiJobLog(target, c.jobId, this.tokens)).text)
+        const log = snippet ? '' : selectLogExcerpt((await this.forge.getCiJobLog(target, c.jobId, this.forgeConfig, this.repoPath)).text)
         return [run.title, JSON.stringify(job), snippet, log].filter(Boolean).join('\n\n')
       }
     }
@@ -246,10 +245,10 @@ export class AssistantContextResolver {
         if (name === 'forge_get_pr' || name === 'forge_get_issue') output = await this.remoteItem(target, name === 'forge_get_pr' ? 'pr' : 'issue', positive(input.number))
         else if (name === 'forge_list_prs') {
           const state = input.state === 'closed' || input.state === 'all' ? input.state : 'open'
-          const result = await this.forge.listPullRequests(target, { state, search: input.query ? field(input.query) : undefined, perPage: 20 }, this.tokens)
+          const result = await this.forge.listPullRequests(target, { state, search: input.query ? field(input.query) : undefined, perPage: 20 }, this.forgeConfig, this.repoPath)
           output = result.items.map((item) => `#${item.number} ${item.title} (${item.state})`).join('\n')
-        } else if (name === 'forge_get_ci_run' && target.ciApiSupported) output = JSON.stringify(await this.forge.getCiRunDetail(target, field(input.runId), this.tokens))
-        else if (name === 'forge_get_ci_job_log' && target.ciApiSupported) output = clipTail(selectLogExcerpt((await this.forge.getCiJobLog(target, field(input.jobId), this.tokens)).text), 12_000)
+        } else if (name === 'forge_get_ci_run' && target.ciApiSupported) output = JSON.stringify(await this.forge.getCiRunDetail(target, field(input.runId), this.forgeConfig, this.repoPath))
+        else if (name === 'forge_get_ci_job_log' && target.ciApiSupported) output = clipTail(selectLogExcerpt((await this.forge.getCiJobLog(target, field(input.jobId), this.forgeConfig, this.repoPath)).text), 12_000)
         else throw new Error('Unknown assistant tool')
       }
     }

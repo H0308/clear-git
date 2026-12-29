@@ -1,6 +1,6 @@
 import { parseCiLogLines } from '@shared/ci-log'
 import type { AiCiAnalysisRequest } from '@shared/ai-types'
-import type { ForgeTokensConfig } from '@shared/settings-types'
+import type { ForgeConfig } from '@shared/forge-types'
 import type { GitService } from '../git/service'
 import type { ForgeService } from '../forge/service'
 import type { AiChatRequest } from './providers'
@@ -130,14 +130,14 @@ async function findWorkflowFile(
 export async function buildCiAnalysisChat(
   git: GitService,
   forge: ForgeService,
-  tokens: ForgeTokensConfig,
+  forgeConfig: ForgeConfig,
   request: AiCiAnalysisRequest,
   options: { redact: boolean }
 ): Promise<AiChatRequest> {
   const { target, runId, jobId } = request
   const [detail, log] = await Promise.all([
-    forge.getCiRunDetail(target, runId, tokens),
-    forge.getCiJobLog(target, jobId, tokens)
+    forge.getCiRunDetail(target, runId, forgeConfig, request.repoPath),
+    forge.getCiJobLog(target, jobId, forgeConfig, request.repoPath)
   ])
   const job = detail.jobs.find((j) => j.id === jobId)
   const cwd = request.repoPath

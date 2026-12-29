@@ -73,6 +73,8 @@ import type {
   ForgePullRequest,
   ForgePullRequestDetail,
   ForgeRepoTarget,
+  ForgeSecretStatus,
+  ForgeTestAuthOptions,
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from './forge-types'
@@ -315,20 +317,37 @@ export interface GitDesktopAPI {
   ) => Promise<IpcResult<{ relPath: string; kind: 'file' | 'dir' }>>
 
   // Multi-forge (GitHub / Gitee / GitLab / extensible) PR & Issue operations
-  listForgeCloneRepositories: (source: ForgeCloneSource, page: number) => Promise<IpcResult<ForgeListPage<ForgeCloneRepository>>>
+  forgeGetSecretStatus: () => Promise<ForgeSecretStatus>
+  /** Empty `token` removes the stored secret for `accountId` */
+  forgeSetAccountToken: (
+    accountId: string,
+    token: string
+  ) => Promise<IpcResult<ForgeSecretStatus>>
+  listForgeCloneRepositories: (
+    source: ForgeCloneSource,
+    page: number,
+    accountId?: string
+  ) => Promise<IpcResult<ForgeListPage<ForgeCloneRepository>>>
   cloneForgeRepository: (
-    source: ForgeCloneSource, fullName: string, url: string, parentDir: string, folderName?: string
+    source: ForgeCloneSource,
+    fullName: string,
+    url: string,
+    parentDir: string,
+    folderName?: string,
+    accountId?: string
   ) => Promise<IpcResult<RepoSummary>>
   /** `remoteDetails`: remotes already fetched via getRefs (skips a second full ref listing) */
   forgeDetectRepo: (
     repoPath: string,
     remoteDetails?: RemoteInfo[]
   ) => Promise<IpcResult<ForgeRepoTarget | null>>
-  forgeListProtectedBranchRefs: (remotes: RemoteInfo[]) => Promise<IpcResult<string[]>>
+  forgeListProtectedBranchRefs: (
+    remotes: RemoteInfo[],
+    repoPath?: string
+  ) => Promise<IpcResult<string[]>>
   forgeTestAuth: (
     provider: ForgeProviderId,
-    token?: string,
-    host?: string
+    options?: ForgeTestAuthOptions
   ) => Promise<ForgeAuthTestResult>
   forgeListPullRequests: (
     target: ForgeRepoTarget,

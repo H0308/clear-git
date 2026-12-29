@@ -1,27 +1,28 @@
 import { execFileSync } from 'node:child_process'
-import type {
-  ForgeAuthTestResult,
-  ForgeChangedFile,
-  ForgeCiJob,
-  ForgeCiJobLog,
-  ForgeCiListQuery,
-  ForgeCiRun,
-  ForgeCiRunAction,
-  ForgeCiRunDetail,
-  ForgeCiStatus,
-  ForgeCloneRepository,
-  ForgeComment,
-  ForgeCreateIssueInput,
-  ForgeIssue,
-  ForgeIssueDetail,
-  ForgeLabel,
-  ForgeListPage,
-  ForgeListQuery,
-  ForgePullRequest,
-  ForgePullRequestDetail,
-  ForgeRepoTarget,
-  ForgeUpdatedItem,
-  ForgeUpdateItemInput
+import {
+  normalizeForgeHost,
+  type ForgeAuthTestResult,
+  type ForgeChangedFile,
+  type ForgeCiJob,
+  type ForgeCiJobLog,
+  type ForgeCiListQuery,
+  type ForgeCiRun,
+  type ForgeCiRunAction,
+  type ForgeCiRunDetail,
+  type ForgeCiStatus,
+  type ForgeCloneRepository,
+  type ForgeComment,
+  type ForgeCreateIssueInput,
+  type ForgeIssue,
+  type ForgeIssueDetail,
+  type ForgeLabel,
+  type ForgeListPage,
+  type ForgeListQuery,
+  type ForgePullRequest,
+  type ForgePullRequestDetail,
+  type ForgeRepoTarget,
+  type ForgeUpdatedItem,
+  type ForgeUpdateItemInput
 } from '@shared/forge-types'
 import {
   cleanCiLog,
@@ -241,10 +242,20 @@ function tryReadGhCliToken(): string {
   }
 }
 
-function resolveGitHubToken(ctx: ForgeRequestContext, override?: string): string {
-  const manual = (override ?? ctx.tokens.githubToken ?? '').trim()
+function apiBase(host: string): string {
+  const clean = normalizeForgeHost(host, 'github.com')
+  return clean === 'github.com' ? 'https://api.github.com' : `https://${clean}/api/v3`
+}
+
+function resolveGitHubToken(ctx: ForgeRequestContext, host: string, override?: string): string {
+  if (override !== undefined && override.trim()) return override.trim()
+  const manual = (ctx.token ?? '').trim()
   if (manual) return manual
-  return tryReadGhCliToken()
+  // Only fall back to local `gh` CLI for github.com when no explicit account was selected
+  if (!ctx.account && normalizeForgeHost(host, 'github.com') === 'github.com') {
+    return tryReadGhCliToken()
+  }
+  return ''
 }
 
 function buildHeaders(token: string): Record<string, string> {
@@ -340,15 +351,21 @@ export class GitHubForgeProvider implements ForgeProvider {
   readonly label = 'GitHub'
 
   async getCloneConnection(ctx: ForgeRequestContext) {
-    const token = resolveGitHubToken(ctx)
+    const host = normalizeForgeHost(ctx.account?.host || ctx.host || '', 'github.com')
+    const url = new URL(`https://${host}`)
+    if (!url.hostname || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('Invalid GitHub host')
+    }
+    const token = resolveGitHubToken(ctx, host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
-    return { origin: 'https://github.com', username: 'x-access-token', token }
+    return { origin: url.origin, username: 'x-access-token', token }
   }
 
   async listCloneRepositories(page: number, ctx: ForgeRequestContext): Promise<ForgeListPage<ForgeCloneRepository>> {
     const { origin, token } = await this.getCloneConnection(ctx)
+    const host = new URL(origin).hostname.toLowerCase()
     const repos = await forgeFetchJson<Array<{ full_name: string; private: boolean }>>(
-      `https://api.github.com/user/repos?sort=pushed&per_page=50&page=${page}`,
+      `${apiBase(host)}/user/repos?sort=pushed&per_page=50&page=${page}`,
       { providerLabel: this.label, headers: buildHeaders(token), hasToken: true, redirect: 'error' }
     )
     return {
@@ -357,46 +374,72 @@ export class GitHubForgeProvider implements ForgeProvider {
     }
   }
 
-  matchRemote(remoteName: string, remoteUrl: string): ForgeRepoTarget | null {
+  matchRemote(
+    remoteName: string,
+    remoteUrl: string,
+    ctx: ForgeRequestContext
+  ): ForgeRepoTarget | null {
     const parsed = parseGitRemoteUrl(remoteUrl)
-    if (!parsed || parsed.host !== 'github.com') return null
+    if (!parsed) return null
+    const aliasMatch = ctx.accounts.find(
+      (account) =>
+        account.provider === this.id && account.sshHostAliases.includes(parsed.host)
+    )
+    const hostMatch = ctx.accounts.find(
+      (account) => account.provider === this.id && account.host === parsed.host
+    )
+    if (!aliasMatch && !hostMatch && parsed.host !== 'github.com') return null
+    const canonicalHost = aliasMatch?.host || hostMatch?.host || 'github.com'
     return {
       provider: this.id,
-      providerLabel: this.label,
-      host: parsed.host,
+      providerLabel: canonicalHost === 'github.com' ? this.label : `GitHub (${canonicalHost})`,
+      host: canonicalHost,
+      ...(parsed.host !== canonicalHost ? { remoteHost: parsed.host } : {}),
       owner: parsed.owner,
       repo: parsed.repo,
       fullPath: parsed.fullPath,
       remoteName,
-      webUrl: `https://github.com/${parsed.fullPath}`,
-      ciWebUrl: `https://github.com/${parsed.fullPath}/actions`,
+      webUrl: `https://${canonicalHost}/${parsed.fullPath}`,
+      ciWebUrl: `https://${canonicalHost}/${parsed.fullPath}/actions`,
       ciApiSupported: true
     }
   }
 
   listProtectedBranches(target: ForgeRepoTarget, ctx: ForgeRequestContext): Promise<string[]> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     const repo = `${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`
     return listProtectedBranchNames((page, perPage) =>
       forgeFetchJson(
-        `https://api.github.com/repos/${repo}/branches?protected=true&per_page=${perPage}&page=${page}`,
+        `${apiBase(target.host)}/repos/${repo}/branches?protected=true&per_page=${perPage}&page=${page}`,
         { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
       )
     )
   }
 
-  async testAuth(ctx: ForgeRequestContext, overrideToken?: string): Promise<ForgeAuthTestResult> {
-    const token = resolveGitHubToken(ctx, overrideToken)
+  async testAuth(
+    ctx: ForgeRequestContext,
+    overrideToken?: string,
+    overrideHost?: string
+  ): Promise<ForgeAuthTestResult> {
+    const host = normalizeForgeHost(overrideHost || ctx.host || ctx.account?.host || '', 'github.com')
+    const token = resolveGitHubToken(ctx, host, overrideToken)
     if (!token) {
-      return { ok: false, providerLabel: this.label, message: '未填写 Token 且未检测到本机 gh 登录态' }
+      return {
+        ok: false,
+        providerLabel: this.label,
+        message:
+          host === 'github.com' && !ctx.account
+            ? '未填写 Token 且未检测到本机 gh 登录态'
+            : '请先填写 GitHub Personal Access Token'
+      }
     }
     try {
-      const user = await forgeFetchJson<{ login: string }>('https://api.github.com/user', {
+      const user = await forgeFetchJson<{ login: string }>(`${apiBase(host)}/user`, {
         providerLabel: this.label,
         headers: buildHeaders(token),
         hasToken: true
       })
-      return { ok: true, username: user.login, providerLabel: this.label }
+      return { ok: true, username: user.login, host, providerLabel: this.label }
     } catch (err) {
       return {
         ok: false,
@@ -420,12 +463,13 @@ export class GitHubForgeProvider implements ForgeProvider {
   ): Promise<ForgeListPage<GhIssueRaw>> {
     const perPage = query.perPage ?? 40
     const page = query.page ?? 1
+    const base = apiBase(target.host)
     const stateQualifier =
       query.state === 'open' ? 'is:open' : query.state === 'closed' ? 'is:closed' : ''
     const q = [`repo:${target.fullPath}`, `is:${kind}`, stateQualifier, search]
       .filter(Boolean)
       .join(' ')
-    const url = `https://api.github.com/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`
+    const url = `${base}/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=${perPage}&page=${page}`
     const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
     const res = await forgeFetchJson<GhSearchRaw>(url, options)
     const items = res.items ?? []
@@ -434,7 +478,7 @@ export class GitHubForgeProvider implements ForgeProvider {
     if (wanted !== null && !items.some((i) => i.number === wanted)) {
       try {
         const direct = await forgeFetchJson<GhIssueRaw>(
-          `https://api.github.com/repos/${target.fullPath}/issues/${wanted}`,
+          `${base}/repos/${target.fullPath}/issues/${wanted}`,
           options
         )
         if (
@@ -457,7 +501,7 @@ export class GitHubForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgePullRequest>> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     const search = query.search?.trim()
     if (search) {
       const res = await this.searchItems(target, 'pr', query, search, token)
@@ -466,7 +510,7 @@ export class GitHubForgeProvider implements ForgeProvider {
 
     const perPage = query.perPage ?? 40
     const page = query.page ?? 1
-    const url = `https://api.github.com/repos/${target.fullPath}/pulls?state=${query.state}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`
+    const url = `${apiBase(target.host)}/repos/${target.fullPath}/pulls?state=${query.state}&sort=updated&direction=desc&per_page=${perPage}&page=${page}`
     const items = await forgeFetchJson<GhPrRaw[]>(url, {
       providerLabel: this.label,
       headers: buildHeaders(token),
@@ -480,20 +524,21 @@ export class GitHubForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgePullRequestDetail> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
+    const base = apiBase(target.host)
     const headers = buildHeaders(token)
     const [prRaw, commentsRaw, filesRaw] = await Promise.all([
-      forgeFetchJson<GhPrRaw>(`https://api.github.com/repos/${target.fullPath}/pulls/${number}`, {
+      forgeFetchJson<GhPrRaw>(`${base}/repos/${target.fullPath}/pulls/${number}`, {
         providerLabel: this.label,
         headers,
         hasToken: Boolean(token)
       }),
       forgeFetchJson<GhCommentRaw[]>(
-        `https://api.github.com/repos/${target.fullPath}/issues/${number}/comments?per_page=100`,
+        `${base}/repos/${target.fullPath}/issues/${number}/comments?per_page=100`,
         { providerLabel: this.label, headers, hasToken: Boolean(token) }
       ),
       forgeFetchJson<GhFileRaw[]>(
-        `https://api.github.com/repos/${target.fullPath}/pulls/${number}/files?per_page=100`,
+        `${base}/repos/${target.fullPath}/pulls/${number}/files?per_page=100`,
         { providerLabel: this.label, headers, hasToken: Boolean(token) }
       )
     ])
@@ -523,7 +568,7 @@ export class GitHubForgeProvider implements ForgeProvider {
     query: ForgeListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgeIssue>> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     const search = query.search?.trim()
     if (search) {
       const res = await this.searchItems(target, 'issue', query, search, token)
@@ -535,9 +580,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     // handful of items; `nextPage` then points at the next unread raw page.
     const perPage = query.perPage ?? 40
     let rawPage = query.page ?? 1
+    const base = apiBase(target.host)
     const collected: ForgeIssue[] = []
     for (let read = 0; read < GH_ISSUE_MAX_RAW_PAGES; read += 1) {
-      const url = `https://api.github.com/repos/${target.fullPath}/issues?state=${query.state}&sort=updated&direction=desc&per_page=${GH_ISSUE_RAW_PER_PAGE}&page=${rawPage}`
+      const url = `${base}/repos/${target.fullPath}/issues?state=${query.state}&sort=updated&direction=desc&per_page=${GH_ISSUE_RAW_PER_PAGE}&page=${rawPage}`
       const items = await forgeFetchJson<GhIssueRaw[]>(url, {
         providerLabel: this.label,
         headers: buildHeaders(token),
@@ -560,15 +606,16 @@ export class GitHubForgeProvider implements ForgeProvider {
     number: number,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssueDetail> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
+    const base = apiBase(target.host)
     const headers = buildHeaders(token)
     const [issueRaw, commentsRaw] = await Promise.all([
       forgeFetchJson<GhIssueRaw>(
-        `https://api.github.com/repos/${target.fullPath}/issues/${number}`,
+        `${base}/repos/${target.fullPath}/issues/${number}`,
         { providerLabel: this.label, headers, hasToken: Boolean(token) }
       ),
       forgeFetchJson<GhCommentRaw[]>(
-        `https://api.github.com/repos/${target.fullPath}/issues/${number}/comments?per_page=100`,
+        `${base}/repos/${target.fullPath}/issues/${number}/comments?per_page=100`,
         { providerLabel: this.label, headers, hasToken: Boolean(token) }
       )
     ])
@@ -585,10 +632,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     input: ForgeCreateIssueInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeIssue> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const raw = await forgeFetchJson<GhIssueRaw>(
-      `https://api.github.com/repos/${target.fullPath}/issues`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/issues`,
       {
         providerLabel: this.label,
         method: 'POST',
@@ -611,10 +658,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const raw = await forgeFetchJson<GhCommentRaw>(
-      `https://api.github.com/repos/${target.fullPath}/issues/${number}/comments`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/issues/${number}/comments`,
       {
         providerLabel: this.label,
         method: 'POST',
@@ -633,17 +680,18 @@ export class GitHubForgeProvider implements ForgeProvider {
     input: ForgeUpdateItemInput,
     ctx: ForgeRequestContext
   ): Promise<ForgeUpdatedItem> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const payload: Record<string, unknown> = {}
     if (input.state !== undefined) payload.state = input.state
     if (input.title !== undefined) payload.title = input.title.trim()
     if (input.body !== undefined) payload.body = input.body
 
+    const base = apiBase(target.host)
     const endpoint =
       kind === 'pr'
-        ? `https://api.github.com/repos/${target.fullPath}/pulls/${number}`
-        : `https://api.github.com/repos/${target.fullPath}/issues/${number}`
+        ? `${base}/repos/${target.fullPath}/pulls/${number}`
+        : `${base}/repos/${target.fullPath}/issues/${number}`
     const raw = await forgeFetchJson<GhPrRaw | GhIssueRaw>(endpoint, {
       providerLabel: this.label,
       method: 'PATCH',
@@ -668,10 +716,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     body: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeComment> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const raw = await forgeFetchJson<GhCommentRaw>(
-      `https://api.github.com/repos/${target.fullPath}/issues/comments/${encodeURIComponent(commentId)}`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/issues/comments/${encodeURIComponent(commentId)}`,
       {
         providerLabel: this.label,
         method: 'PATCH',
@@ -690,10 +738,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     commentId: string,
     ctx: ForgeRequestContext
   ): Promise<void> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     await forgeFetchJson<void>(
-      `https://api.github.com/repos/${target.fullPath}/issues/comments/${encodeURIComponent(commentId)}`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/issues/comments/${encodeURIComponent(commentId)}`,
       {
         providerLabel: this.label,
         method: 'DELETE',
@@ -708,7 +756,7 @@ export class GitHubForgeProvider implements ForgeProvider {
     query: ForgeCiListQuery,
     ctx: ForgeRequestContext
   ): Promise<ForgeListPage<ForgeCiRun>> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     const perPage = query.perPage ?? 30
     const page = query.page ?? 1
     const params = new URLSearchParams({ per_page: String(perPage), page: String(page) })
@@ -716,7 +764,7 @@ export class GitHubForgeProvider implements ForgeProvider {
     if (status) params.set('status', status)
     if (query.branch?.trim()) params.set('branch', query.branch.trim())
     const res = await forgeFetchJson<{ total_count: number; workflow_runs: GhRunRaw[] }>(
-      `https://api.github.com/repos/${target.fullPath}/actions/runs?${params.toString()}`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/actions/runs?${params.toString()}`,
       { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
     )
     const items = (res.workflow_runs ?? []).map(mapRun)
@@ -728,9 +776,9 @@ export class GitHubForgeProvider implements ForgeProvider {
     runId: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeCiRunDetail> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     const options = { providerLabel: this.label, headers: buildHeaders(token), hasToken: Boolean(token) }
-    const base = `https://api.github.com/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}`
+    const base = `${apiBase(target.host)}/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}`
     const [runRaw, jobsRaw] = await Promise.all([
       forgeFetchJson<GhRunRaw>(base, options),
       forgeFetchJson<{ jobs: GhJobRaw[] }>(`${base}/jobs?filter=latest&per_page=100`, options)
@@ -744,10 +792,10 @@ export class GitHubForgeProvider implements ForgeProvider {
     jobId: string,
     ctx: ForgeRequestContext
   ): Promise<ForgeCiJobLog> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const raw = await forgeFetchText(
-      `https://api.github.com/repos/${target.fullPath}/actions/jobs/${encodeURIComponent(jobId)}/logs`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/actions/jobs/${encodeURIComponent(jobId)}/logs`,
       { providerLabel: this.label, headers: buildHeaders(token), hasToken: true }
     )
     return cleanCiLog(raw)
@@ -760,12 +808,12 @@ export class GitHubForgeProvider implements ForgeProvider {
     action: ForgeCiRunAction,
     ctx: ForgeRequestContext
   ): Promise<void> {
-    const token = resolveGitHubToken(ctx)
+    const token = resolveGitHubToken(ctx, target.host)
     if (!token) throw new Error(`FORGE_AUTH_REQUIRED:${this.label}`)
     const suffix =
       action === 'cancel' ? 'cancel' : action === 'rerun-failed' ? 'rerun-failed-jobs' : 'rerun'
     await forgeFetchJson<void>(
-      `https://api.github.com/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}/${suffix}`,
+      `${apiBase(target.host)}/repos/${target.fullPath}/actions/runs/${encodeURIComponent(runId)}/${suffix}`,
       { providerLabel: this.label, method: 'POST', headers: buildHeaders(token), hasToken: true }
     )
   }

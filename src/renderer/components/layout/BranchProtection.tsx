@@ -4,7 +4,8 @@ import type { RemoteInfo } from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 
 export function useProtectedBranches(repoPath: string | null): ReadonlySet<string> | undefined {
-  const forgeTokens = useAppStore((s) => s.settings.forgeTokens)
+  const forgeConfig = useAppStore((s) => s.settings.forge)
+  const forgeSecretRevision = useAppStore((s) => s.forgeSecretRevision)
   const remoteDetailsKey = useAppStore((s) => JSON.stringify(s.refs?.remoteDetails ?? []))
   const [protection, setProtection] = useState<{
     repoPath: string
@@ -16,7 +17,7 @@ export function useProtectedBranches(repoPath: string | null): ReadonlySet<strin
     const remotes = JSON.parse(remoteDetailsKey) as RemoteInfo[]
     if (!repoPath || remotes.length === 0) return
     let active = true
-    void window.gitDesktop.forgeListProtectedBranchRefs(remotes).then(
+    void window.gitDesktop.forgeListProtectedBranchRefs(remotes, repoPath).then(
       (result) => {
         if (active) {
           setProtection({ repoPath, remoteDetailsKey, branches: new Set(result.data ?? []) })
@@ -29,7 +30,7 @@ export function useProtectedBranches(repoPath: string | null): ReadonlySet<strin
     return () => {
       active = false
     }
-  }, [repoPath, remoteDetailsKey, forgeTokens])
+  }, [repoPath, remoteDetailsKey, forgeConfig, forgeSecretRevision])
 
   return protection &&
     protection.repoPath === repoPath &&

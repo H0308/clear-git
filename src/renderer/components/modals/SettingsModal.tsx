@@ -8,8 +8,6 @@ import {
   Compass,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileDiff,
   GitBranch,
   Globe,
@@ -42,7 +40,6 @@ import {
   type ColorThemeId,
   type CommitActionMode,
   type CustomColorSeeds,
-  type ForgeTokensConfig,
   type MonoFontPreset,
   type RepoColorStyle,
   type TerminalPreference,
@@ -55,6 +52,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
 import { AiSettingsPanel } from '@renderer/components/modals/AiSettingsPanel'
+import { ForgeSettingsPanel } from '@renderer/components/modals/ForgeSettingsPanel'
 import { NetworkSettingsPanel } from '@renderer/components/modals/NetworkSettingsPanel'
 import { StorageSettingsPanel } from '@renderer/components/modals/StorageSettingsPanel'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
@@ -222,56 +220,6 @@ function formatIsoTime(iso: string, locale: string, includeTime = false): string
       })
 }
 
-const ForgeCredentialInput = memo(function ForgeCredentialInput({
-  field,
-  value,
-  type,
-  placeholder,
-  className,
-  onCommit
-}: {
-  field: keyof ForgeTokensConfig
-  value: string
-  type: 'text' | 'password'
-  placeholder: string
-  className: string
-  onCommit: (field: keyof ForgeTokensConfig, value: string) => void
-}) {
-  const [draft, setDraft] = useState(value)
-  const pending = useRef<string | null>(null)
-  const commitDraft = useCallback(() => {
-    if (pending.current === null) return
-    const next = pending.current
-    pending.current = null
-    onCommit(field, next)
-  }, [field, onCommit])
-
-  useEffect(() => {
-    if (pending.current === null) setDraft(value)
-  }, [value])
-  useEffect(() => commitDraft, [commitDraft])
-  return (
-    <input
-      type={type}
-      value={draft}
-      maxLength={4096}
-      placeholder={placeholder}
-      className={className}
-      onChange={(event) => {
-        pending.current = event.currentTarget.value
-        setDraft(event.currentTarget.value)
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          commitDraft()
-        }
-      }}
-      onBlur={commitDraft}
-    />
-  )
-})
-
 export function SettingsModal() {
   const { t, fmt, locale } = useI18n()
   const open = useAppStore((s) => s.settingsModalOpen)
@@ -283,13 +231,6 @@ export function SettingsModal() {
   const updateState = useAppStore((s) => s.updateState)
   const reloadActiveDiff = useAppStore((s) => s.reloadActiveDiff)
   const loadCommitGraph = useAppStore((s) => s.loadCommitGraph)
-  const detectForgeTarget = useAppStore((s) => s.detectForgeTarget)
-  const commitForgeCredential = useCallback(async (field: keyof ForgeTokensConfig, value: string) => {
-    const tokens = useAppStore.getState().settings.forgeTokens
-    if (tokens[field] === value) return
-    await updateSettings({ forgeTokens: { ...tokens, [field]: value } })
-    if (field === 'gitlabHosts') await detectForgeTarget()
-  }, [updateSettings, detectForgeTarget])
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const pushToast = useAppStore((s) => s.pushToast)
   const setOnboardingModalOpen = useAppStore((s) => s.setOnboardingModalOpen)
@@ -309,11 +250,6 @@ export function SettingsModal() {
   useEffect(() => {
     setGlassSlider(settings.glassIntensity ?? 55)
   }, [settings.glassIntensity])
-  const [showToken, setShowToken] = useState<Record<string, boolean>>({})
-  const [testingForge, setTestingForge] = useState<string | null>(null)
-  const [forgeStatusMsg, setForgeStatusMsg] = useState<
-    Record<string, { ok: boolean; text: string }>
-  >({})
   const [appInfo, setAppInfo] = useState<AppRuntimeInfo | null>(null)
   const [updaterActionBusy, setUpdaterActionBusy] = useState(false)
 
@@ -1760,132 +1696,7 @@ export function SettingsModal() {
               )}
 
               {/* TAB 4: CODE FORGES (GitHub / Gitee / GitLab / extensible) */}
-              {tab === 'forge' && (
-                <div className="space-y-4">
-                  <p className="text-2xs text-fg-muted leading-relaxed">{t.settings.forgeIntro}</p>
-
-                  {(
-                    [
-                      {
-                        id: 'github' as const,
-                        label: 'GitHub',
-                        field: 'githubToken' as const,
-                        desc: t.settings.forgeGithubDesc
-                      },
-                      {
-                        id: 'gitee' as const,
-                        label: 'Gitee',
-                        field: 'giteeToken' as const,
-                        desc: t.settings.forgeGiteeDesc
-                      },
-                      {
-                        id: 'gitlab' as const,
-                        label: 'GitLab',
-                        field: 'gitlabToken' as const,
-                        desc: t.settings.forgeGitlabDesc
-                      }
-                    ] as const
-                  ).map((item) => {
-                    const tokens = settings.forgeTokens ?? DEFAULT_SETTINGS.forgeTokens
-                    const val = tokens[item.field] ?? ''
-                    const statusInfo = forgeStatusMsg[item.id]
-                    const isVisible = Boolean(showToken[item.id])
-                    return (
-                      <section
-                        key={item.id}
-                        data-setting={item.id}
-                        tabIndex={-1}
-                        className="rounded-lg border border-border-default bg-bg-sidebar/55 p-3.5 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-fg-primary">{item.label}</span>
-                          <Button
-                            size="xs"
-                            disabled={testingForge === item.id}
-                            onClick={async () => {
-                              setTestingForge(item.id)
-                              try {
-                                const token = useAppStore.getState().settings.forgeTokens[item.field]
-                                const res = await window.gitDesktop.forgeTestAuth(item.id, token)
-                                setForgeStatusMsg((prev) => ({
-                                  ...prev,
-                                  [item.id]: {
-                                    ok: res.ok,
-                                    text: res.ok
-                                      ? fmt(t.settings.forgeTestOk, { user: res.username || '' })
-                                      : res.message || 'Auth failed'
-                                  }
-                                }))
-                              } finally {
-                                setTestingForge(null)
-                              }
-                            }}
-                          >
-                            {testingForge === item.id
-                              ? t.settings.forgeTesting
-                              : t.settings.forgeTestBtn}
-                          </Button>
-                        </div>
-
-                        <p className="text-2xs text-fg-muted leading-relaxed">{item.desc}</p>
-
-                        <div className="relative">
-                          <ForgeCredentialInput
-                            field={item.field}
-                            type={isVisible ? 'text' : 'password'}
-                            value={val}
-                            onCommit={commitForgeCredential}
-                            placeholder={t.settings.forgeTokenPlaceholder}
-                            className="w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 pr-8 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setShowToken((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
-                            }
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-muted hover:text-fg-primary"
-                          >
-                            {isVisible ? (
-                              <EyeOff className="h-3.5 w-3.5" />
-                            ) : (
-                              <Eye className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        </div>
-
-                        {item.id === 'gitlab' && (
-                          <div data-setting="forgeGitlabHostsLabel" tabIndex={-1} className="pt-1">
-                            <label className="block text-2xs font-medium text-fg-secondary mb-1">
-                              {t.settings.forgeGitlabHostsLabel}
-                            </label>
-                            <ForgeCredentialInput
-                              field="gitlabHosts"
-                              type="text"
-                              value={tokens.gitlabHosts ?? ''}
-                              onCommit={commitForgeCredential}
-                              placeholder={t.settings.forgeGitlabHostsPlaceholder}
-                              className="w-full rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs text-fg-primary focus:border-accent focus:outline-none"
-                            />
-                          </div>
-                        )}
-
-                        {statusInfo && (
-                          <div
-                            className={cn(
-                              'text-2xs',
-                              statusInfo.ok ? 'text-status-added' : 'text-status-deleted'
-                            )}
-                          >
-                            {statusInfo.text}
-                          </div>
-                        )}
-                      </section>
-                    )
-                  })}
-
-                  <p className="text-2xs text-fg-subtle">{t.settings.forgeExtensibleTip}</p>
-                </div>
-              )}
+              {open && tab === 'forge' && <ForgeSettingsPanel />}
 
               {tab === 'ai' && <AiSettingsPanel />}
               {open && tab === 'network' && <NetworkSettingsPanel />}

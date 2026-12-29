@@ -172,14 +172,18 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('fs:renameEntry', repoPath, oldRelPath, newRelPath),
   fsDeleteEntry: (repoPath, relPath) => ipcRenderer.invoke('fs:deleteEntry', repoPath, relPath),
 
+  forgeGetSecretStatus: () => ipcRenderer.invoke('forge:getSecretStatus'),
+  forgeSetAccountToken: (accountId, token) =>
+    ipcRenderer.invoke('forge:setAccountToken', accountId, token),
   forgeDetectRepo: (repoPath, remoteDetails) =>
     ipcRenderer.invoke('forge:detectRepo', repoPath, remoteDetails),
-  forgeListProtectedBranchRefs: (remotes) => ipcRenderer.invoke('forge:listProtectedBranchRefs', remotes),
-  forgeTestAuth: (provider, token, host) =>
-    ipcRenderer.invoke('forge:testAuth', provider, token, host),
-  listForgeCloneRepositories: (source, page) => ipcRenderer.invoke('forge:listCloneRepositories', source, page),
-  cloneForgeRepository: (source, fullName, url, parentDir, folderName) =>
-    ipcRenderer.invoke('forge:cloneRepository', source, fullName, url, parentDir, folderName),
+  forgeListProtectedBranchRefs: (remotes, repoPath) =>
+    ipcRenderer.invoke('forge:listProtectedBranchRefs', remotes, repoPath),
+  forgeTestAuth: (provider, options) => ipcRenderer.invoke('forge:testAuth', provider, options),
+  listForgeCloneRepositories: (source, page, accountId) =>
+    ipcRenderer.invoke('forge:listCloneRepositories', source, page, accountId),
+  cloneForgeRepository: (source, fullName, url, parentDir, folderName, accountId) =>
+    ipcRenderer.invoke('forge:cloneRepository', source, fullName, url, parentDir, folderName, accountId),
   forgeListPullRequests: (target, query) =>
     ipcRenderer.invoke('forge:listPullRequests', target, query),
   forgeGetPullRequestDetail: (target, number) =>

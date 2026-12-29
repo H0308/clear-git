@@ -13,7 +13,12 @@ import type {
   RepoSummary,
   TaskStatusEvent
 } from '@shared/git-types'
-import type { ForgeRepoTarget } from '@shared/forge-types'
+import {
+  DEFAULT_FORGE_CONFIG,
+  forgeRepoKey,
+  sanitizeForgeConfig,
+  type ForgeRepoTarget
+} from '@shared/forge-types'
 import type { AiAssistantContext } from '@shared/ai-types'
 import type { FriendlyGitError } from '@shared/error-codes'
 import { DEFAULT_SETTINGS, type AppSettings, type DiffViewMode, type LocaleCode, type ThemeMode } from '@shared/settings-types'
@@ -79,6 +84,7 @@ interface AppState {
   status: RepoStatus | null
   refs: RepoRefs | null
   forgeTarget: ForgeRepoTarget | null
+  forgeSecretRevision: number
   loadingRepo: boolean
 
   // Changes view
@@ -176,6 +182,8 @@ interface AppState {
   setActiveView: (view: MainViewMode) => void
   openWorkingFile: (filePath: string, line?: number, endLine?: number) => Promise<void>
   detectForgeTarget: () => Promise<void>
+  setForgeSecretRevision: (revision: number) => void
+  setRepoForgeAccount: (repoPath: string, accountId: string | null) => Promise<void>
   selectChange: (item: SelectedChangeItem | null, options?: { silent?: boolean }) => Promise<void>
   reloadActiveDiff: () => Promise<void>
   toggleDiffLineSelection: (lineId: string) => void
@@ -351,6 +359,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   status: null,
   refs: null,
   forgeTarget: null,
+  forgeSecretRevision: 0,
   loadingRepo: false,
 
   selectedChange: null,
@@ -1024,6 +1033,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       patch.activeView = 'changes'
     }
     if (Object.keys(patch).length > 0) set(patch)
+  },
+
+  setForgeSecretRevision: (revision) => set({ forgeSecretRevision: revision }),
+
+  setRepoForgeAccount: async (repoPath, accountId) => {
+    const currentForge = get().settings.forge ?? DEFAULT_FORGE_CONFIG
+    const key = forgeRepoKey(repoPath)
+    const nextRepoAccounts = { ...currentForge.repoAccounts }
+    if (accountId) {
+      nextRepoAccounts[key] = accountId
+    } else {
+      delete nextRepoAccounts[key]
+    }
+    const sanitized = sanitizeForgeConfig({
+      accounts: currentForge.accounts,
+      repoAccounts: nextRepoAccounts
+    })
+    await get().updateSettings({ forge: sanitized })
+    if (isSameRepo(get().settings.activeRepoPath, repoPath)) {
+      await get().detectForgeTarget()
+    }
   },
 
   selectChange: async (item, options) => {

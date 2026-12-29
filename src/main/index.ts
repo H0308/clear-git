@@ -10,6 +10,8 @@ import { SettingsStore } from './store/settings'
 import { IntegratedTerminalManager } from './terminal/manager'
 import { AvatarService } from './avatar/service'
 import { ForgeService } from './forge/service'
+import { ForgeSecretStore } from './forge/secrets'
+import { migrateLegacyForgeTokens } from './forge/migrate'
 import { RepoFsService } from './fs/service'
 import { registerRepoAssetProtocol, registerRepoAssetScheme } from './fs/asset-protocol'
 import { UpdaterService } from './updater/service'
@@ -269,7 +271,6 @@ if (!singleInstanceLock) {
   const repoWatcher = new RepoWatcher(gitExecutor)
   const terminalManager = new IntegratedTerminalManager()
   const avatarService = new AvatarService()
-  const forgeService = new ForgeService()
   const repoFsService = new RepoFsService({
     trashItem: (targetPath) => shell.trashItem(targetPath)
   })
@@ -299,6 +300,9 @@ if (!singleInstanceLock) {
 
   app.whenReady().then(async () => {
     settingsStore = new SettingsStore()
+    const forgeSecretStore = new ForgeSecretStore()
+    migrateLegacyForgeTokens(settingsStore, forgeSecretStore)
+    const forgeService = new ForgeService(forgeSecretStore)
     registerRepoAssetProtocol(() => {
       const current = settingsStore?.get()
       if (!current) return []

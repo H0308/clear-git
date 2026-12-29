@@ -49,7 +49,12 @@ const settingsEntries = {
     ['defaultBranchLabel'],
     ['repoScanDepthLabel', 'repoScanDepthDesc']
   ],
-  forge: [['forgeGitlabHostsLabel']],
+  forge: [
+    ['forgeAccountsTitle', 'forgeIntro'],
+    ['forgeHostField', undefined, 'forgeAccountsTitle'],
+    ['forgeScopesField', 'forgeScopesHint', 'forgeAccountsTitle'],
+    ['forgeSshAliasesField', 'forgeSshAliasesHint', 'forgeAccountsTitle']
+  ],
   ai: [],
   general: [
     ['closeToTrayLabel', 'closeToTrayDesc'],

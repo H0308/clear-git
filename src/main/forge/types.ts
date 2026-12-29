@@ -1,4 +1,5 @@
 import type {
+  ForgeAccount,
   ForgeAuthTestResult,
   ForgeCiJobLog,
   ForgeCiListQuery,
@@ -19,10 +20,16 @@ import type {
   ForgeUpdatedItem,
   ForgeUpdateItemInput
 } from '@shared/forge-types'
-import type { ForgeTokensConfig } from '@shared/settings-types'
 
 export interface ForgeRequestContext {
-  tokens: ForgeTokensConfig
+  /** Decrypted token resolved in main process for this request (empty string if anonymous/unconfigured) */
+  token: string
+  /** Matched configured account, when resolved to a specific account */
+  account?: ForgeAccount
+  /** All configured forge accounts (used for host/SSH alias recognition & host allowlists) */
+  accounts: ForgeAccount[]
+  /** Explicit host override (e.g. during testAuth or clone) */
+  host?: string
 }
 
 export interface ForgeCloneConnection {

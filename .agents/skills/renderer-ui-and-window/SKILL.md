@@ -17,7 +17,7 @@ description: >-
 
 背景类名必须严格限定在 `tailwind.config.ts` 已定义的令牌内：`bg-bg-app`、`bg-bg-rail`、`bg-bg-sidebar`、`bg-bg-surface`、`bg-bg-elevated`、`bg-bg-hover`、`bg-bg-active`、`bg-bg-selected`。**严禁臆造未定义的类名**（例如不存在 `bg-bg-input`——写错会导致控件退回透明或浏览器默认白色底，在暗色主题和液态玻璃下失效）。
 
-表单输入控件（`<input>` / `<textarea>`）须与项目既有设置页保持一致：统一使用 `rounded-lg border border-border-default bg-bg-app`（卡片外可用 `bg-bg-surface`）、`px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none`。多行 `<textarea>` 必须显式添加 `resize-none` 隐藏浏览器原生右下角拖拽手柄，并统一使用 `leading-relaxed` 与合适的固定行数（常规 3–4 行，配置/主机列表等技术字段附带 `font-mono` 与 `spellCheck={false}`）。
+表单输入控件（`<input>` / `<textarea>`）须与项目既有设置页保持一致：单行 `<input>` 统一使用 `h-8 rounded-lg border border-border-default bg-bg-app`（卡片外可用 `bg-bg-surface`）、`px-2.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none`；多行 `<textarea>` 必须显式添加 `resize-none` 隐藏浏览器原生右下角拖拽手柄，并统一使用 `py-1.5 leading-relaxed` 与合适的固定行数（常规 3–4 行，配置/主机列表等技术字段附带 `font-mono` 与 `spellCheck={false}`）。表单与工具栏中的操作按钮（含清空、清除、测试、编辑、删除等次级动作）须统一复用 `src/renderer/components/ui/primitives.tsx` 的 `Button` 原语并与同行输入框等高，禁止使用风格割裂的裸下划线文本链接替代按钮。
 
 主题预设与自定义配色由 `src/shared/themes.ts` 与 `src/renderer/utils/appearance.ts` 统一解析并写入根元素变量。新增语义颜色令牌时，须同时覆盖亮暗两套主题并在 `globals.css` 与 `themes.ts` 中保持一致。
 
@@ -84,6 +84,13 @@ Windows 端在系统非整数缩放（如 125%、150%）或应用内缩放下，
 可关闭的 Radix 对话框在标题栏右侧复用 `DialogCloseButton`，由现有的 `onOpenChange` 处理关闭。如果当前操作禁止关闭，关闭按钮与取消按钮应一起禁用。允许后台运行的操作关闭窗口后可以继续执行。
 
 同时使用 `ui-overlay-anim` 和 `ui-dialog-anim` 时，`Dialog.Overlay` 和 `Dialog.Content` 应直接放在 `Dialog.Portal` 内。关闭时保留 `Dialog.Root`，让 Radix 根据 `data-state` 播完退出动画再卸载。
+
+### 工具栏与表单的防遮挡、防溢出与防截断
+
+- **新增元素必须重算整行空间预算**：往既有工具栏或卡片标题行新增按钮、筛选器、下拉胶囊或徽章时，必须同时核对同行的固定宽度项、最小宽度子项（如带 `min-w-*` 的内联搜索框）与既有容器查询断点，禁止只追加控件却沿用旧断点，导致窄宽下折叠未及时触发。
+- **防范弹性区反向溢出遮挡**：右侧操作区同时使用 `flex-1 min-w-0 justify-end` 与带最小宽度的子项时，一旦剩余宽度不足，内容会向左溢出并直接遮挡左侧筛选器或标签。应在操作槽位自身建立**命名容器查询**（`container-type: inline-size; container-name: ...`）配合 `overflow-hidden`（弹出面板经 Portal 渲染），按该槽位实际剩余宽度触发折叠；注意为嵌套容器显式命名，避免未命名的外层 `@container` 规则误匹配内层窄容器。
+- **退化顺序：先折叠交互态，再隐藏信息**：空间不足时，优先让本身具备无损折叠态的控件退化（例如内联搜索框收起为图标按钮 + 浮层输入框），在确认折叠态可释放足够空间的前提下，再考虑收窄或隐藏次要只读信息，不要在可折叠控件生效前就过早隐藏状态标识。
+- **输入框 `placeholder` 防截断**：在多列网格（如 `sm:grid-cols-2`）、紧凑弹窗或同行附带操作按钮的输入框中，`placeholder` 必须按 `zh-CN` 与 `en-US` 双语下该控件的最窄实际宽度保持简短，仅放简明示例；较长的规则说明应放在输入框下方的辅助提示文案中，避免占位内容被截断。
 
 ### 工作区宽度分配
 

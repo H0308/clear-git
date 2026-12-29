@@ -1,4 +1,5 @@
 import { DEFAULT_AI_SETTINGS, type AiSettings } from './ai-types'
+import { DEFAULT_FORGE_CONFIG, type ForgeConfig } from './forge-types'
 import { DEFAULT_NETWORK_PROXY, type NetworkProxyConfig } from './network-types'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -125,7 +126,10 @@ export interface AppSettings {
   autoFetchMinutes: number
   defaultInitBranch: string
   repoScanDepth: number
+  /** Legacy plaintext forge tokens kept only for one-time migration into safeStorage */
   forgeTokens: ForgeTokensConfig
+  /** Multi-account forge metadata & per-repo bindings (tokens live encrypted in main safeStorage) */
+  forge: ForgeConfig
   ai: AiSettings
   networkProxy: NetworkProxyConfig
   preferredTerminal: TerminalPreference
@@ -199,6 +203,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     gitlabToken: '',
     gitlabHosts: ''
   },
+  forge: DEFAULT_FORGE_CONFIG,
   ai: DEFAULT_AI_SETTINGS,
   networkProxy: DEFAULT_NETWORK_PROXY,
   preferredTerminal: 'auto',

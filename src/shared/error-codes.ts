@@ -546,6 +546,18 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
     }
   }
 
+  if (rawMessage.startsWith('FORGE_ENCRYPTION_UNAVAILABLE')) {
+    return {
+      code: 'AUTH_FAILED',
+      titleZh: '系统加密不可用',
+      titleEn: 'System encryption unavailable',
+      hintZh: '无法使用系统钥匙串加密托管平台访问令牌，因此未保存。',
+      hintEn: 'The forge access token could not be encrypted with the system keychain, so it was not saved.',
+      rawMessage,
+      command
+    }
+  }
+
   if (rawMessage.startsWith('FORGE_RATE_LIMIT:')) {
     const provider = rawMessage.slice('FORGE_RATE_LIMIT:'.length)
     return {
