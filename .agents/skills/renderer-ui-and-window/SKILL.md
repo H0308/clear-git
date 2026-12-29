@@ -1,9 +1,9 @@
 ---
 name: renderer-ui-and-window
 description: >-
-  ClearGit 渲染层 UI、Tailwind v3 样式令牌、Radix 浮层层级、字体回退、双语 i18n、
+  ClearGit 渲染层 UI、Tailwind v3 样式令牌、动效与防文字偏移、Radix 浮层层级、字体回退、双语 i18n、
   最小窗口布局（1140×680）、输入性能隔离，以及 Electron Windows 无边框窗口与材质约束。
-  当修改 src/renderer/ 组件/样式/词典、tailwind.config.ts、src/renderer/styles/globals.css、
+  当修改 src/renderer/ 组件/样式/动效/词典、tailwind.config.ts、src/renderer/styles/globals.css、
   或 src/main/index.ts 的窗口边框/材质配置时使用此 Skill。
 ---
 
@@ -41,7 +41,17 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 - **普通磨砂（`html[data-glass]`）**：浮层容器通过共享入口类（`ui-dialog-anim`、`ui-popover-anim`、`ui-context-anim`、`ui-tooltip-anim`、`ui-toast-anim`、`ui-drawer-anim`、`assistant-float-surface`）统一获取 `--glass-surface-tint` 半透底色与 `backdrop-filter`。对话框内层大面积布局分区使用 `glass-pane-clear`（全透明）或 `glass-pane-tint`（轻度着色），避免多层不透明底色盖住磨砂效果；需要遮挡下方滚动内容的元素（如粘性槽位、时间轴圆点）显式使用 `.surface-solid-app` 或 `.surface-solid-elevated`。
 - **液态玻璃（`html[data-glass='liquid']`）**：液态玻璃是普通磨砂 100% 之后的独立档位，开启 SVG 位移折射滤镜与反光高光（系统要求降低透明度或提高对比度时自动退回实色背景）。`globals.css` 通过选择器对浮层（`.ui-dialog-anim` / `.ui-popover-anim` / `.ui-context-anim`）内带有 `.bg-bg-app`、`.bg-bg-sidebar`、`.bg-bg-surface`、`.bg-bg-elevated` 四个标准类的子元素自动混入半透明玻璃底色，并在交互控件（`button`、`input`、`textarea`、`select`、`a`）`:hover` / `:focus-visible` 时提升不透明度。因此浮层内的按钮、输入框、文本域、卡片与提示框**必须**使用这四个标准语义背景类之一，严禁使用硬编码颜色、内联 `backgroundColor`（色块选择器预览等数据驱动颜色除外）或未命中规则的自定义背景类，否则会在液态玻璃下出现突兀的实心块或原生白底。
 
-对话框、弹出面板和上下文菜单保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口。`ui-popover-anim`、`ui-context-anim` 与 `ui-tooltip-anim` 使用轻柔上浮淡入（`uiFloatIn`，仅 `opacity` 与短距离 `translateY`），避免添加 `scale` 缩放动画引起重光栅化偏移；两侧侧边栏与底部抽屉仅通过外层 `width`/`height` 裁切展开收起，避免内层提层撤层导致文字和图标偏移。
+对话框、弹出面板和上下文菜单保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。
+
+## 动画与防文字偏移约束
+
+Windows 端在系统非整数缩放（如 125%、150%）或应用内缩放下，Chromium（Skia）对独立 GPU 合成层与主文档层的文本/SVG 光栅化对齐方式不同。新增或调整任何动画时，必须遵守以下约束以避免文字与图标出现 0.5–1px 偏移或发虚跳动：
+
+- **禁止对含文本与小图标的浮层/菜单使用 `scale` 缩放动画**：`scale(0.96) → none` 在动画结束切回 1:1 重光栅化时会导致文字与图标明显跳动。下拉面板（`.ui-popover-anim`）、右键菜单（`.ui-context-anim`）与悬停提示（`.ui-tooltip-anim`）统一使用 `uiFloatIn`（仅 `opacity` 与整数像素短距离 `translateY`），对话框使用 `uiDialogIn` / `uiDialogOut`。
+- **侧边栏与底部抽屉仅用外层尺寸裁切展开收起**：左右侧边栏（`RepoSidebar`、AI 助手侧边栏）和底部日志/终端抽屉使用外层 `width` / `height` 过渡（`.ui-assistant-shell`、`.ui-drawer-shell`）配合 `overflow-x-clip` / `overflow-y-clip`，**禁止在内层内容容器上叠加 `transform` 或 `opacity` 过渡**，让正文、分支列表与代码块全程留在主文档层，避免临时提层与撤层引起的文字偏移。过渡期间锁定内层固定像素尺寸防止文本挤压换行，拖拽调宽/调高时禁用过渡，首次挂载展开须在 `useLayoutEffect` 强制回流（读取 `offsetWidth`/`offsetHeight`）后再于下一帧切换展开态以确保每次都稳定触发。
+- **高频主工作区视图切换不加整屏入场动画**：变更、历史、文件、PR、Issue、CI 等主视图切换直接渲染，禁止对 Diff、提交图、文件树等大面积高密度文本区域套用 `transform` / `opacity` 入场动画。
+- **深浅主题切换使用 View Transitions API**：主题切换在 `src/renderer/utils/appearance.ts` 中通过 `document.startViewTransition` 配合 `globals.css` 中的 `::view-transition-old(root)` / `::view-transition-new(root)` 完成整窗快照交叉淡入淡出，禁止使用通配符 CSS 颜色过渡造成大视图掉帧与变色不同步。
+- **统一适配 `prefers-reduced-motion: reduce`**：新增任何 CSS 动画、过渡或 JS 延迟卸载逻辑，都必须在 `globals.css` 及对应组件中同步提供减弱动态效果降级，且复用既有曲线令牌（`--ease-out`、`--ease-drawer`），严禁使用 `transition: all`。
 
 ## 悬停提示
 
