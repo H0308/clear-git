@@ -8,15 +8,16 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 
 ## 目录索引
 
-- `src/main/`：主进程（`index.ts` 窗口/托盘/缩放/nativeTheme、`timeout.ts` 进度超时控制、`ipc/register.ts` 全部 `ipcMain.handle` 注册、`git/` `GitExecutor`/`RepoWatcher`/解析器/`GitService`、`fs/service.ts` 沙箱读写与条目管理、`forge/` github/gitee/gitlab 适配、`ai/` 供应商/加密凭据/助手工具/聊天存储/`acp/`、`storage/` 应用存储与缓存清理、`terminal/` node-pty `IntegratedTerminalManager` 与 Shell 配置、`avatar/` GitHub/Gravatar/回退头像解析、`updater/` 自动更新与发布元数据、`store/` `cleargit-settings.json`）
+- `src/main/`：主进程（`index.ts` 窗口/托盘/缩放/nativeTheme、`timeout.ts` 进度超时控制、`ipc/register.ts` 全部 `ipcMain.handle` 注册、`network/` `NetworkProxyService`/`NetworkProxySecretStore` 代理会话协调与加密凭据、`git/` `GitExecutor`/`RepoWatcher`/解析器/`GitService`、`fs/service.ts` 沙箱读写与条目管理、`forge/` github/gitee/gitlab 适配、`ai/` 供应商/加密凭据/助手工具/聊天存储/`acp/`、`storage/` 应用存储与缓存清理、`terminal/` node-pty `IntegratedTerminalManager` 与 Shell 配置、`avatar/` GitHub/Gravatar/回退头像解析、`updater/` 自动更新与发布元数据、`store/` `cleargit-settings.json`）
 - `src/preload/index.ts`：`contextBridge.exposeInMainWorld('gitDesktop', api)`
-- `src/shared/`：共享契约（`ipc.ts`、`git-types.ts`、`forge-types.ts`、`ai-types.ts`、`settings-types.ts`、`storage-types.ts`、`themes.ts`、`updater-types.ts`、`error-codes.ts`）
+- `src/shared/`：共享契约（`ipc.ts`、`git-types.ts`、`forge-types.ts`、`ai-types.ts`、`network-types.ts`、`settings-types.ts`、`storage-types.ts`、`themes.ts`、`updater-types.ts`、`error-codes.ts`）
 - `src/renderer/`：`App.tsx` 工作区/可调栏/全局快捷键、`stores/` Zustand `appStore`/`aiAssistantStore`、`components/`（`ai/` `changes/` `diff/` `files/` `forge/` `history/` `layout/` `modals/` `ui/`）、`i18n/`（`zh-CN.ts` 为 `TranslationSchema` 源、`en-US.ts`）、`styles/globals.css`（主题令牌、Islands、毛玻璃、动画）、`utils/`（`appearance.ts`、`gitActions.ts`、`aiTask.ts`、`cn.ts`）
 - 工程与交付：`.github/workflows/`（CI/发布/Pages）、`installer/win/`（WPF 安装器与资源）、`resources/`（`icon.ico`/`icon.png`）、`scripts/`（沙箱/验证/Windows 打包/发布说明）、`website/`（GitHub Pages 官网）、`electron-builder.yml`、`electron.vite.config.ts`
 
 ## 全局架构红线
 
 - 渲染进程隔离：`contextIsolation: true`、`nodeIntegration: false`；所有宿主操作必须经 `src/shared/ipc.ts` → `src/preload/index.ts` → `src/main/ipc/register.ts`。
+- 渲染层样式与材质兼容：新增或修改界面、浮层与表单样式时，必须同时兼容亮/暗主题以及无磨砂正常模式、普通磨砂（`data-glass`）和液态玻璃（`data-glass='liquid'`）三种材质；严格使用 `tailwind.config.ts` 已定义的语义背景令牌，严禁臆造未定义令牌（如 `bg-bg-input`）或用硬编码底色绕过材质覆盖（完整规范见 `renderer-ui-and-window` Skill）。
 - 主进程重载：Vite HMR 仅热重载 `src/renderer/`；修改 `src/main/` 或 `src/preload/` 后须重启 `pnpm dev` 重新编译 `out/main/` 与 `out/preload/`。
 - Git 命令执行：所有 Git CLI 调用必须经 `GitExecutor`（`src/main/git/executor.ts`）以 `spawn` 参数数组执行；读操作带 `--no-optional-locks`，`RepoTaskScheduler` 按仓库串行化写操作。
 - Git 操作保护：全部暂存从最新状态中选取非冲突路径；撤回历史仅允许当前分支的第一父提交链；强推须绑定用户审阅的远端提交和明确的目标引用。
@@ -25,7 +26,8 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 - 托管仓库选择复用 GitHub、Gitee 和 GitLab 的现有令牌配置，GitHub 还可使用本机 GitHub CLI 凭据。克隆所选仓库时，凭据仅用于该仓库的 HTTPS 请求，不写入远程地址或命令日志。
 - 文件系统安全：`RepoFsService`（`src/main/fs/service.ts`）必须强制仓库根目录路径包含校验、拒绝写入或操作 `.git/`，并保留 `expectedMtimeMs` 乐观并发检查。新建、重命名与删除须校验路径段并拒绝 Windows 非法字符、保留名及目录移入自身子目录；重命名与删除不跟随末尾符号链接，删除操作必须经主进程注入的 `shell.trashItem` 移入系统回收站，不得直接永久删除。
 - 应用存储清理：`StorageService` 仅清理应用数据目录与更新缓存目录下的白名单目标，跳过符号链接。AI 对话历史通过单独的危险确认入口清空，主进程在删除前检查助手任务与更新下载状态。
-- AI 助手与本地 ACP 边界：供应商凭据仅保留在主进程加密存储；Git 写操作须先提交用户审阅并复用应用既有 IPC。本地 ACP Agent 仅以独立 stdio 子进程接入助手对话，MCP 工具与只读终端命令严格按当前会话白名单逐次审批，仓库关闭、供应商变更和应用退出时撤销访问并回收进程（完整规范见 `ai-assistant-and-acp` Skill）。
+- 网络代理与凭据边界：`NetworkProxyService`（`src/main/network/proxy.ts`）统一将代理策略同步至 `session.defaultSession` 与 `autoUpdater.netSession`，主进程 HTTP 请求（含 AI 供应商）统一复用 `networkFetch` / `net.fetch`，草稿连接测试在独立无缓存分区执行。代理密码由 `NetworkProxySecretStore` 经 `safeStorage` 加密保存在 `cleargit-network-secrets.json`，不写入 `cleargit-settings.json` 也不回传明文；Electron 代理 407 鉴权通过 `login` 事件回调并带重试熔断，子进程输出与日志须脱敏代理凭据（含 `socks5h?://` 与密码字面量）。联网 Git 命令在跟随系统模式下通过低优先级环境变量桥接（不覆盖 `~/.gitconfig` 已有规则），在手动/直连模式下经 `GIT_CONFIG_COUNT` 按次临时生效（与克隆认证偏移叠加），不得修改用户 `~/.gitconfig`。
+- AI 助手与本地 ACP 边界：供应商凭据仅保留在主进程加密存储；Git 写操作须先提交用户审阅并复用应用既有 IPC。本地 ACP Agent 仅以独立 stdio 子进程接入助手对话，MCP 工具与只读终端命令严格按当前会话白名单逐次审批，仓库关闭、供应商变更、网络代理保存和应用退出时撤销访问并回收进程（完整规范见 `ai-assistant-and-acp` Skill）。
 
 ## 授权与安全红线
 

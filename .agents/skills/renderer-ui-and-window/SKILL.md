@@ -15,6 +15,8 @@ description: >-
 
 语义主题令牌（如 `bg-bg-app`、`bg-accent`、`bg-status-deleted` 等）引用的是原始 CSS 自定义属性（`var(--...)`），**不是** RGB 通道三元组。严禁在 CSS 变量颜色后追加 Tailwind 透明度修饰符（例如 `bg-status-deleted/90`），否则浏览器会直接丢弃整条规则。
 
+背景类名必须严格限定在 `tailwind.config.ts` 已定义的令牌内：`bg-bg-app`、`bg-bg-rail`、`bg-bg-sidebar`、`bg-bg-surface`、`bg-bg-elevated`、`bg-bg-hover`、`bg-bg-active`、`bg-bg-selected`。**严禁臆造未定义的类名**（例如不存在 `bg-bg-input`——写错会导致控件退回透明或浏览器默认白色底，在暗色主题和液态玻璃下失效）。弹窗与表单中的 `<input>` / `<textarea>` 统一使用 `bg-bg-app`（卡片内）或 `bg-bg-surface` 搭配 `border-border-default`。
+
 主题预设与自定义配色由 `src/shared/themes.ts` 与 `src/renderer/utils/appearance.ts` 统一解析并写入根元素变量。新增语义颜色令牌时，须同时覆盖亮暗两套主题并在 `globals.css` 与 `themes.ts` 中保持一致。
 
 原生输入框和文本域的默认键盘焦点轮廓使用 `--accent`。由组件绘制焦点边框时，复用 `focus:border-accent` 或 `focus-within:border-accent`。
@@ -29,11 +31,15 @@ description: >-
 
 Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `titleBarStyle: 'hiddenInset'`），并将 Electron 维持在 `>= 39.2.6`（当前为 `44.x`），以保证 Windows 实时缩放窗口时不会出现黑色 swapchain 边框空隙。禁止重新启用搭配 `#00000000` 的 Windows `setBackgroundMaterial('acrylic')`（会导致 DWM 缩放残影），也禁止在 `.island-card` 容器上使用全屏 `backdrop-filter`。
 
-磨砂设置控制渲染层浮层、AI 悬浮控件和底部抽屉的底色与背后模糊，共用 `--glass-surface-tint`。对话框内层分区可用 `glass-pane-clear` 或 `glass-pane-tint` 避免多层底色遮住效果。
+### 三种材质模式兼容约束（无磨砂 / 普通磨砂 / 液态玻璃）
 
-液态玻璃是普通磨砂 100% 之后的独立档位，通过 `data-glass='liquid'` 设置反光、透明度和背景滤镜。折射使用渲染页内的 SVG 位移滤镜，只作用于浮层后方的内容。系统要求降低透明度或提高对比度时，该档位使用实色背景。
+新增或调整任何浮层、弹窗、抽屉、卡片或表单控件样式时，必须同时兼顾三种材质模式与亮/暗两套主题，不得只顾其中一种：
 
-对话框、弹出面板和上下文菜单使用共享液态玻璃控件样式。保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。`ui-popover-anim`、`ui-context-anim` 与 `ui-tooltip-anim` 使用轻柔上浮淡入（`uiFloatIn`，仅 `opacity` 与短距离 `translateY`），避免添加 `scale` 缩放动画引起重光栅化偏移；两侧侧边栏与底部抽屉仅通过外层 `width`/`height` 裁切展开收起，避免内层提层撤层导致文字和图标偏移。
+- **无磨砂正常模式（无 `data-glass`）**：外层浮层与内层卡片、输入框本身必须具备完整且层次清晰的语义实色背景（如浮层 `bg-bg-elevated`、区块卡片 `bg-bg-sidebar`、输入控件 `bg-bg-app`）和边框，不得依赖透明底色假设。
+- **普通磨砂（`html[data-glass]`）**：浮层容器通过共享入口类（`ui-dialog-anim`、`ui-popover-anim`、`ui-context-anim`、`ui-tooltip-anim`、`ui-toast-anim`、`ui-drawer-anim`、`assistant-float-surface`）统一获取 `--glass-surface-tint` 半透底色与 `backdrop-filter`。对话框内层大面积布局分区使用 `glass-pane-clear`（全透明）或 `glass-pane-tint`（轻度着色），避免多层不透明底色盖住磨砂效果；需要遮挡下方滚动内容的元素（如粘性槽位、时间轴圆点）显式使用 `.surface-solid-app` 或 `.surface-solid-elevated`。
+- **液态玻璃（`html[data-glass='liquid']`）**：液态玻璃是普通磨砂 100% 之后的独立档位，开启 SVG 位移折射滤镜与反光高光（系统要求降低透明度或提高对比度时自动退回实色背景）。`globals.css` 通过选择器对浮层（`.ui-dialog-anim` / `.ui-popover-anim` / `.ui-context-anim`）内带有 `.bg-bg-app`、`.bg-bg-sidebar`、`.bg-bg-surface`、`.bg-bg-elevated` 四个标准类的子元素自动混入半透明玻璃底色，并在交互控件（`button`、`input`、`textarea`、`select`、`a`）`:hover` / `:focus-visible` 时提升不透明度。因此浮层内的按钮、输入框、文本域、卡片与提示框**必须**使用这四个标准语义背景类之一，严禁使用硬编码颜色、内联 `backgroundColor`（色块选择器预览等数据驱动颜色除外）或未命中规则的自定义背景类，否则会在液态玻璃下出现突兀的实心块或原生白底。
+
+对话框、弹出面板和上下文菜单保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口。`ui-popover-anim`、`ui-context-anim` 与 `ui-tooltip-anim` 使用轻柔上浮淡入（`uiFloatIn`，仅 `opacity` 与短距离 `translateY`），避免添加 `scale` 缩放动画引起重光栅化偏移；两侧侧边栏与底部抽屉仅通过外层 `width`/`height` 裁切展开收起，避免内层提层撤层导致文字和图标偏移。
 
 ## 悬停提示
 
@@ -55,7 +61,8 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 ## 图标与文字的视觉对齐
 
 - 按钮、徽章等单行控件中的图标与标签使用同一行容器垂直居中，图标固定尺寸且不随文字收缩。
-- 列表条目、卡片标题和提示文案中的前置图标与对应文字的首行垂直居中。图标槽与首行共用字号和行高，使用 `flex h-[1lh] shrink-0 items-center` 等方式随行高变化。文字换行、追加说明或计数时，图标仍跟随首行。避免使用固定的顶部外边距凑齐位置。
+- 列表条目、卡片标题和提示文案中的前置图标与对应文字的首行垂直居中：外层 flex 容器必须显式使用 `items-start`，图标槽使用 `flex h-[1lh] shrink-0 items-center` 随行高变化。文字换行、追加说明或计数时，图标仍跟随首行，避免使用固定的顶部外边距凑齐位置。
+- `1lh` 取的是图标槽自身计算后的 `line-height`，而非兄弟文字节点。字号与行高应声明在共同父容器上且不在首行覆盖，或由图标槽显式声明与首行完全一致的 `text-*` 与 `leading-*`；同时图标尺寸不应大于首行行高，避免超出槽位上下边缘。
 - 检查中英文文案、应用缩放和窄窗换行下的对齐。同一组条目使用一致的图标尺寸和间距。
 
 ## 最小窗口尺寸（1140×680）
