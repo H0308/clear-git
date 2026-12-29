@@ -4,13 +4,12 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Text } from '@codemirror/state'
-import { InlineCodeEditor } from './InlineCodeEditor'
+import { InlineCodeEditor, type EditorMatchState, type InlineCodeEditorHandle } from './InlineCodeEditor'
+import { EditorFindReplaceBar } from './EditorFindReplaceBar'
 import {
   Bot,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
-  ChevronUp,
   Code2,
   Copy,
   Crosshair,
@@ -305,13 +304,24 @@ export function FilesView({ active }: { active: boolean }) {
     null
   )
 
-  // In-file Ctrl+F find state
+  // In-file Ctrl+F / Ctrl+H find & replace state
   const [findOpen, setFindOpen] = useState(false)
+  const [replaceOpen, setReplaceOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [findCaseSensitive, setFindCaseSensitive] = useState(false)
+  const [findWholeWord, setFindWholeWord] = useState(false)
+  const [findRegex, setFindRegex] = useState(false)
   const [matchCount, setMatchCount] = useState(0)
+  const [matchesCapped, setMatchesCapped] = useState(false)
+  const [regexInvalid, setRegexInvalid] = useState(false)
   const [activeMatchIdx, setActiveMatchIdx] = useState(0)
+  const [findScrollNonce, setFindScrollNonce] = useState(0)
   const findInputRef = useRef<HTMLInputElement>(null)
+  const replaceInputRef = useRef<HTMLInputElement>(null)
+  const replaceQueryRef = useRef('')
+  const findQueryRef = useRef(findQuery)
+  findQueryRef.current = findQuery
+  const editorHandleRef = useRef<InlineCodeEditorHandle | null>(null)
   const treeScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -799,6 +809,54 @@ export function FilesView({ active }: { active: boolean }) {
   }, [treeCtxMenu, tabCtxMenu])
 
   // Bind Ctrl+F and Ctrl+S inside FilesView
+  const closeFindBar = useCallback(() => {
+    setFindOpen(false)
+    requestAnimationFrame(() => editorHandleRef.current?.focus())
+  }, [])
+
+  const openFindBar = useCallback((withReplace: boolean) => {
+    if (!activeFile) return
+    const file = fileCacheRef.current[activeFile]
+    if (!file || file.content === undefined) return
+    const lower = activeFile.toLowerCase()
+    const isPreviewable =
+      (isMarkdownPath(activeFile) && !file.isBinary && !file.isLarge) ||
+      (lower.endsWith('.svg') && !file.isLarge)
+    if (isPreviewable && previewModeRef.current !== 'source') return
+
+    const readOnly = file.encoding === 'non-utf8'
+    const activeEl = document.activeElement
+    const insideFindBar =
+      activeEl !== null &&
+      (activeEl === findInputRef.current || activeEl === replaceInputRef.current)
+    let nextQuery = findQueryRef.current
+    if (!insideFindBar) {
+      const selected = editorHandleRef.current?.getSelectedSingleLineText()
+      if (selected) {
+        nextQuery = selected
+        findQueryRef.current = selected
+        setFindQuery(selected)
+        setActiveMatchIdx(0)
+        setFindScrollNonce((n) => n + 1)
+      }
+    }
+    setFindOpen(true)
+    const shouldFocusReplace = withReplace && !readOnly && nextQuery.length > 0
+    if (withReplace && !readOnly) setReplaceOpen(true)
+    requestAnimationFrame(() => {
+      const target = shouldFocusReplace ? replaceInputRef.current : findInputRef.current
+      target?.focus()
+      target?.select()
+    })
+  }, [activeFile])
+
+  const stepMatch = useCallback((delta: number) => {
+    if (matchCount === 0 || regexInvalid) return
+    setActiveMatchIdx((prev) => (prev + delta + matchCount) % matchCount)
+    setFindScrollNonce((n) => n + 1)
+  }, [matchCount, regexInvalid])
+
+  // Bind Ctrl+F, Ctrl+H (Cmd+Alt+F on macOS), F3/Shift+F3, Esc and Ctrl+S inside FilesView
   useEffect(() => {
     if (!active) {
       setTreeCtxMenu(null)
@@ -811,26 +869,34 @@ export function FilesView({ active }: { active: boolean }) {
     if (!active) return
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key.toLowerCase() === 'f') {
+      const key = e.key.toLowerCase()
+      if (mod && !e.shiftKey && !e.altKey && key === 'f') {
         if (!activeFile) return
         e.preventDefault()
-        setFindOpen(true)
-        requestAnimationFrame(() => {
-          findInputRef.current?.focus()
-          findInputRef.current?.select()
-        })
-      } else if (mod && e.key.toLowerCase() === 's') {
+        openFindBar(false)
+      } else if (
+        (mod && !e.shiftKey && !e.altKey && key === 'h') ||
+        (e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey && key === 'f')
+      ) {
+        if (!activeFile) return
+        e.preventDefault()
+        openFindBar(true)
+      } else if (e.key === 'F3' && findOpen) {
+        e.preventDefault()
+        stepMatch(e.shiftKey ? -1 : 1)
+      } else if (mod && key === 's') {
         if (!activeFile || !isTabDirty(activeFile)) return
         if (fileCacheRef.current[activeFile]?.encoding === 'non-utf8') return
         e.preventDefault()
         void saveFile(activeFile)
       } else if (e.key === 'Escape' && findOpen) {
-        setFindOpen(false)
+        e.preventDefault()
+        closeFindBar()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, activeFile, findOpen, isTabDirty, saveFile])
+  }, [active, activeFile, findOpen, isTabDirty, saveFile, openFindBar, stepMatch, closeFindBar])
 
   const openFileTab = useCallback(
     (relPath: string, preloaded?: RepoFileContent, showSource = false) => {
@@ -1598,15 +1664,68 @@ export function FilesView({ active }: { active: boolean }) {
     pushToast({ kind: 'info', title: t.toast.copied })
   }
 
-  const handleMatchesChange = useCallback((count: number) => {
-    setMatchCount(count)
-    setActiveMatchIdx((prev) => (count === 0 ? 0 : Math.min(prev, count - 1)))
+  const handleMatchStateChange = useCallback((state: EditorMatchState) => {
+    setMatchCount(state.count)
+    setMatchesCapped(state.capped)
+    setRegexInvalid(state.regexInvalid)
+    setActiveMatchIdx(state.activeIdx)
   }, [])
 
-  const stepMatch = (delta: number) => {
-    if (matchCount === 0) return
-    setActiveMatchIdx((prev) => (prev + delta + matchCount) % matchCount)
-  }
+  const editorSearchOptions = useMemo(
+    () => ({
+      query: findQuery,
+      caseSensitive: findCaseSensitive,
+      wholeWord: findWholeWord,
+      regexp: findRegex
+    }),
+    [findQuery, findCaseSensitive, findWholeWord, findRegex]
+  )
+
+  const handleFindQueryChange = useCallback((value: string) => {
+    findQueryRef.current = value
+    setFindQuery(value)
+    setActiveMatchIdx(0)
+    setFindScrollNonce((n) => n + 1)
+  }, [])
+
+  const handleReplaceQueryChange = useCallback((value: string) => {
+    replaceQueryRef.current = value
+  }, [])
+
+  const handleToggleCaseSensitive = useCallback(() => {
+    setFindCaseSensitive((v) => !v)
+    setActiveMatchIdx(0)
+    setFindScrollNonce((n) => n + 1)
+  }, [])
+
+  const handleToggleWholeWord = useCallback(() => {
+    setFindWholeWord((v) => !v)
+    setActiveMatchIdx(0)
+    setFindScrollNonce((n) => n + 1)
+  }, [])
+
+  const handleToggleUseRegex = useCallback(() => {
+    setFindRegex((v) => !v)
+    setActiveMatchIdx(0)
+    setFindScrollNonce((n) => n + 1)
+  }, [])
+
+  const handleToggleReplace = useCallback(() => {
+    setReplaceOpen((v) => !v)
+  }, [])
+
+  const handleReplaceCurrent = useCallback((replacement: string) => {
+    replaceQueryRef.current = replacement
+    editorHandleRef.current?.replaceCurrent(replacement)
+  }, [])
+
+  const handleReplaceAll = useCallback((replacement: string) => {
+    replaceQueryRef.current = replacement
+    const count = editorHandleRef.current?.replaceAll(replacement) ?? 0
+    if (count > 0) {
+      pushToast({ kind: 'info', title: fmt(t.files.replacedAllToast, { count }) })
+    }
+  }, [pushToast, fmt, t.files.replacedAllToast])
 
   if (!repoPath) return null
 
@@ -2433,10 +2552,14 @@ export function FilesView({ active }: { active: boolean }) {
                         <button
                           type="button"
                           onClick={() => {
-                            setFindOpen((v) => !v)
-                            requestAnimationFrame(() => findInputRef.current?.focus())
+                            if (findOpen) closeFindBar()
+                            else openFindBar(false)
                           }}
-                          title={`${t.files.findInFile} (Ctrl+F)`}
+                          title={
+                            !currentReadOnly
+                              ? `${t.files.findAndReplace} (Ctrl+F / Ctrl+H)`
+                              : `${t.files.findInFile} (Ctrl+F)`
+                          }
                           className={cn(
                             'flex h-6 w-6 items-center justify-center rounded-md transition-colors',
                             findOpen
@@ -2608,79 +2731,6 @@ export function FilesView({ active }: { active: boolean }) {
                 </div>
               )}
 
-              {/* In-File Find Bar (Ctrl+F) */}
-              {findOpen &&
-                currentFile.content !== undefined &&
-                (!supportsPreviewToggle || previewMode === 'source') && (
-                  <div className="flex shrink-0 items-center justify-end gap-1.5 border-b border-border-subtle bg-bg-sidebar/60 px-3 py-1.5 text-xs">
-                    <div className="relative w-[240px]">
-                      <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-                      <input
-                        ref={findInputRef}
-                        type="text"
-                        value={findQuery}
-                        onChange={(e) => {
-                          setFindQuery(e.target.value)
-                          setActiveMatchIdx(0)
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault()
-                            stepMatch(e.shiftKey ? -1 : 1)
-                          } else if (e.key === 'Escape') {
-                            setFindOpen(false)
-                          }
-                        }}
-                        placeholder={t.files.findPlaceholder}
-                        className="h-6 w-full rounded border border-border-default bg-bg-app pl-7 pr-2 text-xs text-fg-primary focus:border-accent focus:outline-none"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setFindCaseSensitive((v) => !v)}
-                      title={t.files.matchCase}
-                      className={cn(
-                        'flex h-6 items-center justify-center rounded border px-1.5 font-mono text-[11px] transition-colors',
-                        findCaseSensitive
-                          ? 'border-accent bg-accent-soft text-accent'
-                          : 'border-border-subtle bg-bg-app text-fg-muted hover:text-fg-primary'
-                      )}
-                    >
-                      Aa
-                    </button>
-                    <span className="min-w-[52px] text-center font-mono text-[11px] text-fg-muted">
-                      {findQuery.trim()
-                        ? matchCount > 0
-                          ? `${activeMatchIdx + 1} / ${matchCount}`
-                          : '0 / 0'
-                        : ''}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={matchCount === 0}
-                      onClick={() => stepMatch(-1)}
-                      className="flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40"
-                    >
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={matchCount === 0}
-                      onClick={() => stepMatch(1)}
-                      className="flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-bg-hover hover:text-fg-primary disabled:opacity-40"
-                    >
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFindOpen(false)}
-                      className="flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-bg-hover hover:text-fg-primary"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
-
               {/* Viewer / Editor Body */}
               {currentFile.isLarge ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -2786,24 +2836,54 @@ export function FilesView({ active }: { active: boolean }) {
                   onAnchorHandled={handleAnchorHandled}
                 />
               ) : (
-                <InlineCodeEditor
-                  key={currentFile.relPath}
-                  readDocument={readDocument}
-                  revision={draftMetadata[currentFile.relPath]?.revision ?? 0}
-                  filePath={currentFile.relPath}
-                  jump={assistantLineJump}
-                  attachTriggerRef={editorAttachRef}
-                  language={currentFile.language}
-                  wordWrap={wordWrap}
-                  tabSize={tabSize}
-                  readOnly={currentReadOnly}
-                  findOpen={findOpen}
-                  findQuery={findQuery}
-                  findCaseSensitive={findCaseSensitive}
-                  activeMatchIdx={activeMatchIdx}
-                  onChange={handleEditorChange}
-                  onMatchesChange={handleMatchesChange}
-                />
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  {findOpen && (
+                    <EditorFindReplaceBar
+                      readOnly={currentReadOnly}
+                      replaceOpen={replaceOpen}
+                      findQuery={findQuery}
+                      caseSensitive={findCaseSensitive}
+                      wholeWord={findWholeWord}
+                      useRegex={findRegex}
+                      initialReplaceQuery={replaceQueryRef.current}
+                      matchCount={matchCount}
+                      matchesCapped={matchesCapped}
+                      activeMatchIdx={activeMatchIdx}
+                      regexInvalid={regexInvalid}
+                      findInputRef={findInputRef}
+                      replaceInputRef={replaceInputRef}
+                      onFindQueryChange={handleFindQueryChange}
+                      onReplaceQueryChange={handleReplaceQueryChange}
+                      onToggleCaseSensitive={handleToggleCaseSensitive}
+                      onToggleWholeWord={handleToggleWholeWord}
+                      onToggleUseRegex={handleToggleUseRegex}
+                      onToggleReplace={handleToggleReplace}
+                      onStepMatch={stepMatch}
+                      onReplaceCurrent={handleReplaceCurrent}
+                      onReplaceAll={handleReplaceAll}
+                      onClose={closeFindBar}
+                    />
+                  )}
+                  <InlineCodeEditor
+                    key={currentFile.relPath}
+                    readDocument={readDocument}
+                    revision={draftMetadata[currentFile.relPath]?.revision ?? 0}
+                    filePath={currentFile.relPath}
+                    jump={assistantLineJump}
+                    attachTriggerRef={editorAttachRef}
+                    language={currentFile.language}
+                    wordWrap={wordWrap}
+                    tabSize={tabSize}
+                    readOnly={currentReadOnly}
+                    findOpen={findOpen}
+                    searchOptions={editorSearchOptions}
+                    activeMatchIdx={activeMatchIdx}
+                    findScrollNonce={findScrollNonce}
+                    editorHandleRef={editorHandleRef}
+                    onChange={handleEditorChange}
+                    onMatchStateChange={handleMatchStateChange}
+                  />
+                </div>
               )}
             </>
           )}
