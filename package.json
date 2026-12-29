@@ -22,8 +22,8 @@
     "dist:win": "pnpm run build && node scripts/build-win-installer.mjs",
     "dist:mac": "pnpm run build && electron-builder --mac dmg zip --arm64 --x64 --publish never",
     "dist:linux": "pnpm run build && electron-builder --linux AppImage deb --x64 --publish never",
-    "sandbox:create": "tsx scripts/create-sandbox.ts",
-    "verify:engine": "tsx scripts/verify-engine.ts"
+    "sandbox:create": "tsx --tsconfig tsconfig.node.json scripts/create-sandbox.ts",
+    "verify:engine": "tsx --tsconfig tsconfig.node.json scripts/verify-engine.ts"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.16.1",
