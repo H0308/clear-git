@@ -552,10 +552,76 @@ function stripBlankText(children: React.ReactNode): React.ReactNode[] {
   })
 }
 
-function scrollToAnchor(container: HTMLElement | null, rawHash: string): void {
-  if (!container) return
+export interface MarkdownHeading {
+  id: string
+  level: 1 | 2 | 3 | 4 | 5 | 6
+  text: string
+}
+
+function extractHastHeadingText(node: HastNode): string {
+  if (node.type === 'text') return node.value ?? ''
+  if (node.type === 'element' && node.tagName === 'img') {
+    return typeof node.properties?.alt === 'string' ? node.properties.alt : ''
+  }
+  if (!node.children || node.children.length === 0) return ''
+  let text = ''
+  for (const child of node.children) {
+    text += extractHastHeadingText(child)
+  }
+  return text
+}
+
+function createHeadingCollectorPlugin(collector: { items: MarkdownHeading[] }) {
+  return () => (tree: HastNode) => {
+    const items: MarkdownHeading[] = []
+    const visit = (node: HastNode) => {
+      if (
+        node.type === 'element' &&
+        typeof node.tagName === 'string' &&
+        /^h([1-6])$/.test(node.tagName)
+      ) {
+        const id = typeof node.properties?.id === 'string' ? node.properties.id.trim() : ''
+        const text = extractHastHeadingText(node).replace(/\s+/g, ' ').trim()
+        if (id && text) {
+          items.push({
+            id,
+            level: Number(node.tagName[1]) as 1 | 2 | 3 | 4 | 5 | 6,
+            text
+          })
+        }
+        return
+      }
+      if (node.children) {
+        for (const child of node.children) visit(child)
+      }
+    }
+    visit(tree)
+    collector.items = items
+  }
+}
+
+function areHeadingsEqual(a: MarkdownHeading[], b: MarkdownHeading[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].id !== b[i].id || a[i].level !== b[i].level || a[i].text !== b[i].text) {
+      return false
+    }
+  }
+  return true
+}
+
+export function scrollToAnchor(
+  container: HTMLElement | null,
+  rawHash: string,
+  options?: {
+    scrollContainer?: HTMLElement | null
+    behavior?: ScrollBehavior
+    offsetTop?: number
+  }
+): string | null {
+  if (!container) return null
   const rawId = rawHash.replace(/^#/, '')
-  if (!rawId) return
+  if (!rawId) return null
   let decoded = rawId
   try {
     decoded = decodeURIComponent(rawId)
@@ -575,12 +641,34 @@ function scrollToAnchor(container: HTMLElement | null, rawHash: string): void {
       target = el
     }
   }
-  if (!target) return
+  if (!target) return null
+
+  let ancestor = target.parentElement
+  while (ancestor && ancestor !== container) {
+    if (ancestor instanceof HTMLDetailsElement && !ancestor.open) {
+      ancestor.open = true
+    }
+    ancestor = ancestor.parentElement
+  }
 
   const reducedMotion =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' })
+  const behavior: ScrollBehavior = reducedMotion ? 'auto' : (options?.behavior ?? 'smooth')
+
+  const scrollContainer = options?.scrollContainer
+  if (scrollContainer) {
+    const offsetTop = options?.offsetTop ?? 16
+    const targetTop =
+      target.getBoundingClientRect().top -
+      scrollContainer.getBoundingClientRect().top +
+      scrollContainer.scrollTop -
+      offsetTop
+    scrollContainer.scrollTo({ top: Math.max(0, targetTop), behavior })
+  } else {
+    target.scrollIntoView({ behavior, block: 'start' })
+  }
+  return target.id
 }
 
 interface MarkdownComponentsOptions {
@@ -595,6 +683,7 @@ interface MarkdownComponentsOptions {
   onTerminalCommand?: (command: string) => void
   onAllowRemoteImages?: () => void
   onOpenRelativeLink?: (relPath: string, hash?: string) => void
+  onHashLinkClick?: (hash: string) => void
   bareForgeReferences?: boolean
   ciLogReferences?: boolean
 }
@@ -612,6 +701,7 @@ function createMarkdownComponents(options: MarkdownComponentsOptions): Component
     onTerminalCommand,
     onAllowRemoteImages,
     onOpenRelativeLink,
+    onHashLinkClick,
     bareForgeReferences = false,
     ciLogReferences = false
   } = options
@@ -811,7 +901,11 @@ function createMarkdownComponents(options: MarkdownComponentsOptions): Component
         e.preventDefault()
         if (!trimmedHref) return
         if (trimmedHref.startsWith('#')) {
-          scrollToAnchor(containerRef.current, trimmedHref)
+          if (onHashLinkClick) {
+            onHashLinkClick(trimmedHref)
+          } else {
+            scrollToAnchor(containerRef.current, trimmedHref)
+          }
           return
         }
         if (/^https?:\/\//i.test(trimmedHref)) {
@@ -1057,6 +1151,8 @@ export interface MarkdownBodyProps {
   onBlockedRemoteImagesChange?: (count: number) => void
   onAllowRemoteImages?: () => void
   onOpenRelativeLink?: (relPath: string, hash?: string) => void
+  onHeadingsChange?: (headings: MarkdownHeading[]) => void
+  onHashLinkClick?: (hash: string) => void
 }
 
 export const MarkdownBody = React.memo(function MarkdownBody({
@@ -1072,22 +1168,28 @@ export const MarkdownBody = React.memo(function MarkdownBody({
   allowRemoteImages = true,
   onBlockedRemoteImagesChange,
   onAllowRemoteImages,
-  onOpenRelativeLink
+  onOpenRelativeLink,
+  onHeadingsChange,
+  onHashLinkClick
 }: MarkdownBodyProps) {
   const { locale } = useI18n()
   const resolvedTheme = useResolvedAppTheme()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const blockedCounterRef = useRef({ count: 0 })
+  const headingsCollectorRef = useRef<{ items: MarkdownHeading[] }>({ items: [] })
+  const lastReportedHeadingsRef = useRef<MarkdownHeading[] | null>(null)
   const [zoomed, setZoomed] = useState<{ src: string; alt: string } | null>(null)
+  const collectHeadings = Boolean(onHeadingsChange)
 
   const rehypePlugins = useMemo(
     () => [
       rehypeRaw,
       [rehypeSanitize, SANITIZE_SCHEMA] as [typeof rehypeSanitize, SanitizeSchema],
       rehypeSlug,
-      createMarkdownMediaPlugin(resolvedTheme, allowRemoteImages, blockedCounterRef.current)
+      createMarkdownMediaPlugin(resolvedTheme, allowRemoteImages, blockedCounterRef.current),
+      ...(collectHeadings ? [createHeadingCollectorPlugin(headingsCollectorRef.current)] : [])
     ],
-    [resolvedTheme, allowRemoteImages]
+    [resolvedTheme, allowRemoteImages, collectHeadings]
   )
 
   const components = useMemo(
@@ -1104,6 +1206,7 @@ export const MarkdownBody = React.memo(function MarkdownBody({
         onTerminalCommand,
         onAllowRemoteImages,
         onOpenRelativeLink,
+        onHashLinkClick,
         bareForgeReferences,
         ciLogReferences
       }),
@@ -1117,6 +1220,7 @@ export const MarkdownBody = React.memo(function MarkdownBody({
       onTerminalCommand,
       onAllowRemoteImages,
       onOpenRelativeLink,
+      onHashLinkClick,
       bareForgeReferences,
       ciLogReferences
     ]
@@ -1126,6 +1230,18 @@ export const MarkdownBody = React.memo(function MarkdownBody({
     if (!onBlockedRemoteImagesChange) return
     onBlockedRemoteImagesChange(content.trim() ? blockedCounterRef.current.count : 0)
   }, [content, rehypePlugins, onBlockedRemoteImagesChange])
+
+  useEffect(() => {
+    if (!onHeadingsChange) return
+    const next = content.trim() ? [...headingsCollectorRef.current.items] : []
+    if (
+      lastReportedHeadingsRef.current === null ||
+      !areHeadingsEqual(lastReportedHeadingsRef.current, next)
+    ) {
+      lastReportedHeadingsRef.current = next
+      onHeadingsChange(next)
+    }
+  }, [content, rehypePlugins, onHeadingsChange])
 
   if (!content.trim()) {
     return null

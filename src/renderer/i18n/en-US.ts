@@ -761,7 +761,10 @@ export const enUS: TranslationSchema = {
     loadRemoteImagesTooltip: '{count} remote image(s) blocked for privacy. Click to load for this session',
     remoteImagesLoaded: 'Remote Images Loaded',
     remoteImagesLoadedTooltip: 'Remote images temporarily loaded for this file. Click to block again',
-    relativeLinkOpenFailed: 'Unable to open repository link: {path}'
+    relativeLinkOpenFailed: 'Unable to open repository link: {path}',
+    outline: 'Outline',
+    showOutline: 'Show Outline',
+    hideOutline: 'Hide Outline'
   },
   settings: {
     searchPlaceholder: 'Search settings',

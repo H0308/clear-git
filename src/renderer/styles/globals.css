@@ -1106,6 +1106,10 @@ html[data-glass] .glass-pane-tint {
   transition: width 240ms var(--ease-out);
 }
 
+.ui-outline-shell {
+  transition: width 180ms var(--ease-out);
+}
+
 .ui-assistant-handle {
   transition:
     width 240ms var(--ease-out),
@@ -1141,6 +1145,7 @@ html[data-glass] .glass-pane-tint {
   }
 
   .ui-assistant-shell,
+  .ui-outline-shell,
   .ui-assistant-handle,
   .ui-drawer-shell {
     transition-duration: 0.01ms !important;

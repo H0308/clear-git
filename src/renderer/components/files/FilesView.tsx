@@ -25,6 +25,7 @@ import {
   History,
   Image as ImageIcon,
   ImageOff,
+  ListTree,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -41,13 +42,23 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
 import { Button } from '@renderer/components/ui/primitives'
-import { MarkdownBody } from '@renderer/components/ui/MarkdownBody'
+import { type MarkdownHeading } from '@renderer/components/ui/MarkdownBody'
+import {
+  MarkdownPreviewPane,
+  type MarkdownPreviewHandle,
+  type PendingMarkdownAnchor
+} from './MarkdownPreviewPane'
 import { FileTypeIcon, FolderTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { cn, formatBytes, splitFilePath } from '@renderer/utils/cn'
 
 const FILE_TREE_MIN_PX = 220
 const FILE_EDITOR_MIN_PERCENT = 48
+const MARKDOWN_OUTLINE_WIDE_PX = 920
+
+function isMarkdownPath(relPath: string): boolean {
+  return /\.(md|markdown)$/i.test(relPath)
+}
 
 function getStatusBadgeInfo(kind?: FileStatusKind): { letter: string; cls: string } | null {
   if (!kind) return null
@@ -274,6 +285,19 @@ export function FilesView({ active }: { active: boolean }) {
   const [savingFile, setSavingFile] = useState(false)
   const [wordWrap, setWordWrap] = useState<boolean>(defaultWordWrap)
   const [previewMode, setPreviewMode] = useState<'preview' | 'source'>('preview')
+  const previewModeRef = useRef<'preview' | 'source'>(previewMode)
+  previewModeRef.current = previewMode
+  const [outlineOpen, setOutlineOpen] = useState(true)
+  const [outlinePopoverOpen, setOutlinePopoverOpen] = useState(false)
+  const [popoverActiveHeadingId, setPopoverActiveHeadingId] = useState<string | null>(null)
+  const [markdownHeadings, setMarkdownHeadings] = useState<MarkdownHeading[]>([])
+  const [viewerIsWide, setViewerIsWide] = useState(false)
+  const [pendingMarkdownAnchor, setPendingMarkdownAnchor] = useState<PendingMarkdownAnchor | null>(
+    null
+  )
+  const viewerHeaderRef = useRef<HTMLDivElement | null>(null)
+  const markdownPreviewRef = useRef<MarkdownPreviewHandle | null>(null)
+  const anchorNonceRef = useRef(0)
   const [allowedRemoteImageTabs, setAllowedRemoteImageTabs] = useState<Set<string>>(() => new Set())
   const [blockedRemoteImageCount, setBlockedRemoteImageCount] = useState(0)
   const [imageZoomActual, setImageZoomActual] = useState(false)
@@ -865,6 +889,7 @@ export function FilesView({ active }: { active: boolean }) {
           discardDraft(path)
           staleTabsRef.current.delete(path)
         }
+        setPendingMarkdownAnchor((prev) => (prev && targetSet.has(prev.path) ? null : prev))
         setExternalConflictFiles((prev) => {
           let changed = false
           const next = new Set(prev)
@@ -1429,8 +1454,9 @@ export function FilesView({ active }: { active: boolean }) {
     currentFile &&
       !currentFile.isBinary &&
       !currentFile.isLarge &&
-      /\.(md|markdown)$/i.test(currentFile.name)
+      isMarkdownPath(currentFile.name)
   )
+  const hasCurrentFile = Boolean(currentFile)
   const isSvgFile = Boolean(
     currentFile && !currentFile.isLarge && currentFile.name.toLowerCase().endsWith('.svg')
   )
@@ -1441,12 +1467,45 @@ export function FilesView({ active }: { active: boolean }) {
   const previewText = useMemo(() =>
     supportsPreviewToggle && previewMode === 'preview' ? currentDoc.toString() : '',
   [supportsPreviewToggle, previewMode, currentDoc])
+  const outlineMinLevel = useMemo(
+    () => (markdownHeadings.length > 0 ? Math.min(...markdownHeadings.map((h) => h.level)) : 1),
+    [markdownHeadings]
+  )
+
+  useEffect(() => {
+    const el = viewerHeaderRef.current
+    if (!el) return
+    const updateWidth = (width: number) => {
+      const next = width >= MARKDOWN_OUTLINE_WIDE_PX
+      setViewerIsWide((prev) => (prev === next ? prev : next))
+    }
+    updateWidth(el.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) updateWidth(entry.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasCurrentFile])
 
   useEffect(() => {
     if (!isMarkdownFile || previewMode !== 'preview') {
       setBlockedRemoteImageCount(0)
+      setMarkdownHeadings([])
     }
   }, [isMarkdownFile, previewMode, activeFile])
+
+  useEffect(() => {
+    if (
+      viewerIsWide ||
+      !isMarkdownFile ||
+      previewMode !== 'preview' ||
+      markdownHeadings.length === 0
+    ) {
+      setOutlinePopoverOpen(false)
+    }
+  }, [viewerIsWide, isMarkdownFile, previewMode, markdownHeadings.length])
 
   const handleAllowCurrentRemoteImages = useCallback(() => {
     if (!activeFile) return
@@ -1468,13 +1527,32 @@ export function FilesView({ active }: { active: boolean }) {
     })
   }, [activeFile])
 
+  const handleAnchorHandled = useCallback((nonce: number) => {
+    setPendingMarkdownAnchor((prev) => (prev && prev.nonce === nonce ? null : prev))
+  }, [])
+
   const handleOpenRelativeLink = useCallback(
-    async (relPath: string) => {
+    async (relPath: string, hash?: string) => {
       if (!repoPath) return
+      const openTarget = (fileData: RepoFileContent) => {
+        const sameFile = relPath === activeFileRef.current && previewModeRef.current === 'preview'
+        openFileTab(relPath, fileData)
+        if (hash && isMarkdownPath(relPath)) {
+          anchorNonceRef.current += 1
+          setPendingMarkdownAnchor({
+            path: relPath,
+            hash,
+            nonce: anchorNonceRef.current,
+            sameFile
+          })
+        } else {
+          setPendingMarkdownAnchor(null)
+        }
+      }
       const cached = fileCache[relPath]
       if (cached) {
         if ((!cached.isBinary || cached.isImage) && !cached.isLarge) {
-          openFileTab(relPath, cached)
+          openTarget(cached)
         } else {
           void window.gitDesktop.openFileInSystem(repoPath, relPath)
         }
@@ -1483,7 +1561,7 @@ export function FilesView({ active }: { active: boolean }) {
       const res = await window.gitDesktop.fsReadFile(repoPath, relPath)
       if (res.ok && res.data) {
         if ((!res.data.isBinary || res.data.isImage) && !res.data.isLarge) {
-          openFileTab(relPath, res.data)
+          openTarget(res.data)
         } else {
           void window.gitDesktop.openFileInSystem(repoPath, relPath)
         }
@@ -1501,6 +1579,13 @@ export function FilesView({ active }: { active: boolean }) {
       })
     },
     [repoPath, fileCache, openFileTab, revealDirPath, pushToast, fmt, t.files.relativeLinkOpenFailed]
+  )
+
+  const handleMarkdownRelativeLink = useCallback(
+    (relPath: string, hash?: string) => {
+      void handleOpenRelativeLink(relPath, hash)
+    },
+    [handleOpenRelativeLink]
   )
   const svgPreviewUrl = useMemo(() => {
     if (!isSvgFile) return currentFile?.imageDataUrl
@@ -2086,7 +2171,10 @@ export function FilesView({ active }: { active: boolean }) {
           ) : !currentFile ? null : (
             <>
               {/* Breadcrumb & Editor Controls */}
-              <div className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border-subtle bg-bg-sidebar/25 px-3">
+              <div
+                ref={viewerHeaderRef}
+                className="flex h-9 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border-subtle bg-bg-sidebar/25 px-3"
+              >
                 {/* Clickable file breadcrumbs */}
                 {(() => {
                   const segments = currentFile.relPath.split('/')
@@ -2235,7 +2323,10 @@ export function FilesView({ active }: { active: boolean }) {
                         type="button"
                         aria-label={t.files.modeSource}
                         title={t.files.modeSource}
-                        onClick={() => setPreviewMode('source')}
+                        onClick={() => {
+                          setPendingMarkdownAnchor(null)
+                          setPreviewMode('source')
+                        }}
                         className={cn(
                           'inline-flex h-full items-center gap-1 rounded px-2 text-2xs font-medium transition-colors',
                           previewMode === 'source'
@@ -2247,6 +2338,93 @@ export function FilesView({ active }: { active: boolean }) {
                         <span className="files-mode-label">{t.files.modeSource}</span>
                       </button>
                     </div>
+                  )}
+
+                  {isMarkdownFile && previewMode === 'preview' && markdownHeadings.length > 0 && (
+                    viewerIsWide ? (
+                      <button
+                        type="button"
+                        aria-label={outlineOpen ? t.files.hideOutline : t.files.showOutline}
+                        aria-pressed={outlineOpen}
+                        title={outlineOpen ? t.files.hideOutline : t.files.showOutline}
+                        onClick={() => setOutlineOpen((v) => !v)}
+                        className={cn(
+                          'flex h-6 w-6 items-center justify-center rounded-md transition-colors',
+                          outlineOpen
+                            ? 'bg-accent-soft text-accent'
+                            : 'text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+                        )}
+                      >
+                        <ListTree className="h-3.5 w-3.5" />
+                      </button>
+                    ) : (
+                      <DropdownMenu.Root
+                        open={outlinePopoverOpen}
+                        onOpenChange={(open) => {
+                          if (open) {
+                            setPopoverActiveHeadingId(
+                              markdownPreviewRef.current?.getActiveHeadingId() ?? null
+                            )
+                          }
+                          setOutlinePopoverOpen(open)
+                        }}
+                      >
+                        <DropdownMenu.Trigger asChild>
+                          <button
+                            type="button"
+                            aria-label={t.files.outline}
+                            title={t.files.outline}
+                            className={cn(
+                              'flex h-6 w-6 items-center justify-center rounded-md transition-colors',
+                              outlinePopoverOpen
+                                ? 'bg-accent-soft text-accent'
+                                : 'text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+                            )}
+                          >
+                            <ListTree className="h-3.5 w-3.5" />
+                          </button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Portal>
+                          <DropdownMenu.Content
+                            align="end"
+                            sideOffset={6}
+                            collisionPadding={12}
+                            onCloseAutoFocus={(e) => e.preventDefault()}
+                            className="ui-popover-anim w-[260px] max-w-[calc(100vw-24px)] rounded-lg border border-border-default bg-bg-elevated p-1.5 shadow-popover"
+                          >
+                            <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-2 pb-1.5 pt-0.5 text-[11px] font-medium text-fg-muted select-none">
+                              <span className="truncate">{t.files.outline}</span>
+                              <span className="shrink-0 font-mono text-[10px] text-fg-subtle tabular-nums">
+                                {markdownHeadings.length}
+                              </span>
+                            </div>
+                            <div className="max-h-[min(60vh,420px)] overflow-y-auto space-y-0.5 py-1">
+                              {markdownHeadings.map((heading) => {
+                                const depth = heading.level - outlineMinLevel
+                                const isActive = popoverActiveHeadingId === heading.id
+                                return (
+                                  <DropdownMenu.Item
+                                    key={heading.id}
+                                    onSelect={() => {
+                                      markdownPreviewRef.current?.scrollToHeading(heading.id)
+                                    }}
+                                    style={{ paddingLeft: `${8 + depth * 12}px` }}
+                                    className={cn(
+                                      'cursor-pointer truncate rounded-md py-1 pr-2 text-left text-[11.5px] leading-[1.45] outline-none transition-colors',
+                                      isActive
+                                        ? 'bg-accent-soft text-accent font-medium'
+                                        : 'text-fg-secondary data-[highlighted]:bg-bg-hover data-[highlighted]:text-fg-primary'
+                                    )}
+                                  >
+                                    {heading.text}
+                                  </DropdownMenu.Item>
+                                )
+                              })}
+                            </div>
+                          </DropdownMenu.Content>
+                        </DropdownMenu.Portal>
+                      </DropdownMenu.Root>
+                    )
                   )}
 
                   {currentFile.content !== undefined &&
@@ -2591,20 +2769,22 @@ export function FilesView({ active }: { active: boolean }) {
                   </div>
                 </div>
               ) : isMarkdownFile && previewMode === 'preview' ? (
-                <div className="flex-1 overflow-y-auto px-8 py-6">
-                  <div className="mx-auto max-w-[820px]">
-                    <MarkdownBody
-                      content={previewText}
-                      repoPath={repoPath}
-                      basePath={currentFile.relPath}
-                      preserveSoftBreaks={false}
-                      allowRemoteImages={allowRemoteImages}
-                      onBlockedRemoteImagesChange={setBlockedRemoteImageCount}
-                      onAllowRemoteImages={handleAllowCurrentRemoteImages}
-                      onOpenRelativeLink={(relPath) => void handleOpenRelativeLink(relPath)}
-                    />
-                  </div>
-                </div>
+                <MarkdownPreviewPane
+                  ref={markdownPreviewRef}
+                  filePath={currentFile.relPath}
+                  content={previewText}
+                  repoPath={repoPath}
+                  allowRemoteImages={allowRemoteImages}
+                  isWide={viewerIsWide}
+                  outlineOpen={outlineOpen}
+                  headings={markdownHeadings}
+                  pendingAnchor={pendingMarkdownAnchor}
+                  onHeadingsChange={setMarkdownHeadings}
+                  onBlockedRemoteImagesChange={setBlockedRemoteImageCount}
+                  onAllowRemoteImages={handleAllowCurrentRemoteImages}
+                  onOpenRelativeLink={handleMarkdownRelativeLink}
+                  onAnchorHandled={handleAnchorHandled}
+                />
               ) : (
                 <InlineCodeEditor
                   key={currentFile.relPath}

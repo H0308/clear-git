@@ -754,7 +754,10 @@ export const zhCN = {
     loadRemoteImagesTooltip: '已为隐私保护阻止 {count} 张外链图片，点击本次加载',
     remoteImagesLoaded: '外链图片已加载',
     remoteImagesLoadedTooltip: '当前文件已临时加载外链图片，点击恢复拦截',
-    relativeLinkOpenFailed: '无法打开仓库内链接：{path}'
+    relativeLinkOpenFailed: '无法打开仓库内链接：{path}',
+    outline: '目录',
+    showOutline: '显示目录',
+    hideOutline: '隐藏目录'
   },
   settings: {
     title: '偏好设置',
