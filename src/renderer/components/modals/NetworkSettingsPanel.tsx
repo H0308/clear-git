@@ -507,11 +507,13 @@ export const NetworkSettingsPanel = memo(function NetworkSettingsPanel() {
             </div>
             <textarea
               id="network-proxy-bypass"
-              rows={2}
+              rows={3}
+              maxLength={4000}
+              spellCheck={false}
               value={draft.bypassList}
               onChange={(e) => setDraft((prev) => ({ ...prev, bypassList: e.target.value }))}
               placeholder={text.networkProxyBypassPlaceholder}
-              className="w-full resize-y rounded-lg border border-border-default bg-bg-app px-2.5 py-2 font-mono text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+              className="w-full resize-none rounded-lg border border-border-default bg-bg-app px-2.5 py-1.5 font-mono text-xs leading-relaxed text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none"
             />
           </div>
         </section>

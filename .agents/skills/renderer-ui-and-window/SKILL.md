@@ -15,7 +15,9 @@ description: >-
 
 语义主题令牌（如 `bg-bg-app`、`bg-accent`、`bg-status-deleted` 等）引用的是原始 CSS 自定义属性（`var(--...)`），**不是** RGB 通道三元组。严禁在 CSS 变量颜色后追加 Tailwind 透明度修饰符（例如 `bg-status-deleted/90`），否则浏览器会直接丢弃整条规则。
 
-背景类名必须严格限定在 `tailwind.config.ts` 已定义的令牌内：`bg-bg-app`、`bg-bg-rail`、`bg-bg-sidebar`、`bg-bg-surface`、`bg-bg-elevated`、`bg-bg-hover`、`bg-bg-active`、`bg-bg-selected`。**严禁臆造未定义的类名**（例如不存在 `bg-bg-input`——写错会导致控件退回透明或浏览器默认白色底，在暗色主题和液态玻璃下失效）。弹窗与表单中的 `<input>` / `<textarea>` 统一使用 `bg-bg-app`（卡片内）或 `bg-bg-surface` 搭配 `border-border-default`。
+背景类名必须严格限定在 `tailwind.config.ts` 已定义的令牌内：`bg-bg-app`、`bg-bg-rail`、`bg-bg-sidebar`、`bg-bg-surface`、`bg-bg-elevated`、`bg-bg-hover`、`bg-bg-active`、`bg-bg-selected`。**严禁臆造未定义的类名**（例如不存在 `bg-bg-input`——写错会导致控件退回透明或浏览器默认白色底，在暗色主题和液态玻璃下失效）。
+
+表单输入控件（`<input>` / `<textarea>`）须与项目既有设置页保持一致：统一使用 `rounded-lg border border-border-default bg-bg-app`（卡片外可用 `bg-bg-surface`）、`px-2.5 py-1.5 text-xs text-fg-primary placeholder:text-fg-subtle focus:border-accent focus:outline-none`。多行 `<textarea>` 必须显式添加 `resize-none` 隐藏浏览器原生右下角拖拽手柄，并统一使用 `leading-relaxed` 与合适的固定行数（常规 3–4 行，配置/主机列表等技术字段附带 `font-mono` 与 `spellCheck={false}`）。
 
 主题预设与自定义配色由 `src/shared/themes.ts` 与 `src/renderer/utils/appearance.ts` 统一解析并写入根元素变量。新增语义颜色令牌时，须同时覆盖亮暗两套主题并在 `globals.css` 与 `themes.ts` 中保持一致。
 

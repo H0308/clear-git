@@ -17,7 +17,7 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 ## 全局架构红线
 
 - 渲染进程隔离：`contextIsolation: true`、`nodeIntegration: false`；所有宿主操作必须经 `src/shared/ipc.ts` → `src/preload/index.ts` → `src/main/ipc/register.ts`。
-- 渲染层样式与材质兼容：新增或修改界面、浮层与表单样式时，必须同时兼容亮/暗主题以及无磨砂正常模式、普通磨砂（`data-glass`）和液态玻璃（`data-glass='liquid'`）三种材质；严格使用 `tailwind.config.ts` 已定义的语义背景令牌，严禁臆造未定义令牌（如 `bg-bg-input`）或用硬编码底色绕过材质覆盖（完整规范见 `renderer-ui-and-window` Skill）。
+- 渲染层样式与材质兼容：新增或修改界面、浮层与表单样式时，必须同时兼容亮/暗主题以及无磨砂正常模式、普通磨砂（`data-glass`）和液态玻璃（`data-glass='liquid'`）三种材质；严格使用 `tailwind.config.ts` 已定义的语义背景令牌，严禁臆造未定义令牌（如 `bg-bg-input`）或用硬编码底色绕过材质覆盖；表单输入框与多行文本域须与项目现有控件保持一致（`<textarea>` 统一使用 `resize-none` 隐藏右下角拖拽手柄并保持统一行高与内边距，完整规范见 `renderer-ui-and-window` Skill）。
 - 主进程重载：Vite HMR 仅热重载 `src/renderer/`；修改 `src/main/` 或 `src/preload/` 后须重启 `pnpm dev` 重新编译 `out/main/` 与 `out/preload/`。
 - Git 命令执行：所有 Git CLI 调用必须经 `GitExecutor`（`src/main/git/executor.ts`）以 `spawn` 参数数组执行；读操作带 `--no-optional-locks`，`RepoTaskScheduler` 按仓库串行化写操作。
 - Git 操作保护：全部暂存从最新状态中选取非冲突路径；撤回历史仅允许当前分支的第一父提交链；强推须绑定用户审阅的远端提交和明确的目标引用。
