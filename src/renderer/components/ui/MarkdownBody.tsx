@@ -31,6 +31,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { resolveTheme } from '@renderer/utils/appearance'
 import { cn } from '@renderer/utils/cn'
 import { Button } from './primitives'
+import { MermaidBlock } from './MermaidBlock'
 
 const REMARK_PLUGINS = [remarkGfm]
 
@@ -585,6 +586,7 @@ function scrollToAnchor(container: HTMLElement | null, rawHash: string): void {
 interface MarkdownComponentsOptions {
   onZoomImage: (src: string, alt: string) => void
   locale: string
+  resolvedTheme: ResolvedTheme
   containerRef: React.RefObject<HTMLDivElement | null>
   repoPath?: string
   basePath?: string
@@ -601,6 +603,7 @@ function createMarkdownComponents(options: MarkdownComponentsOptions): Component
   const {
     onZoomImage,
     locale,
+    resolvedTheme,
     containerRef,
     repoPath,
     basePath,
@@ -841,6 +844,9 @@ function createMarkdownComponents(options: MarkdownComponentsOptions): Component
         const cls = child.props.className || ''
         const langMatch = cls.match(/language-([\w+-]+)/i)
         const rawCode = String(child.props.children ?? '').replace(/\n$/, '')
+        if (langMatch?.[1]?.toLowerCase() === 'mermaid') {
+          return <MermaidBlock rawCode={rawCode} resolvedTheme={resolvedTheme} />
+        }
         return (
           <MarkdownCodeBlock
             rawCode={rawCode}
@@ -1089,6 +1095,7 @@ export const MarkdownBody = React.memo(function MarkdownBody({
       createMarkdownComponents({
         onZoomImage: (src, alt) => setZoomed({ src, alt }),
         locale,
+        resolvedTheme,
         containerRef,
         repoPath,
         basePath,
@@ -1102,6 +1109,7 @@ export const MarkdownBody = React.memo(function MarkdownBody({
       }),
     [
       locale,
+      resolvedTheme,
       repoPath,
       basePath,
       preserveSoftBreaks,
