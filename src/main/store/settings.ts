@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
 import { DEFAULT_SETTINGS, type AppSettings } from '@shared/settings-types'
+import { sanitizeNetworkProxyConfig } from '@shared/network-types'
 
 export class SettingsStore {
   private readonly filePath: string
@@ -61,6 +62,7 @@ export class SettingsStore {
             ...DEFAULT_SETTINGS.ai,
             ...(raw.ai ?? {})
           },
+          networkProxy: sanitizeNetworkProxyConfig(raw.networkProxy),
           // Replaced wholesale on update (so a cleared seed stays cleared); only fill missing groups here
           customColors: {
             light: { ...(raw.customColors?.light ?? {}) },
@@ -121,7 +123,10 @@ export class SettingsStore {
       toolbarItems: {
         ...this.cache.toolbarItems,
         ...(partial.toolbarItems ?? {})
-      }
+      },
+      ...(partial.networkProxy
+        ? { networkProxy: sanitizeNetworkProxyConfig(partial.networkProxy) }
+        : {})
     }
     this.save()
     return this.cache

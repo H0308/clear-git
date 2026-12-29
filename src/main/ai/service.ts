@@ -24,6 +24,7 @@ import type { GitService } from '../git/service'
 import type { ForgeService } from '../forge/service'
 import type { SettingsStore } from '../store/settings'
 import type { RepoFsService } from '../fs/service'
+import type { NetworkProxyService } from '../network/proxy'
 import { AssistantContextResolver, extraToolLabel, parseAttachments, parseContext } from './context-resolver'
 import { compactAssistantHistory, isContextLimitError, parseContextLimitTokens } from './context-compaction'
 import { clipHead, maybeRedact, outputLanguage } from './text'
@@ -215,16 +216,22 @@ export class AiService {
     private readonly settings: SettingsStore,
     readonly secrets: AiSecretStore,
     readonly chats: AiChatStore,
-    private readonly repoFs: RepoFsService
+    private readonly repoFs: RepoFsService,
+    private readonly networkProxy?: NetworkProxyService
   ) {
-    this.acp = new AcpSessionManager(repoFs, (event) => this.emit(event), async (repoPath, signal) => {
-      signal.throwIfAborted()
-      const settings = this.settings.get()
-      if (!settings.ai.enabled) throw aiError('DISABLED')
-      this.assistantRepoPath(repoPath, settings)
-      const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge, settings.forgeTokens, settings.ai.redactSecrets, signal)
-      return [...ASSISTANT_TOOLS, ...await resolver.tools()]
-    })
+    this.acp = new AcpSessionManager(
+      repoFs,
+      (event) => this.emit(event),
+      async (repoPath, signal) => {
+        signal.throwIfAborted()
+        const settings = this.settings.get()
+        if (!settings.ai.enabled) throw aiError('DISABLED')
+        this.assistantRepoPath(repoPath, settings)
+        const resolver = new AssistantContextResolver(repoPath, this.git, this.repoFs, this.forge, settings.forgeTokens, settings.ai.redactSecrets, signal)
+        return [...ASSISTANT_TOOLS, ...await resolver.tools()]
+      },
+      () => this.networkProxy?.resolveAcpProxyEnv() ?? Promise.resolve({ env: {}, secretsToRedact: [] })
+    )
   }
 
   getSummaryCacheStats() {

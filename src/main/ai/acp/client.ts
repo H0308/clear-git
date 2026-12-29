@@ -2,6 +2,7 @@ import { Readable, Writable } from 'node:stream'
 import { app } from 'electron'
 import * as acp from '@agentclientprotocol/sdk'
 import type { AiAcpConfig } from '@shared/ai-types'
+import type { AcpProxyInjection } from '../../network/proxy'
 import { startAcpProcess } from './spawn'
 
 const A = acp.AGENT_METHODS
@@ -23,9 +24,14 @@ export class AcpClient {
   private readonly connection
   private readonly callbacks: Callbacks
 
-  constructor(config: AiAcpConfig | undefined, cwd: string, callbacks: Callbacks) {
+  constructor(
+    config: AiAcpConfig | undefined,
+    cwd: string,
+    callbacks: Callbacks,
+    proxyInjection?: AcpProxyInjection
+  ) {
     this.callbacks = callbacks
-    this.process = startAcpProcess(config, cwd)
+    this.process = startAcpProcess(config, cwd, proxyInjection)
     const { child } = this.process
     const stream = acp.ndJsonStream(
       Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,

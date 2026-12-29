@@ -33,7 +33,7 @@ export type MainViewMode =
   | 'issues'
   | 'ci'
 
-export type SettingsTab = 'appearance' | 'diff' | 'git' | 'forge' | 'ai' | 'general' | 'storage' | 'about'
+export type SettingsTab = 'appearance' | 'diff' | 'git' | 'forge' | 'ai' | 'general' | 'network' | 'storage' | 'about'
 
 export interface SelectedChangeItem {
   path: string

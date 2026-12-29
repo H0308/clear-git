@@ -1,4 +1,5 @@
 import { DEFAULT_AI_SETTINGS, type AiSettings } from './ai-types'
+import { DEFAULT_NETWORK_PROXY, type NetworkProxyConfig } from './network-types'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type ResolvedTheme = 'dark' | 'light'
@@ -125,6 +126,7 @@ export interface AppSettings {
   repoScanDepth: number
   forgeTokens: ForgeTokensConfig
   ai: AiSettings
+  networkProxy: NetworkProxyConfig
   preferredTerminal: TerminalPreference
   railCollapsed: boolean
   sidebarCollapsed: boolean
@@ -196,6 +198,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     gitlabHosts: ''
   },
   ai: DEFAULT_AI_SETTINGS,
+  networkProxy: DEFAULT_NETWORK_PROXY,
   preferredTerminal: 'auto',
   railCollapsed: false,
   sidebarCollapsed: false,

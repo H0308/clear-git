@@ -617,6 +617,43 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
     }
   }
 
+  if (rawMessage.startsWith('PROXY_ERROR:')) {
+    const proxyCode = rawMessage.slice('PROXY_ERROR:'.length).trim()
+    if (proxyCode === 'ENCRYPTION_UNAVAILABLE') {
+      return {
+        code: 'UNKNOWN',
+        titleZh: '系统加密存储不可用',
+        titleEn: 'System encryption is unavailable',
+        hintZh: '当前系统未启用安全密钥存储，无法保存代理密码。',
+        hintEn: 'OS secure credential storage is unavailable, so the proxy password cannot be saved.',
+        rawMessage,
+        command
+      }
+    }
+    if (proxyCode === 'INVALID_HOST') {
+      return {
+        code: 'UNKNOWN',
+        titleZh: '代理服务器地址为空',
+        titleEn: 'Proxy host is required',
+        hintZh: '手动代理模式下请填写有效的代理服务器地址或 IP。',
+        hintEn: 'Enter a valid proxy hostname or IP address for manual proxy mode.',
+        rawMessage,
+        command
+      }
+    }
+    if (proxyCode === 'INVALID_PORT') {
+      return {
+        code: 'UNKNOWN',
+        titleZh: '代理端口无效',
+        titleEn: 'Invalid proxy port',
+        hintZh: '请输入 1 到 65535 之间的有效端口号。',
+        hintEn: 'Enter a valid port number between 1 and 65535.',
+        rawMessage,
+        command
+      }
+    }
+  }
+
   if (rawMessage.startsWith('AI_ERROR:')) {
     const rest = rawMessage.slice('AI_ERROR:'.length)
     const idx = rest.indexOf(':')

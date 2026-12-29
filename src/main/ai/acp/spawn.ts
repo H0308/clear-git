@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { accessSync, constants, statSync } from 'node:fs'
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type { AiAcpConfig } from '@shared/ai-types'
+import type { AcpProxyInjection } from '../../network/proxy'
 import { redactSecrets } from '../redact'
 import { validateAcpConfig } from './presets'
 
@@ -32,7 +33,11 @@ function findExecutable(command: string, env: NodeJS.ProcessEnv): string | undef
   }
 }
 
-export function startAcpProcess(config: AiAcpConfig | undefined, cwd: string) {
+export function startAcpProcess(
+  config: AiAcpConfig | undefined,
+  cwd: string,
+  proxyInjection?: AcpProxyInjection
+) {
   const { preset, command, args, env: overrides } = validateAcpConfig(config)
   if (!isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error('AI_ERROR:ACP_INVALID_CONFIG:')
@@ -43,6 +48,11 @@ export function startAcpProcess(config: AiAcpConfig | undefined, cwd: string) {
       const value = getEnv(process.env, key)
       if (value) env[key] = value
     }
+  }
+  for (const [name, value] of Object.entries(proxyInjection?.env ?? {})) {
+    const inherited = windows ? Object.keys(env).find((key) => key.toUpperCase() === name.toUpperCase()) : name
+    if (inherited) delete env[inherited]
+    env[name] = value
   }
   for (const [name, value] of Object.entries(overrides ?? {})) {
     const inherited = windows ? Object.keys(env).find((key) => key.toUpperCase() === name.toUpperCase()) : name
@@ -84,7 +94,7 @@ export function startAcpProcess(config: AiAcpConfig | undefined, cwd: string) {
   const diagnostic = (error?: unknown) => {
     const message = error instanceof Error ? error.message : ''
     let detail = [failure && 'Exit: ' + failure, message, stderr.toString('utf8')].filter(Boolean).join('\n')
-    for (const value of Object.values(overrides ?? {})) {
+    for (const value of [...Object.values(overrides ?? {}), ...(proxyInjection?.secretsToRedact ?? [])]) {
       if (value) detail = detail.split(value).join('[REDACTED]')
     }
     return redactSecrets(detail).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trim().slice(-1400)

@@ -218,6 +218,11 @@ const api: GitDesktopAPI = {
   aiSaveChat: (repoPath, threads) => ipcRenderer.invoke('ai:saveChat', repoPath, threads),
   aiDeleteAssistantThread: (repoPath, threadId) => ipcRenderer.invoke('ai:deleteAssistantThread', repoPath, threadId),
 
+  networkGetProxySecretStatus: () => ipcRenderer.invoke('network:getProxySecretStatus'),
+  networkSaveProxy: (input) => ipcRenderer.invoke('network:saveProxy', input),
+  networkTestProxy: (request) => ipcRenderer.invoke('network:testProxy', request),
+  networkResolveSystemProxy: (targetUrl) => ipcRenderer.invoke('network:resolveSystemProxy', targetUrl),
+
   onAiEvent: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, event: AiTaskEvent) => listener(event)
     ipcRenderer.on('event:aiEvent', handler)

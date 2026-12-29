@@ -18,7 +18,7 @@ const ASSIGNMENT_PATTERN =
   /((?:api[_-]?key|secret|token|passw(?:or)?d|pwd|access[_-]?key|private[_-]?key|client[_-]?secret)[A-Za-z0-9_-]*["']?\s*[:=]\s*["']?)([^\s"'`,;]{6,})/gi
 
 const BEARER_PATTERN = /(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{16,}/g
-const URL_CREDENTIALS = /(\bhttps?:\/\/)[^\s/@'"<>]+@/gi
+const URL_CREDENTIALS = /(\b(?:https?|socks5h?|socks4a?):\/\/)[^\s/@'"<>]+@/gi
 
 export function redactSecrets(text: string): string {
   let out = text

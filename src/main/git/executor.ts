@@ -3,6 +3,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import type { CommandLogEntry } from '@shared/git-types'
+import type { GitProxyInjection } from '../network/proxy'
+
+const NETWORK_GIT_SUBCOMMANDS = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'submodule'])
 
 /** Marks reads started on behalf of the renderer's *active* repository (see `runForegroundRead`). */
 interface ForegroundScope {
@@ -100,7 +103,7 @@ function collapseCarriageReturns(text: string): string {
 export function redactSecrets(text: string): string {
   if (!text) return text
   return text
-    .replace(/(https?|ssh|ftp|git):\/\/[^\s/@]+@/gi, '$1://***@')
+    .replace(/(https?|ssh|ftp|git|socks5h?|socks4a?):\/\/[^\s/@]+@/gi, '$1://***@')
     .replace(/\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,})\b/g, '[REDACTED]')
     .replace(/\b(Bearer|PRIVATE-TOKEN:)\s+[A-Za-z0-9._~+/-]{12,}/gi, '$1 [REDACTED]')
 }
@@ -137,6 +140,35 @@ export class GitExecutor {
   private listeners = new Set<LogListener>()
   private readonly foregroundScope = new AsyncLocalStorage<ForegroundScope>()
   private readonly foregroundChildren = new Set<ForegroundChild>()
+  private proxyResolver?: (remoteUrls: string[]) => Promise<GitProxyInjection | null>
+
+  setProxyResolver(resolver: (remoteUrls: string[]) => Promise<GitProxyInjection | null>): void {
+    this.proxyResolver = resolver
+  }
+
+  private async readRemoteUrlsForProxy(cwd: string): Promise<string[]> {
+    try {
+      const res = await this.exec({
+        cwd,
+        args: ['remote', '-v'],
+        isWrite: false,
+        skipLog: true,
+        allowNonZeroExit: true,
+        timeoutMs: 5_000
+      })
+      if (res.exitCode !== 0 || !res.stdout) return []
+      const urls = new Set<string>()
+      for (const line of res.stdout.split(/\r?\n/)) {
+        const parts = line.trim().split(/\s+/)
+        if (parts.length >= 2 && /^https?:\/\//i.test(parts[1])) {
+          urls.add(parts[1])
+        }
+      }
+      return Array.from(urls)
+    } catch {
+      return []
+    }
+  }
 
   /**
    * Runs `task` as a foreground read of `repoPath` (the repository the renderer is showing). Any
@@ -205,6 +237,7 @@ export class GitExecutor {
     }
     const finalArgs = [...prefixArgs, ...args]
     let encodedCloneAuth = ''
+    const extraGitConfigs: Array<[string, string]> = []
     const cloneEnv: NodeJS.ProcessEnv = {}
     if (cloneAuth) {
       const url = args[2]
@@ -215,19 +248,12 @@ export class GitExecutor {
         throw new Error('Repository credentials require a clean HTTPS clone URL')
       }
       encodedCloneAuth = Buffer.from(`${cloneAuth.username}:${cloneAuth.token}`, 'utf8').toString('base64')
-      const configured = Number(process.env.GIT_CONFIG_COUNT ?? 0)
-      const offset = Number.isSafeInteger(configured) && configured >= 0 ? configured : 0
-      const config = [
+      extraGitConfigs.push(
         [`http.${url}.extraHeader`, ''],
         [`http.${url}.extraHeader`, `Authorization: Basic ${encodedCloneAuth}`],
         [`http.${url}.followRedirects`, 'false'],
         [`http.${url}.sslVerify`, 'true']
-      ]
-      config.forEach(([key, value], index) => {
-        cloneEnv[`GIT_CONFIG_KEY_${offset + index}`] = key
-        cloneEnv[`GIT_CONFIG_VALUE_${offset + index}`] = value
-      })
-      cloneEnv.GIT_CONFIG_COUNT = String(offset + config.length)
+      )
       cloneEnv.GIT_TRACE_CURL = '0'
       cloneEnv.GIT_CURL_VERBOSE = '0'
       cloneEnv.GIT_TRACE2 = '0'
@@ -236,9 +262,57 @@ export class GitExecutor {
       cloneEnv.GIT_TRACE2_CONFIG_PARAMS = ''
       cloneEnv.GIT_TRACE2_ENV_VARS = ''
     }
-    const redactCloneOutput = (text: string) => cloneAuth
-      ? text.replaceAll(cloneAuth.token, '[REDACTED]').replaceAll(encodedCloneAuth, '[REDACTED]')
-      : text
+
+    let proxyInjection: GitProxyInjection | null = null
+    if (this.proxyResolver && args.length > 0 && NETWORK_GIT_SUBCOMMANDS.has(args[0])) {
+      try {
+        const remoteUrls =
+          args[0] === 'clone'
+            ? args.filter((arg) => /^https?:\/\//i.test(arg))
+            : await this.readRemoteUrlsForProxy(cwd)
+        proxyInjection = await this.proxyResolver(remoteUrls)
+      } catch {
+        proxyInjection = null
+      }
+    }
+    if (proxyInjection?.gitConfig.length) {
+      extraGitConfigs.push(...proxyInjection.gitConfig)
+    }
+
+    const childEnv: NodeJS.ProcessEnv = { ...process.env }
+    if (proxyInjection?.env) {
+      for (const [key, value] of Object.entries(proxyInjection.env)) {
+        if (value === undefined) {
+          delete childEnv[key]
+        } else {
+          childEnv[key] = value
+        }
+      }
+    }
+    Object.assign(childEnv, cloneEnv)
+    if (extraGitConfigs.length > 0) {
+      const configured = Number(childEnv.GIT_CONFIG_COUNT ?? 0)
+      const offset = Number.isSafeInteger(configured) && configured >= 0 ? configured : 0
+      extraGitConfigs.forEach(([key, value], index) => {
+        childEnv[`GIT_CONFIG_KEY_${offset + index}`] = key
+        childEnv[`GIT_CONFIG_VALUE_${offset + index}`] = value
+      })
+      childEnv.GIT_CONFIG_COUNT = String(offset + extraGitConfigs.length)
+    }
+    childEnv.GIT_PAGER = 'cat'
+    childEnv.GIT_TERMINAL_PROMPT = '0'
+
+    const runtimeSecrets = [
+      ...(cloneAuth ? [cloneAuth.token, encodedCloneAuth] : []),
+      ...(proxyInjection?.secretsToRedact ?? [])
+    ].filter(Boolean)
+    const redactRuntimeOutput = (text: string) => {
+      let out = text
+      for (const secret of runtimeSecrets) {
+        out = out.replaceAll(secret, '[REDACTED]')
+      }
+      return out
+    }
     const displayArgs = finalArgs.map(redactSecrets)
     const displayCommand = `git ${displayArgs.map(formatArgForDisplay).join(' ')}`
     const startedAt = Date.now()
@@ -265,12 +339,7 @@ export class GitExecutor {
       const child = spawn('git', finalArgs, {
         cwd,
         windowsHide: true,
-        env: {
-          ...process.env,
-          ...cloneEnv,
-          GIT_PAGER: 'cat',
-          GIT_TERMINAL_PROMPT: '0'
-        }
+        env: childEnv
       })
 
       // Foreground reads of the active repo can be killed by a switch to another repository
@@ -313,8 +382,8 @@ export class GitExecutor {
           startedAt,
           durationMs: Date.now() - startedAt,
           exitCode: null,
-          stdout: redactSecrets(live.out.replace(/\r/g, '')),
-          stderr: redactSecrets(live.err.replace(/\r/g, '')),
+          stdout: redactSecrets(redactRuntimeOutput(live.out.replace(/\r/g, ''))),
+          stderr: redactSecrets(redactRuntimeOutput(live.err.replace(/\r/g, ''))),
           isWrite,
           status: 'running'
         })
@@ -486,8 +555,8 @@ export class GitExecutor {
         stopLive()
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
-        const stdout = redactCloneOutput(Buffer.concat(stdoutChunks).toString('utf-8'))
-        const stderr = redactCloneOutput(Buffer.concat(stderrChunks).toString('utf-8'))
+        const stdout = redactRuntimeOutput(Buffer.concat(stdoutChunks).toString('utf-8'))
+        const stderr = redactRuntimeOutput(Buffer.concat(stderrChunks).toString('utf-8'))
         const ok = exitCode === 0 || allowNonZeroExit
 
         if (!skipLog) {

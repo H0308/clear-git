@@ -8,6 +8,7 @@ import {
   type AiProviderKind
 } from '@shared/ai-types'
 import { responseEvents, responseEventHasProgress, throwOnResponseFailure } from './responses'
+import { networkFetch } from '../network/proxy'
 
 export interface AiRuntimeProvider extends AiProviderConfig {
   nativeTransport?: AiModelInfo['nativeTransport']
@@ -64,7 +65,8 @@ async function* streamOpenAi(
   const client = new OpenAI({
     // The SDK refuses an empty key; Ollama ignores it
     apiKey: apiKey || 'ollama',
-    baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined
+    baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined,
+    fetch: networkFetch
   })
   // OpenAI's own reasoning models reject `max_tokens`; most compatible servers only know `max_tokens`
   const tokenLimit =
@@ -99,7 +101,7 @@ async function* streamAnthropic(
   signal: AbortSignal,
   reportProgress?: () => void
 ): AsyncIterable<string> {
-  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config) })
+  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config), fetch: networkFetch })
   const stream = await client.messages.create(
     {
       model: config.model,
@@ -145,7 +147,7 @@ async function* streamResponses(
   signal: AbortSignal,
   reportProgress?: () => void
 ): AsyncIterable<string> {
-  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined })
+  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined, fetch: networkFetch })
   const stream = await responseEvents(client, config, request, request.messages, signal)
   for await (const event of stream) {
     throwOnResponseFailure(event)
@@ -163,7 +165,10 @@ async function* streamGemini(
 ): AsyncIterable<string> {
   const client = new GoogleGenAI({
     apiKey: apiKey ?? undefined,
-    httpOptions: config.baseUrl ? { baseUrl: config.baseUrl } : undefined
+    httpOptions: {
+      ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+      fetch: networkFetch
+    }
   })
   const stream = await client.models.generateContentStream({
     model: config.model,
@@ -263,7 +268,7 @@ export async function fetchOllamaContextLimit(
 ): Promise<number | undefined> {
   if (!model.trim()) return undefined
   try {
-    const res = await fetch(`${ollamaNativeBaseUrl(config.baseUrl)}/api/show`, {
+    const res = await networkFetch(`${ollamaNativeBaseUrl(config.baseUrl)}/api/show`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model }),
@@ -348,7 +353,7 @@ export async function listAiModels(
 ): Promise<AiModelInfo[]> {
   let models: AiModelInfo[]
   if (config.kind === 'anthropic') {
-    const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined })
+    const client = new Anthropic({ apiKey, baseURL: config.baseUrl || undefined, fetch: networkFetch })
     models = await collect(client.models.list({ limit: 100 }, { signal }), (m) => {
       const effort = m.capabilities?.effort
       const levels = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -363,7 +368,10 @@ export async function listAiModels(
   } else if (config.kind === 'gemini') {
     const client = new GoogleGenAI({
       apiKey: apiKey ?? undefined,
-      httpOptions: config.baseUrl ? { baseUrl: config.baseUrl } : undefined
+      httpOptions: {
+        ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+        fetch: networkFetch
+      }
     })
     const pager = await client.models.list({ config: { pageSize: 1000, abortSignal: signal } })
     models = await collect(pager, (m) => {
@@ -375,7 +383,8 @@ export async function listAiModels(
   } else {
     const client = new OpenAI({
       apiKey: apiKey || 'ollama',
-      baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined
+      baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined,
+      fetch: networkFetch
     })
     models = await collect(client.models.list({ signal }), compatibleModel)
   }

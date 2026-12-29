@@ -24,6 +24,7 @@ import type { AiToolDef } from '../tool-chat'
 import { AcpClient, cancelledPermission } from './client'
 import { AcpMcpBridge, type AcpMcpCall, type AcpMcpSession } from './mcp-bridge'
 import { acpRiskReasons, classifyAcpTool, isReadOnlyAcpCommand } from './policy'
+import type { AcpProxyInjection } from '../../network/proxy'
 
 const IDLE_MS = 15 * 60_000
 const DELAYED_MS = 120_000
@@ -109,7 +110,8 @@ export class AcpSessionManager {
   constructor(
     private readonly repoFs: RepoFsService,
     private readonly emit: Emit,
-    private readonly toolDefinitions: (repoPath: string, signal: AbortSignal) => Promise<AiToolDef[]>
+    private readonly toolDefinitions: (repoPath: string, signal: AbortSignal) => Promise<AiToolDef[]>,
+    private readonly resolveProxyEnv?: () => Promise<AcpProxyInjection>
   ) {}
   private readonly pending = new Map<string, PendingPermission>()
 
@@ -338,11 +340,12 @@ export class AcpSessionManager {
     entry.idle.unref()
   }
 
-  private open(provider: AiProviderConfig, repoPath: string, signal: AbortSignal): Entry {
+  private async open(provider: AiProviderConfig, repoPath: string, signal: AbortSignal): Promise<Entry> {
     const key = keyFor(provider.id, repoPath)
     const existing = this.pool.get(key)
     if (existing && !existing.client.closed && existing.signature === signature(provider)) return existing
     if (existing) void this.close(key, existing)
+    const proxyInjection = this.resolveProxyEnv ? await this.resolveProxyEnv() : undefined
     const client = new AcpClient(provider.acp, repoPath, {
       permission: (request) => this.permission(entry, request),
       read: (request) => this.read(entry, request),
@@ -354,7 +357,7 @@ export class AcpSessionManager {
       },
       update: (request) => this.update(entry, request),
       closed: () => { void this.close(key, entry) }
-    })
+    }, proxyInjection)
     const entry: Entry = { client, provider, repoPath, signature: signature(provider), initialize: client.initialize(signal), sessions: new Map() }
     this.pool.set(key, entry)
     return entry
@@ -460,11 +463,11 @@ export class AcpSessionManager {
   ) {
     signal.throwIfAborted()
     const key = keyFor(provider.id, request.repoPath)
-    let entry = this.open(provider, request.repoPath, signal)
+    let entry = await this.open(provider, request.repoPath, signal)
     while (entry.catalog) {
       await entry.catalog.catch(() => {})
       signal.throwIfAborted()
-      entry = this.open(provider, request.repoPath, signal)
+      entry = await this.open(provider, request.repoPath, signal)
     }
     if (entry.turn || entry.deleting) throw new Error('AI_ERROR:ACP_BUSY:')
     clearTimeout(entry.idle)
@@ -558,11 +561,12 @@ export class AcpSessionManager {
   }
 
   async testProvider(provider: AiProviderConfig) {
+    const proxyInjection = this.resolveProxyEnv ? await this.resolveProxyEnv() : undefined
     const client = new AcpClient(provider.acp, homedir(), {
       permission: async () => cancelledPermission,
       read: async () => { throw new Error('ACP inspection has no active conversation') },
       write: () => {}, update: () => {}, closed: () => {}
-    })
+    }, proxyInjection)
     this.checks.set(client, provider)
     try {
       const { agentInfo: info } = await client.initialize(new AbortController().signal)
@@ -579,7 +583,7 @@ export class AcpSessionManager {
   ): Promise<AiAcpSessionOptions> {
     const key = keyFor(provider.id, repoPath)
     const signal = new AbortController().signal
-    const entry = this.open(provider, repoPath, signal)
+    const entry = await this.open(provider, repoPath, signal)
     if (entry.turn || entry.catalog || entry.deleting) throw new Error('AI_ERROR:ACP_BUSY:')
     clearTimeout(entry.idle)
     const catalog = (async () => {
@@ -614,7 +618,7 @@ export class AcpSessionManager {
     const signal = new AbortController().signal
     const key = provider ? keyFor(provider.id, repoPath) : undefined
     const existing = key ? this.pool.get(key) : undefined
-    const entry = provider && (existing?.sessions.has(threadId) || sessionId) ? this.open(provider, repoPath, signal) : undefined
+    const entry = provider && (existing?.sessions.has(threadId) || sessionId) ? await this.open(provider, repoPath, signal) : undefined
     const cached = entry?.sessions.get(threadId)
     const id = sessionId ?? cached?.id
     if (!entry || !key || !id) return sessionId ? 'local' : 'none'

@@ -57,6 +57,15 @@ const settingsEntries = {
     ['onboardingRowLabel', 'onboardingRowDesc'],
     ['shortcutsTitle']
   ],
+  network: [
+    ['networkProxyModeLabel', 'networkProxyModeDesc'],
+    ['networkProxyServerTitle', 'networkProxyPasteHint'],
+    ['networkProxyAuthLabel', 'networkProxyAuthDesc'],
+    ['networkProxyBypassLabel', 'networkProxyBypassDesc'],
+    ['networkProxyApplyGitLabel', 'networkProxyApplyGitDesc'],
+    ['networkProxyApplyAcpLabel', 'networkProxyApplyAcpDesc'],
+    ['networkProxyTestTitle', 'networkProxyTestDesc']
+  ],
   storage: [
     ['storageOpenDirBtn', undefined, 'storageOverview'],
     ['storageClearAllCacheBtn', undefined, 'storageOverview'],

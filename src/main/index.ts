@@ -17,6 +17,8 @@ import { registerIpcHandlers } from './ipc/register'
 import { AiSecretStore } from './ai/secrets'
 import { AiChatStore } from './ai/chat-store'
 import { AiService } from './ai/service'
+import { NetworkProxySecretStore } from './network/secrets'
+import { NetworkProxyService } from './network/proxy'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -293,10 +295,19 @@ if (!singleInstanceLock) {
     })
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     settingsStore = new SettingsStore()
+    const networkProxyService = new NetworkProxyService(settingsStore, new NetworkProxySecretStore())
+    await networkProxyService.initialize()
+    gitExecutor.setProxyResolver((remoteUrls) => networkProxyService.resolveGitProxyEnv(remoteUrls))
     aiService = new AiService(
-      gitService, forgeService, settingsStore, new AiSecretStore(), new AiChatStore(), repoFsService
+      gitService,
+      forgeService,
+      settingsStore,
+      new AiSecretStore(),
+      new AiChatStore(),
+      repoFsService,
+      networkProxyService
     )
     const storageService = new StorageService(avatarService, aiService, updaterService)
     registerIpcHandlers(
@@ -310,6 +321,7 @@ if (!singleInstanceLock) {
       settingsStore,
       aiService,
       storageService,
+      networkProxyService,
       () => mainWindow,
       (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
     )

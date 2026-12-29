@@ -44,6 +44,8 @@ import { encodeCommitGraph } from '@shared/commit-graph-codec'
 import type { AiAssistantSelection, AiAssistantThreads, AiPermissionDecision } from '@shared/ai-types'
 import type { AiService } from '../ai/service'
 import type { StorageService } from '../storage/service'
+import type { NetworkProxyService } from '../network/proxy'
+import type { NetworkProxySaveInput, NetworkProxyTestRequest } from '@shared/network-types'
 
 async function wrapIpc<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
   try {
@@ -190,6 +192,7 @@ export function registerIpcHandlers(
   settingsStore: SettingsStore,
   aiService: AiService,
   storageService: StorageService,
+  networkProxyService: NetworkProxyService,
   getMainWindow: () => BrowserWindow | null,
   onAppearanceUpdated?: (settings: AppSettings) => void
 ): void {
@@ -913,5 +916,22 @@ export function registerIpcHandlers(
   })
   ipcMain.handle('ai:respondPermission', (_e, taskId: string, requestId: string, decision: AiPermissionDecision) =>
     wrapIpc(async () => aiService.respondPermission(taskId, requestId, decision))
+  )
+
+  // Network proxy
+  ipcMain.handle('network:getProxySecretStatus', () => networkProxyService.getSecretStatus())
+  ipcMain.handle('network:saveProxy', (_e, input: NetworkProxySaveInput) =>
+    wrapIpc(async () => {
+      const result = await networkProxyService.saveConfig(input)
+      // Recycle running ACP child processes so the next turn inherits the updated proxy env.
+      void aiService.disposeAcp()
+      return result
+    })
+  )
+  ipcMain.handle('network:testProxy', (_e, request: NetworkProxyTestRequest) =>
+    wrapIpc(() => networkProxyService.testProxy(request))
+  )
+  ipcMain.handle('network:resolveSystemProxy', (_e, targetUrl?: string) =>
+    wrapIpc(() => networkProxyService.resolveSystemProxyStatus(targetUrl))
   )
 }

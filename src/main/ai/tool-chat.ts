@@ -12,6 +12,7 @@ import {
   type AiRuntimeProvider
 } from './providers'
 import { responseEvents, responseEventHasProgress, throwOnResponseFailure } from './responses'
+import { networkFetch } from '../network/proxy'
 
 export interface AiToolDef {
   name: string
@@ -141,7 +142,8 @@ function openAiSession(
 ): AiToolSession {
   const client = new OpenAI({
     apiKey: apiKey || 'ollama',
-    baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined
+    baseURL: config.baseUrl || AI_PROVIDER_DEFAULT_BASE_URL[config.kind] || undefined,
+    fetch: networkFetch
   })
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     { role: 'system', content: request.system },
@@ -280,7 +282,7 @@ function responsesSession(
   apiKey: string | null,
   request: AiToolChatRequest
 ): AiToolSession {
-  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined })
+  const client = new OpenAI({ apiKey: apiKey ?? undefined, baseURL: config.baseUrl || undefined, fetch: networkFetch })
   const input: OpenAI.Responses.ResponseInput = request.messages.map((message) => ({ ...message }))
   const tools: OpenAI.Responses.FunctionTool[] = request.tools.map((tool) => ({
     type: 'function',
@@ -372,7 +374,7 @@ function anthropicSession(
   apiKey: string | null,
   request: AiToolChatRequest
 ): AiToolSession {
-  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config) })
+  const client = new Anthropic({ apiKey, baseURL: anthropicBaseUrl(config), fetch: networkFetch })
   const messages: Anthropic.MessageParam[] = request.messages.map((m) => ({
     role: m.role,
     content: m.content
@@ -475,7 +477,10 @@ function geminiSession(
 ): AiToolSession {
   const client = new GoogleGenAI({
     apiKey: apiKey ?? undefined,
-    httpOptions: config.baseUrl ? { baseUrl: config.baseUrl } : undefined
+    httpOptions: {
+      ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+      fetch: networkFetch
+    }
   })
   const contents: Content[] = request.messages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',

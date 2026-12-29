@@ -47,6 +47,14 @@ import type {
 import type { AppRuntimeInfo, UpdateStateSnapshot } from './updater-types'
 import type { StorageCategoryId, StorageClearResult, StorageSummary } from './storage-types'
 import type {
+  NetworkProxySaveInput,
+  NetworkProxySaveResult,
+  NetworkProxySecretStatus,
+  NetworkProxyTestRequest,
+  NetworkProxyTestResult,
+  NetworkSystemProxyStatus
+} from './network-types'
+import type {
   ForgeAuthTestResult,
   ForgeCiJobLog,
   ForgeCiListQuery,
@@ -406,6 +414,12 @@ export interface GitDesktopAPI {
   /** Empty `messages` clears the conversation */
   aiSaveChat: (repoPath: string, threads: AiAssistantThreads) => Promise<IpcResult>
   aiDeleteAssistantThread: (repoPath: string, threadId: string) => Promise<IpcResult<'none' | 'local' | 'synced'>>
+
+  // Network proxy (proxy password stays in main process encrypted via safeStorage)
+  networkGetProxySecretStatus: () => Promise<NetworkProxySecretStatus>
+  networkSaveProxy: (input: NetworkProxySaveInput) => Promise<IpcResult<NetworkProxySaveResult>>
+  networkTestProxy: (request: NetworkProxyTestRequest) => Promise<IpcResult<NetworkProxyTestResult>>
+  networkResolveSystemProxy: (targetUrl?: string) => Promise<IpcResult<NetworkSystemProxyStatus>>
 
   // Push events from main process
   onAiEvent: (listener: (event: AiTaskEvent) => void) => () => void
