@@ -26,6 +26,11 @@ import { NetworkProxyService } from './network/proxy'
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let isQuitting = false
+let hasWindowUnsavedState = false
+let forceCloseConfirmed = false
+let pendingQuitAfterCloseConfirm = false
+let pendingInstallUpdateAfterCloseConfirm = false
+let renderProcessCrashed = false
 let aiService: AiService | undefined
 let acpShutdownStarted = false
 let acpShutdownFinished = false
@@ -149,7 +154,6 @@ function syncTray(settings: AppSettings): void {
       {
         label: isEn ? 'Quit ClearGit' : '退出 ClearGit',
         click: () => {
-          isQuitting = true
           app.quit()
         }
       }
@@ -244,10 +248,28 @@ function createMainWindow(): void {
       void aiService?.disposeAcp()
       syncTray(settingsStore.get())
       mainWindow?.hide()
+      return
+    }
+    if (
+      hasWindowUnsavedState &&
+      !forceCloseConfirmed &&
+      !renderProcessCrashed &&
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isDestroyed()
+    ) {
+      event.preventDefault()
+      showAndFocusMainWindow()
+      mainWindow.webContents.send('event:requestWindowClose')
     }
   })
 
   mainWindow.webContents.on('render-process-gone', () => {
+    renderProcessCrashed = true
+    hasWindowUnsavedState = false
+    forceCloseConfirmed = false
+    pendingQuitAfterCloseConfirm = false
+    pendingInstallUpdateAfterCloseConfirm = false
     void aiService?.disposeAcp()
   })
 
@@ -257,6 +279,10 @@ function createMainWindow(): void {
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
+    renderProcessCrashed = false
+    hasWindowUnsavedState = false
+    forceCloseConfirmed = false
+    pendingQuitAfterCloseConfirm = false
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
       mainWindow.webContents.setZoomFactor(clampZoomFactor(settingsStore?.get().zoomFactor))
     }
@@ -308,8 +334,23 @@ if (!singleInstanceLock) {
   })
   const updaterService = new UpdaterService({
     onBeforeInstall: () => {
+      if (
+        hasWindowUnsavedState &&
+        !forceCloseConfirmed &&
+        !renderProcessCrashed &&
+        mainWindow &&
+        !mainWindow.isDestroyed() &&
+        !mainWindow.webContents.isDestroyed()
+      ) {
+        pendingQuitAfterCloseConfirm = true
+        pendingInstallUpdateAfterCloseConfirm = true
+        showAndFocusMainWindow()
+        mainWindow.webContents.send('event:requestWindowClose')
+        return false
+      }
       isQuitting = true
       destroyTray()
+      return true
     }
   })
 
@@ -318,6 +359,20 @@ if (!singleInstanceLock) {
   })
 
   app.on('before-quit', (event) => {
+    if (
+      hasWindowUnsavedState &&
+      !forceCloseConfirmed &&
+      !renderProcessCrashed &&
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isDestroyed()
+    ) {
+      event.preventDefault()
+      pendingQuitAfterCloseConfirm = true
+      showAndFocusMainWindow()
+      mainWindow.webContents.send('event:requestWindowClose')
+      return
+    }
     isQuitting = true
     destroyTray()
     if (!aiService?.needsAcpShutdown() || acpShutdownFinished) return
@@ -371,7 +426,33 @@ if (!singleInstanceLock) {
       storageService,
       networkProxyService,
       () => mainWindow,
-      (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings)
+      (nextSettings) => applyWindowBackdrop(mainWindow, nextSettings),
+      {
+        setUnsavedState: (hasUnsaved) => {
+          hasWindowUnsavedState = hasUnsaved
+          if (!hasUnsaved) forceCloseConfirmed = false
+        },
+        confirmClose: () => {
+          forceCloseConfirmed = true
+          hasWindowUnsavedState = false
+          const shouldInstallUpdate = pendingInstallUpdateAfterCloseConfirm
+          const shouldQuit = pendingQuitAfterCloseConfirm
+          pendingInstallUpdateAfterCloseConfirm = false
+          pendingQuitAfterCloseConfirm = false
+          if (shouldInstallUpdate) {
+            updaterService.installUpdate()
+          } else if (shouldQuit) {
+            isQuitting = true
+            app.quit()
+          } else {
+            mainWindow?.close()
+          }
+        },
+        cancelClose: () => {
+          pendingQuitAfterCloseConfirm = false
+          pendingInstallUpdateAfterCloseConfirm = false
+        }
+      }
     )
     createMainWindow()
     syncTray(settingsStore.get())

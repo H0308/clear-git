@@ -597,19 +597,35 @@ export function ToastContainer() {
             {toast.detail && (
               <div className="mt-1 text-2xs text-fg-secondary leading-relaxed">{toast.detail}</div>
             )}
-            {toast.showLogAction && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBottomDrawerTab('logs')
-                  setLogDrawerOpen(true)
-                  dismissToast(toast.id)
-                }}
-                className="mt-2 inline-flex items-center gap-1 text-2xs font-medium text-accent hover:underline"
-              >
-                <Terminal className="h-3 w-3" />
-                {t.statusbar.viewLog}
-              </button>
+            {(toast.showLogAction || toast.action) && (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {toast.action && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toast.action?.onClick()
+                      dismissToast(toast.id)
+                    }}
+                    className="inline-flex items-center gap-1 text-2xs font-medium text-status-deleted hover:underline"
+                  >
+                    {toast.action.label}
+                  </button>
+                )}
+                {toast.showLogAction && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBottomDrawerTab('logs')
+                      setLogDrawerOpen(true)
+                      dismissToast(toast.id)
+                    }}
+                    className="inline-flex items-center gap-1 text-2xs font-medium text-accent hover:underline"
+                  >
+                    <Terminal className="h-3 w-3" />
+                    {t.statusbar.viewLog}
+                  </button>
+                )}
+              </div>
             )}
           </div>
           <button

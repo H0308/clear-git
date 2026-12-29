@@ -45,6 +45,9 @@ const settingsEntries = {
     ['gitUserName'],
     ['gitUserEmail'],
     ['autoFetchLabel', 'autoFetchDesc'],
+    ['pullStrategyLabel', 'pullStrategyDesc'],
+    ['pullAutoStashLabel', 'pullAutoStashDesc'],
+    ['fetchPruneLabel', 'fetchPruneDesc'],
     ['historyLimitLabel'],
     ['defaultBranchLabel'],
     ['repoScanDepthLabel', 'repoScanDepthDesc']

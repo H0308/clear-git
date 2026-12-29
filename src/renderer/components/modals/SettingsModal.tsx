@@ -1635,6 +1635,53 @@ export function SettingsModal() {
                     </div>
                   </div>
 
+                  <div data-setting="pullStrategyLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                    <div>
+                      <div className="text-xs font-medium text-fg-primary">
+                        {t.settings.pullStrategyLabel}
+                      </div>
+                      <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.pullStrategyDesc}</p>
+                    </div>
+                    <div className="w-[195px] shrink-0">
+                      <AppSelect
+                        value={settings.pullStrategy ?? 'default'}
+                        options={[
+                          { value: 'default', label: t.settings.pullStrategyDefault },
+                          { value: 'ff-only', label: t.settings.pullStrategyFfOnly },
+                          { value: 'merge', label: t.settings.pullStrategyMerge },
+                          { value: 'rebase', label: t.settings.pullStrategyRebase }
+                        ]}
+                        onChange={(val) => void updateSettings({ pullStrategy: val })}
+                      />
+                    </div>
+                  </div>
+
+                  <div data-setting="pullAutoStashLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                    <div>
+                      <div className="text-xs font-medium text-fg-primary">
+                        {t.settings.pullAutoStashLabel}
+                      </div>
+                      <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.pullAutoStashDesc}</p>
+                    </div>
+                    <AppSwitch
+                      checked={Boolean(settings.pullAutoStash)}
+                      onCheckedChange={(checked) => void updateSettings({ pullAutoStash: checked })}
+                    />
+                  </div>
+
+                  <div data-setting="fetchPruneLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                    <div>
+                      <div className="text-xs font-medium text-fg-primary">
+                        {t.settings.fetchPruneLabel}
+                      </div>
+                      <p className="mt-0.5 text-2xs text-fg-muted">{t.settings.fetchPruneDesc}</p>
+                    </div>
+                    <AppSwitch
+                      checked={settings.fetchPrune !== false}
+                      onCheckedChange={(checked) => void updateSettings({ fetchPrune: checked })}
+                    />
+                  </div>
+
                   <div data-setting="historyLimitLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.historyLimitLabel}

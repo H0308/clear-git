@@ -8,6 +8,37 @@ export type FileStatusKind =
   | 'unmerged'
   | 'typechange'
 
+export type TextEncodingKind = 'utf-8' | 'utf-8-bom' | 'non-utf8'
+
+export interface FetchOptions {
+  prune?: boolean
+}
+
+export interface PullOptions {
+  strategy?: import('./settings-types').PullStrategy
+  autoStash?: boolean
+}
+
+export interface IndexLockInfo {
+  exists: boolean
+  lockPath: string
+  sizeBytes?: number
+  mtimeMs?: number
+  ageMs?: number
+  hasActiveWriteTasks: boolean
+}
+
+export interface ConflictMarkerCheckResult {
+  markerCount: number
+  skipped?: 'missing' | 'binary' | 'too-large'
+}
+
+export interface SubmoduleDirtyState {
+  commitChanged: boolean
+  trackedModified: boolean
+  untrackedPresent: boolean
+}
+
 export interface FileChange {
   path: string
   oldPath?: string
@@ -15,6 +46,8 @@ export interface FileChange {
   staged: boolean
   indexCode: string
   worktreeCode: string
+  isSubmodule?: boolean
+  submoduleDirty?: SubmoduleDirtyState
 }
 
 export interface RepoStatus {
@@ -128,6 +161,7 @@ export type ConflictKind =
   | 'modify-delete'
   | 'binary'
   | 'too-large'
+  | 'unsupported-encoding'
   | 'not-unmerged'
 
 export interface ConflictFileContext {
@@ -148,6 +182,8 @@ export interface ConflictFileContext {
   theirsLabel: string
   isRebasing: boolean
   sizeBytes?: number
+  encoding?: TextEncodingKind
+  displayEncoding?: string
 }
 
 export interface SaveConflictResolutionOptions {
@@ -467,4 +503,6 @@ export interface RepoFileContent {
   content?: string
   lineCount?: number
   mtimeMs: number
+  encoding?: TextEncodingKind
+  displayEncoding?: string
 }

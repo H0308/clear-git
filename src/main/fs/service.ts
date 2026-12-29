@@ -3,6 +3,7 @@ import { lstat, mkdir, open, readdir, readFile, rename, stat, writeFile } from '
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { RepoFileContent, RepoFsEntry } from '@shared/git-types'
 import { detectLanguage, getImageMime, isImageFile } from '../git/parsers/diff'
+import { decodeTextBuffer, detectTextEncoding, encodeTextForDisk, looksBinaryBuffer } from './encoding'
 import { resolveSafeRepoPath } from './path-guard'
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024 // 2 MB
@@ -56,14 +57,6 @@ function resolveSafePath(repoPath: string, relPath = '', allowRoot = true): stri
     allowGitDir: false,
     followFinalSymlink: true
   })
-}
-
-function looksBinary(buf: Buffer): boolean {
-  const checkLen = Math.min(buf.length, 8192)
-  for (let i = 0; i < checkLen; i += 1) {
-    if (buf[i] === 0) return true
-  }
-  return false
 }
 
 const WINDOWS_INVALID_NAME_RE = /[<>:"/\\|?*\x00-\x1f]/
@@ -256,7 +249,7 @@ export class RepoFsService {
       const mime = getImageMime(name)
       const imageDataUrl = `data:${mime};base64,${buf.toString('base64')}`
       if (isSvg && size <= MAX_TEXT_BYTES) {
-        const content = buf.toString('utf-8')
+        const decoded = decodeTextBuffer(buf)
         return {
           relPath: cleanRel,
           name,
@@ -266,9 +259,11 @@ export class RepoFsService {
           isImage: true,
           isLarge: false,
           imageDataUrl,
-          content,
-          lineCount: content.split(/\r?\n/).length,
-          mtimeMs
+          content: decoded.text,
+          lineCount: decoded.text.split(/\r?\n/).length,
+          mtimeMs,
+          encoding: decoded.encoding,
+          displayEncoding: decoded.displayEncoding
         }
       }
       return {
@@ -298,7 +293,7 @@ export class RepoFsService {
     }
 
     const buf = await readFile(absPath)
-    if (looksBinary(buf)) {
+    if (looksBinaryBuffer(buf)) {
       return {
         relPath: cleanRel,
         name,
@@ -311,7 +306,7 @@ export class RepoFsService {
       }
     }
 
-    const content = buf.toString('utf-8')
+    const decoded = decodeTextBuffer(buf)
     return {
       relPath: cleanRel,
       name,
@@ -320,9 +315,11 @@ export class RepoFsService {
       isBinary: false,
       isImage: false,
       isLarge: false,
-      content,
-      lineCount: content.length === 0 ? 0 : content.split(/\r?\n/).length,
-      mtimeMs
+      content: decoded.text,
+      lineCount: decoded.text.length === 0 ? 0 : decoded.text.split(/\r?\n/).length,
+      mtimeMs,
+      encoding: decoded.encoding,
+      displayEncoding: decoded.displayEncoding
     }
   }
 
@@ -357,7 +354,32 @@ export class RepoFsService {
       }
     }
 
-    await writeFile(absPath, content, 'utf-8')
+    let targetEncoding: 'utf-8' | 'utf-8-bom' = 'utf-8'
+    try {
+      const existingBuf = await readFile(absPath)
+      if (existingBuf.length > 0) {
+        if (looksBinaryBuffer(existingBuf)) {
+          throw new Error(`FS_UNSUPPORTED_ENCODING:${basename(absPath)}`)
+        }
+        const detected = detectTextEncoding(existingBuf)
+        if (detected === 'non-utf8') {
+          throw new Error(`FS_UNSUPPORTED_ENCODING:${basename(absPath)}`)
+        }
+        if (detected === 'utf-8-bom') {
+          targetEncoding = 'utf-8-bom'
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('FS_UNSUPPORTED_ENCODING:')) {
+        throw err
+      }
+      const code = (err as NodeJS.ErrnoException)?.code
+      if (code !== 'ENOENT') {
+        throw err
+      }
+    }
+
+    await writeFile(absPath, encodeTextForDisk(content, targetEncoding))
     const info = await stat(absPath)
     return {
       size: info.size,

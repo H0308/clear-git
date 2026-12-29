@@ -15,6 +15,7 @@ export type RepoNavPosition = 'sidebar' | 'tabs'
 export type LocaleCode = 'zh-CN' | 'en-US'
 export type DiffViewMode = 'split' | 'unified'
 export type CommitActionMode = 'commit' | 'commit-push'
+export type PullStrategy = 'default' | 'ff-only' | 'merge' | 'rebase'
 export type UiFontPreset = 'system' | 'pingfang' | 'yahei' | 'rounded' | 'custom'
 export type MonoFontPreset = 'jetbrains' | 'cascadia' | 'fira' | 'consolas' | 'custom'
 export type TerminalPreference =
@@ -124,6 +125,9 @@ export interface AppSettings {
   defaultCommitAction: CommitActionMode
   historyLimit: number
   autoFetchMinutes: number
+  pullStrategy: PullStrategy
+  pullAutoStash: boolean
+  fetchPrune: boolean
   defaultInitBranch: string
   repoScanDepth: number
   /** Legacy plaintext forge tokens kept only for one-time migration into safeStorage */
@@ -195,6 +199,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultCommitAction: 'commit',
   historyLimit: 400,
   autoFetchMinutes: 0,
+  pullStrategy: 'default',
+  pullAutoStash: false,
+  fetchPrune: true,
   defaultInitBranch: 'main',
   repoScanDepth: 2,
   forgeTokens: {

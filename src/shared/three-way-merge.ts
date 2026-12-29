@@ -271,7 +271,7 @@ export function countRemainingConflictMarkers(text: string): number {
   const normalized = normalizeLineEndings(text)
   const dangling = normalized
     .split('\n')
-    .filter((line) => /^(?:<{7}|={7}|>{7})(?:\s|$)/.test(line)).length
+    .filter((line) => /^(?:<{7}|={7}|\|{7}|>{7})(?:\s|$)/.test(line)).length
   return dangling > 0 ? 1 : 0
 }
 

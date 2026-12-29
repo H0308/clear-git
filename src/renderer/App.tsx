@@ -24,6 +24,7 @@ import { Button, ToastContainer } from '@renderer/components/ui/primitives'
 import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { applyAppearanceToDocument } from '@renderer/utils/appearance'
+import { confirmIfWorkspaceUnsaved, hasWorkspaceUnsavedChanges } from '@renderer/utils/unsavedGuard'
 import { cn } from '@renderer/utils/cn'
 
 const ASSISTANT_MIN_WIDTH = 260
@@ -87,6 +88,7 @@ export function App() {
   const sidebarOuterRef = useRef<HTMLDivElement>(null)
   const sidebarInnerRef = useRef<HTMLDivElement>(null)
   const notifiedVersionRef = useRef<string | null>(null)
+  const windowCloseConfirmPendingRef = useRef(false)
 
   const [assistantWidth, setAssistantWidth] = useState(360)
   const [draggingAssistant, setDraggingAssistant] = useState(false)
@@ -312,11 +314,39 @@ export function App() {
       })
     }
 
+    let unsubCloseRequest: (() => void) | undefined
+    if (typeof window.gitDesktop.onRequestWindowClose === 'function') {
+      unsubCloseRequest = window.gitDesktop.onRequestWindowClose(() => {
+        if (windowCloseConfirmPendingRef.current) return
+        const currentRepo = useAppStore.getState().settings.activeRepoPath
+        if (hasWorkspaceUnsavedChanges(currentRepo)) {
+          windowCloseConfirmPendingRef.current = true
+          confirmIfWorkspaceUnsaved(
+            currentRepo,
+            () => {
+              windowCloseConfirmPendingRef.current = false
+              void window.gitDesktop.confirmWindowClose()
+            },
+            {
+              isWindowClose: true,
+              onCancel: () => {
+                windowCloseConfirmPendingRef.current = false
+                void window.gitDesktop.cancelWindowClose()
+              }
+            }
+          )
+        } else {
+          void window.gitDesktop.confirmWindowClose()
+        }
+      })
+    }
+
     return () => {
       unsubLog()
       unsubTask()
       unsubRepo()
       unsubUpdate?.()
+      unsubCloseRequest?.()
     }
   }, [initApp, upsertCommandLog, setTaskStatus, setUpdateState, pushToast, refreshActiveRepo, t, fmt])
 
@@ -338,7 +368,9 @@ export function App() {
       if (!state.settings.activeRepoPath) return
       if ((state.taskStatus?.activeWriteTasks ?? 0) > 0) return
       if ((state.refs?.remotes.length ?? 0) === 0) return
-      const res = await window.gitDesktop.fetch(state.settings.activeRepoPath)
+      const res = await window.gitDesktop.fetch(state.settings.activeRepoPath, undefined, {
+        prune: false
+      })
       if (res.ok) {
         await state.refreshActiveRepo(['status', 'refs', 'history'])
       }

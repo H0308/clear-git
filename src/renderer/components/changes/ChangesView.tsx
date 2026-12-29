@@ -39,6 +39,7 @@ import { FileTypeIcon } from '@renderer/components/ui/FileTypeIcon'
 import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { ThreeWayMergeEditor } from '@renderer/components/diff/ThreeWayMergeEditor'
+import { getUnsavedWarningForGitAction } from '@renderer/utils/unsavedGuard'
 import { cn, splitFilePath } from '@renderer/utils/cn'
 import { MAX_COMMIT_BODY_LEN, MAX_COMMIT_SUMMARY_LEN, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
 import { parseCommitMessage, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
@@ -184,6 +185,11 @@ function VirtualFileList({
                 <span data-tooltip-truncated={file.path} className="truncate font-medium text-fg-primary">
                   {name}
                 </span>
+                {file.isSubmodule && (
+                  <span className="shrink-0 rounded bg-bg-active px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none text-fg-muted">
+                    {t.changes.submoduleBadge}
+                  </span>
+                )}
                 {dir && (
                   <span data-tooltip-truncated={file.path} className="truncate text-2xs text-fg-muted flex-1">
                     {dir}
@@ -815,6 +821,8 @@ export function ChangesView() {
   const openConfirm = useAppStore((s) => s.openConfirm)
   const clearDiffLineSelection = useAppStore((s) => s.clearDiffLineSelection)
   const openFileHistory = useAppStore((s) => s.openFileHistory)
+  const addRepository = useAppStore((s) => s.addRepository)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
 
   const unstagedAll = useMemo(() => {
     if (!status) return []
@@ -843,10 +851,27 @@ export function ChangesView() {
     : null
 
   const handleStageFile = async (file: FileChange) => {
-    const res = await window.gitDesktop.stageFiles(repoPath, [file.path])
-    if (handleGitResult(res)) {
-      await refreshActiveRepo(['status'])
+    const doStage = async () => {
+      const res = await window.gitDesktop.stageFiles(repoPath, [file.path])
+      if (handleGitResult(res)) {
+        await refreshActiveRepo(['status'])
+      }
     }
+    if (file.status === 'unmerged' && typeof window.gitDesktop.checkConflictMarkers === 'function') {
+      const checkRes = await window.gitDesktop.checkConflictMarkers(repoPath, file.path)
+      const markerCount = checkRes.ok ? (checkRes.data?.markerCount ?? 0) : 0
+      if (markerCount > 0) {
+        openConfirm({
+          title: t.merge.remainingMarkersTitle,
+          description: fmt(t.merge.remainingMarkersDesc, { count: markerCount }),
+          confirmLabel: t.merge.stageAnyway,
+          danger: true,
+          onConfirm: doStage
+        })
+        return
+      }
+    }
+    await doStage()
   }
 
   const handleUnstageFile = async (file: FileChange) => {
@@ -874,44 +899,111 @@ export function ChangesView() {
   }
 
   const handleDiscardFile = (file: FileChange) => {
+    if (
+      file.isSubmodule &&
+      (file.submoduleDirty?.trackedModified || file.submoduleDirty?.untrackedPresent)
+    ) {
+      const subAbsPath = `${repoPath.replace(/[/\\]+$/, '')}${repoPath.includes('\\') ? '\\' : '/'}${file.path.replace(/[/\\]+/g, repoPath.includes('\\') ? '\\' : '/')}`
+      openConfirm({
+        title: t.changes.submoduleDirtyDiscardTitle,
+        description: fmt(t.changes.submoduleDirtyDiscardDesc, { path: file.path }),
+        confirmLabel: t.changes.submoduleOpenStandalone,
+        onConfirm: async () => {
+          await addRepository(subAbsPath)
+        }
+      })
+      return
+    }
     const isUntracked = file.status === 'untracked'
+    const baseDesc = fmt(
+      isUntracked ? t.modals.discardUntrackedDesc : t.modals.discardFileDesc,
+      { path: file.path }
+    )
+    const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [file.path])
     openConfirm({
       title: t.modals.discardFileTitle,
-      description: fmt(
-        isUntracked ? t.modals.discardUntrackedDesc : t.modals.discardFileDesc,
-        { path: file.path }
-      ),
+      description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
       danger: true,
       onConfirm: async () => {
         const res = await window.gitDesktop.discardFiles(repoPath, [
           { path: file.path, untracked: isUntracked }
         ])
         if (handleGitResult(res)) {
+          notifyDiskOverwrite(repoPath, [file.path])
           await refreshActiveRepo(['status'])
         }
       }
     })
   }
 
-  const handleResolveConflict = async (
+  const handleResolveConflict = (
     file: FileChange,
     strategy: ConflictResolutionStrategy
   ) => {
-    const res = await window.gitDesktop.resolveConflict(repoPath, file.path, strategy)
-    if (handleGitResult(res, fmt(t.toast.conflictResolved, { path: file.path }))) {
-      await refreshActiveRepo(['status'])
-    }
+    const isRebasing = Boolean(status.isRebasing)
+    const sideLabel =
+      strategy === 'ours'
+        ? isRebasing
+          ? t.changes.useOursRebase
+          : t.changes.useOurs
+        : isRebasing
+          ? t.changes.useTheirsRebase
+          : t.changes.useTheirs
+    const willDelete =
+      (strategy === 'ours' &&
+        (file.indexCode === 'D' || (file.worktreeCode === 'A' && file.indexCode === 'U'))) ||
+      (strategy === 'theirs' &&
+        (file.worktreeCode === 'D' || (file.indexCode === 'A' && file.worktreeCode === 'U')))
+    const baseDesc = willDelete
+      ? fmt(t.merge.quickResolveDeleteConfirmDesc, { path: file.path, side: sideLabel })
+      : fmt(t.merge.quickResolveOverwriteConfirmDesc, { path: file.path, side: sideLabel })
+    const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [file.path])
+
+    openConfirm({
+      title: t.merge.quickResolveConfirmTitle,
+      description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
+      confirmLabel: t.modals.execute,
+      danger: true,
+      onConfirm: async () => {
+        const res = await window.gitDesktop.resolveConflict(repoPath, file.path, strategy)
+        if (handleGitResult(res, fmt(t.toast.conflictResolved, { path: file.path }))) {
+          notifyDiskOverwrite(repoPath, [file.path])
+          await refreshActiveRepo(['status'])
+        }
+      }
+    })
   }
 
   const handleStashSingleFile = async (file: FileChange) => {
-    const res = await window.gitDesktop.stashPush(repoPath, {
-      message: `Stash ${file.path}`,
-      includeUntracked: file.status === 'untracked',
-      paths: [file.path]
-    })
-    if (handleGitResult(res, t.toast.stashCreated)) {
-      await refreshActiveRepo(['status', 'refs', 'stashes'])
+    const runStash = async () => {
+      const res = await window.gitDesktop.stashPush(repoPath, {
+        message: `Stash ${file.path}`,
+        includeUntracked: file.status === 'untracked',
+        paths: [file.path]
+      })
+      if (handleGitResult(res, t.toast.stashCreated)) {
+        notifyDiskOverwrite(repoPath, [file.path])
+        await refreshActiveRepo(['status', 'refs', 'stashes'])
+      }
     }
+    const hasMixedStaged =
+      (file.indexCode !== '.' && file.indexCode !== '?') ||
+      status.staged.some((f) => f.path === file.path)
+    const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [file.path])
+    if (hasMixedStaged || unsavedWarn) {
+      const parts: string[] = []
+      if (hasMixedStaged) parts.push(fmt(t.changes.stashMixedWarningDesc, { path: file.path }))
+      if (unsavedWarn) parts.push(unsavedWarn)
+      openConfirm({
+        title: t.changes.stashMixedWarningTitle,
+        description: parts.join('\n\n'),
+        confirmLabel: t.modals.execute,
+        danger: true,
+        onConfirm: runStash
+      })
+      return
+    }
+    await runStash()
   }
 
   const handleAddToGitignore = async (pattern: string, exactPath?: boolean) => {
@@ -925,6 +1017,9 @@ export function ChangesView() {
     const run = async () => {
       const res = await window.gitDesktop.workflowControl(repoPath, action)
       if (handleGitResult(res, t.toast.workflowDone)) {
+        if (action.endsWith('-abort') || action === 'rebase-skip') {
+          notifyDiskOverwrite(repoPath, 'all')
+        }
         await refreshActiveRepo(['status', 'refs', 'history'])
       } else {
         await refreshActiveRepo(['status'])
@@ -934,11 +1029,16 @@ export function ChangesView() {
       void run()
       return
     }
+    const baseDesc = action === 'rebase-skip'
+      ? t.modals.skipRebaseDesc
+      : fmt(t.modals.abortWorkflowDesc, { action: label })
+    const unsavedWarn =
+      action.endsWith('-abort') || action === 'rebase-skip'
+        ? getUnsavedWarningForGitAction(repoPath, 'all')
+        : null
     openConfirm({
       title: action === 'rebase-skip' ? t.modals.skipRebaseTitle : t.modals.abortWorkflowTitle,
-      description: action === 'rebase-skip'
-        ? t.modals.skipRebaseDesc
-        : fmt(t.modals.abortWorkflowDesc, { action: label }),
+      description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
       danger: true,
       onConfirm: run
     })
@@ -958,15 +1058,18 @@ export function ChangesView() {
         expectedDiffHash: activeDiff?.rawDiffHash
       })
       if (handleGitResult(res)) {
+        if (action === 'discard') notifyDiskOverwrite(repoPath, [selectedChange.path])
         clearDiffLineSelection()
       }
       await refreshActiveRepo(['status'])
     }
 
     if (action === 'discard') {
+      const baseDesc = fmt(t.modals.discardHunkDesc, { path: selectedChange.path })
+      const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [selectedChange.path])
       openConfirm({
         title: t.modals.discardHunkTitle,
-        description: fmt(t.modals.discardHunkDesc, { path: selectedChange.path }),
+        description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
         danger: true,
         onConfirm: run
       })
@@ -992,15 +1095,18 @@ export function ChangesView() {
         expectedDiffHash: activeDiff?.rawDiffHash
       })
       if (handleGitResult(res)) {
+        if (action === 'discard') notifyDiskOverwrite(repoPath, [selectedChange.path])
         clearDiffLineSelection()
       }
       await refreshActiveRepo(['status'])
     }
 
     if (action === 'discard') {
+      const baseDesc = fmt(t.modals.discardHunkDesc, { path: selectedChange.path })
+      const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [selectedChange.path])
       openConfirm({
         title: t.modals.discardHunkTitle,
-        description: fmt(t.modals.discardHunkDesc, { path: selectedChange.path }),
+        description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
         danger: true,
         onConfirm: run
       })

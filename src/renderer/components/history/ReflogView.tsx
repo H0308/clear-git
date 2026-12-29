@@ -16,6 +16,7 @@ import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { formatRelativeTime } from '@renderer/i18n'
 import { Button } from '@renderer/components/ui/primitives'
+import { getUnsavedWarningForGitAction } from '@renderer/utils/unsavedGuard'
 import { cn } from '@renderer/utils/cn'
 
 function actionBadgeStyle(action: string): string {
@@ -43,6 +44,7 @@ export function ReflogView() {
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const pushToast = useAppStore((s) => s.pushToast)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
 
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -72,13 +74,16 @@ export function ReflogView() {
         : mode === 'mixed'
           ? t.modals.resetMixedDesc
           : t.modals.resetHardDesc
+    const baseDesc = fmt(descTemplate, { hash: entry.shortHash, subject: entry.subject || entry.action })
+    const unsavedWarn = mode === 'hard' ? getUnsavedWarningForGitAction(repoPath, 'all') : null
     openConfirm({
       title,
-      description: fmt(descTemplate, { hash: entry.shortHash, subject: entry.subject || entry.action }),
+      description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
       danger: mode === 'hard',
       onConfirm: async () => {
         const res = await window.gitDesktop.resetToCommit(repoPath, entry.hash, mode)
         if (handleGitResult(res, fmt(t.toast.resetSuccess, { hash: entry.shortHash }))) {
+          if (mode === 'hard') notifyDiskOverwrite(repoPath, 'all')
           await refreshActiveRepo(['status', 'refs', 'history'])
           await loadReflog()
         }

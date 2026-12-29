@@ -29,10 +29,12 @@ export interface GitExecOptions {
   cwd: string
   args: string[]
   isWrite?: boolean
-  stdin?: string
+  stdin?: string | Buffer
+  captureRawStdout?: boolean
   allowNonZeroExit?: boolean
   maxOutputBytes?: number
   timeoutMs?: number
+  maxTimeoutMs?: number
   skipLog?: boolean
   cloneAuth?: GitCloneAuth
 }
@@ -40,6 +42,7 @@ export interface GitExecOptions {
 export interface GitExecResult {
   stdout: string
   stderr: string
+  rawStdout?: Buffer
   stdoutTruncated: boolean
   stderrTruncated: boolean
   exitCode: number
@@ -68,7 +71,42 @@ type LogListener = (entry: CommandLogEntry) => void
 const MAX_LOG_HISTORY = 300
 const MAX_LOG_TEXT_LEN = 4000
 const DEFAULT_READ_TIMEOUT_MS = 60_000
-const DEFAULT_WRITE_TIMEOUT_MS = 120_000
+const DEFAULT_WRITE_INACTIVITY_TIMEOUT_MS = 180_000
+const DEFAULT_WRITE_MAX_TIMEOUT_MS = 30 * 60_000
+
+function killChildTree(child: ChildProcess, detached: boolean): void {
+  if (process.platform === 'win32' && child.pid) {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore'
+      })
+      killer.on('error', () => {
+        try {
+          child.kill()
+        } catch {
+          // ignore
+        }
+      })
+      killer.unref()
+      return
+    } catch {
+      // fall through
+    }
+  } else if (detached && child.pid) {
+    try {
+      process.kill(-child.pid, 'SIGTERM')
+      return
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    child.kill()
+  } catch {
+    // ignore kill errors
+  }
+}
 
 /** Keeps the head (what the command started with) and the tail (where errors and results land). */
 function truncateLog(text: string): string {
@@ -224,9 +262,11 @@ export class GitExecutor {
       args,
       isWrite = false,
       stdin,
+      captureRawStdout = false,
       allowNonZeroExit = false,
       maxOutputBytes = 12 * 1024 * 1024,
       timeoutMs,
+      maxTimeoutMs,
       skipLog = false,
       cloneAuth
     } = options
@@ -240,9 +280,12 @@ export class GitExecutor {
     const extraGitConfigs: Array<[string, string]> = []
     const cloneEnv: NodeJS.ProcessEnv = {}
     if (cloneAuth) {
-      const url = args[2]
+      const sepIdx = args.indexOf('--')
+      const url = sepIdx >= 1 ? args[sepIdx + 1] : undefined
       const endpoint = url ? new URL(url) : null
-      if (args[0] !== 'clone' || args[1] !== '--' || !endpoint || endpoint.protocol !== 'https:' ||
+      const preArgs = sepIdx >= 1 ? args.slice(1, sepIdx) : []
+      if (args[0] !== 'clone' || sepIdx < 1 || !preArgs.every((a) => a === '--progress') ||
+          !endpoint || endpoint.protocol !== 'https:' ||
           endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
           !endpoint.pathname.endsWith('.git')) {
         throw new Error('Repository credentials require a clean HTTPS clone URL')
@@ -336,9 +379,11 @@ export class GitExecutor {
     }
 
     return new Promise<GitExecResult>((resolve, reject) => {
+      const useDetached = isWrite && process.platform !== 'win32'
       const child = spawn('git', finalArgs, {
         cwd,
         windowsHide: true,
+        detached: useDetached,
         env: childEnv
       })
 
@@ -356,7 +401,14 @@ export class GitExecutor {
       let stdoutTruncated = false
       let stderrTruncated = false
       let settled = false
-      let timeoutTimer: NodeJS.Timeout | null = null
+      let inactivityTimer: NodeJS.Timeout | null = null
+      let ceilingTimer: NodeJS.Timeout | null = null
+
+      const refreshWriteTimer = (): void => {
+        if (isWrite && !settled) {
+          inactivityTimer?.refresh()
+        }
+      }
 
       // Live output for logged commands: decoded incrementally (multi-byte safe), progress lines
       // collapsed, tail-capped, and pushed to the log at most every LIVE_LOG_INTERVAL_MS while running.
@@ -421,6 +473,7 @@ export class GitExecutor {
           stdoutTruncated = true
         }
         appendLive('out', chunk)
+        refreshWriteTimer()
       })
 
       child.stderr.on('data', (chunk: Buffer) => {
@@ -438,54 +491,66 @@ export class GitExecutor {
           stderrTruncated = true
         }
         appendLive('err', chunk)
+        refreshWriteTimer()
       })
 
       const clearTimer = (): void => {
-        if (timeoutTimer) {
-          clearTimeout(timeoutTimer)
-          timeoutTimer = null
+        if (inactivityTimer) {
+          clearTimeout(inactivityTimer)
+          inactivityTimer = null
+        }
+        if (ceilingTimer) {
+          clearTimeout(ceilingTimer)
+          ceilingTimer = null
         }
       }
 
       const effectiveTimeoutMs =
         timeoutMs === undefined
           ? isWrite
-            ? DEFAULT_WRITE_TIMEOUT_MS
+            ? DEFAULT_WRITE_INACTIVITY_TIMEOUT_MS
             : DEFAULT_READ_TIMEOUT_MS
           : timeoutMs
 
+      const failTimeout = (reason: 'inactivity' | 'ceiling', limitMs: number): void => {
+        if (settled) return
+        settled = true
+        clearTimer()
+        stopLive()
+        if (tracked) this.foregroundChildren.delete(tracked)
+        killChildTree(child, useDetached)
+        const durationMs = Date.now() - startedAt
+        const isNetwork = args.length > 0 && NETWORK_GIT_SUBCOMMANDS.has(args[0])
+        const msg = isWrite
+          ? reason === 'ceiling'
+            ? `GIT_TIMEOUT:ceiling: command exceeded ${limitMs}ms`
+            : `GIT_TIMEOUT:${isNetwork ? 'network' : 'local'}:inactivity: command had no output for ${limitMs}ms`
+          : `GIT_TIMEOUT: command timed out after ${limitMs}ms`
+        if (!skipLog) {
+          this.emitLog({
+            id,
+            repoPath: cwd,
+            command: displayCommand,
+            args: displayArgs,
+            cwd,
+            startedAt,
+            durationMs,
+            exitCode: -1,
+            stdout: '',
+            stderr: msg,
+            isWrite,
+            status: 'error'
+          })
+        }
+        reject(new GitCommandError(msg, -1, '', msg, displayCommand))
+      }
+
       if (effectiveTimeoutMs > 0) {
-        timeoutTimer = setTimeout(() => {
-          if (settled) return
-          settled = true
-          clearTimer()
-          stopLive()
-          if (tracked) this.foregroundChildren.delete(tracked)
-          try {
-            child.kill()
-          } catch {
-            // ignore kill errors
-          }
-          const durationMs = Date.now() - startedAt
-          const msg = `GIT_TIMEOUT: command timed out after ${effectiveTimeoutMs}ms`
-          if (!skipLog) {
-            this.emitLog({
-              id,
-              repoPath: cwd,
-              command: displayCommand,
-              args: displayArgs,
-              cwd,
-              startedAt,
-              durationMs,
-              exitCode: -1,
-              stdout: '',
-              stderr: msg,
-              isWrite,
-              status: 'error'
-            })
-          }
-          reject(new GitCommandError(msg, -1, '', msg, displayCommand))
-        }, effectiveTimeoutMs)
+        inactivityTimer = setTimeout(() => failTimeout('inactivity', effectiveTimeoutMs), effectiveTimeoutMs)
+        if (isWrite) {
+          const ceilingMs = Math.max(maxTimeoutMs ?? DEFAULT_WRITE_MAX_TIMEOUT_MS, effectiveTimeoutMs)
+          ceilingTimer = setTimeout(() => failTimeout('ceiling', ceilingMs), ceilingMs)
+        }
       }
 
       // A killed read must settle as "canceled" (quietly logged), never as a git failure
@@ -555,7 +620,8 @@ export class GitExecutor {
         stopLive()
         const exitCode = code ?? -1
         const durationMs = Date.now() - startedAt
-        const stdout = redactRuntimeOutput(Buffer.concat(stdoutChunks).toString('utf-8'))
+        const stdoutBuf = Buffer.concat(stdoutChunks)
+        const stdout = redactRuntimeOutput(stdoutBuf.toString('utf-8'))
         const stderr = redactRuntimeOutput(Buffer.concat(stderrChunks).toString('utf-8'))
         const ok = exitCode === 0 || allowNonZeroExit
 
@@ -595,6 +661,7 @@ export class GitExecutor {
         resolve({
           stdout,
           stderr,
+          ...(captureRawStdout ? { rawStdout: stdoutBuf } : {}),
           stdoutTruncated,
           stderrTruncated,
           exitCode,
@@ -604,7 +671,11 @@ export class GitExecutor {
       })
 
       if (stdin !== undefined) {
-        child.stdin.write(stdin, 'utf-8')
+        if (Buffer.isBuffer(stdin)) {
+          child.stdin.write(stdin)
+        } else {
+          child.stdin.write(stdin, 'utf-8')
+        }
       }
       child.stdin.end()
     })

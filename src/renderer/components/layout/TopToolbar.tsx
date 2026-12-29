@@ -26,7 +26,7 @@ import {
   Undo2,
   X
 } from 'lucide-react'
-import { DEFAULT_SETTINGS } from '@shared/settings-types'
+import { DEFAULT_SETTINGS, type PullStrategy } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { confirmForcePush, getForcePushLease } from '@renderer/utils/gitActions'
@@ -92,9 +92,12 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
     }
   }
 
-  const doPull = async () => {
+  const doPull = async (overrideStrategy?: PullStrategy) => {
     if (!repoPath) return
-    const res = await window.gitDesktop.pull(repoPath)
+    const res = await window.gitDesktop.pull(
+      repoPath,
+      overrideStrategy ? { strategy: overrideStrategy } : undefined
+    )
     if (handleGitResult(res, t.toast.pullSuccess)) {
       await refreshActiveRepo(['status', 'refs', 'history'])
     } else {
@@ -404,8 +407,8 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                         <button
                           type="button"
                           disabled={busy || !hasRemote}
-                          aria-label={t.toolbar.forcePush}
-                          title={actionTitle(t.toolbar.forcePush)}
+                          aria-label={t.toolbar.moreActions}
+                          title={actionTitle(t.toolbar.moreActions)}
                           className={cn(
                             actionBtnCls,
                             'h-auto self-stretch justify-center rounded-r-[7px] text-fg-muted',
@@ -423,6 +426,31 @@ export function TopToolbar({ protectedBranches }: { protectedBranches?: Readonly
                           sideOffset={6}
                           className="ui-popover-anim z-50 rounded-lg border border-border-default bg-bg-elevated p-1 shadow-popover text-xs"
                         >
+                          <DropdownMenu.Item
+                            disabled={busy || !hasRemote}
+                            onSelect={() => void doPull('ff-only')}
+                            className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover data-[disabled]:opacity-40"
+                          >
+                            <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                            {t.toolbar.pullFfOnly}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            disabled={busy || !hasRemote}
+                            onSelect={() => void doPull('rebase')}
+                            className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover data-[disabled]:opacity-40"
+                          >
+                            <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                            {t.toolbar.pullRebase}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            disabled={busy || !hasRemote}
+                            onSelect={() => void doPull('merge')}
+                            className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-fg-primary outline-none data-[highlighted]:bg-bg-hover data-[disabled]:opacity-40"
+                          >
+                            <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                            {t.toolbar.pullMerge}
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Separator className="my-1 h-px bg-border-subtle" />
                           <DropdownMenu.Item
                             disabled={busy || !lease}
                             title={!lease ? t.modals.forcePushUnavailable : undefined}

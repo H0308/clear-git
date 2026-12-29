@@ -104,7 +104,7 @@ function detectCanAutoUpdate(): boolean {
 
 export class UpdaterService {
   private readonly listeners = new Set<UpdateListener>()
-  private readonly onBeforeInstall?: () => void
+  private readonly onBeforeInstall?: () => boolean | void
   private state: UpdateStateSnapshot
   private checkingPromise: Promise<UpdateStateSnapshot> | null = null
   private showCheckError = false
@@ -113,7 +113,7 @@ export class UpdaterService {
   private nativeUpdaterSettled = Promise.resolve()
   private cacheClear: Promise<void> | null = null
 
-  constructor(options?: { onBeforeInstall?: () => void }) {
+  constructor(options?: { onBeforeInstall?: () => boolean | void }) {
     this.onBeforeInstall = options?.onBeforeInstall
     const canAutoUpdate = detectCanAutoUpdate()
     this.state = {
@@ -518,7 +518,7 @@ export class UpdaterService {
 
   installUpdate(): void {
     if (!this.state.canAutoUpdate || this.state.status !== 'downloaded') return
-    this.onBeforeInstall?.()
+    if (this.onBeforeInstall?.() === false) return
     autoUpdater.quitAndInstall(false, true)
   }
 }

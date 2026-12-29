@@ -328,6 +328,13 @@ export function isDangerousPlanStep(step: AiPlanStep): boolean {
 
 export type AiPlanStatus = 'pending' | 'running' | 'done' | 'failed' | 'dismissed'
 
+export interface AiPlanWorkspaceSnapshot {
+  headOid: string | null
+  branch: string | null
+  detached: boolean
+  entries: string[]
+}
+
 export interface AiPlan {
   summary: string
   steps: AiPlanStep[]
@@ -335,6 +342,7 @@ export interface AiPlan {
   /** Index of the step that failed, when `status` is `failed` */
   failedStep?: number
   error?: string
+  workspaceSnapshot?: AiPlanWorkspaceSnapshot
 }
 
 export interface AiAssistantMessage {

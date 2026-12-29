@@ -7,8 +7,10 @@ import type {
   AvatarLookupRequest,
   CommitQueryOptions,
   ConflictResolutionStrategy,
+  FetchOptions,
   ForgeCheckoutPrOptions,
   PatchActionRequest,
+  PullOptions,
   PushOptions,
   RemoteInfo,
   ResetMode,
@@ -196,7 +198,12 @@ export function registerIpcHandlers(
   storageService: StorageService,
   networkProxyService: NetworkProxyService,
   getMainWindow: () => BrowserWindow | null,
-  onAppearanceUpdated?: (settings: AppSettings) => void
+  onAppearanceUpdated?: (settings: AppSettings) => void,
+  windowCloseGuard?: {
+    setUnsavedState: (hasUnsaved: boolean) => void
+    confirmClose: () => void
+    cancelClose: () => void
+  }
 ): void {
   const broadcast = (channel: string, payload: unknown): void => {
     const win = getMainWindow()
@@ -227,6 +234,15 @@ export function registerIpcHandlers(
   })
   ipcMain.handle('window:isMaximized', () => Boolean(getMainWindow()?.isMaximized()))
   ipcMain.handle('window:isFullScreen', () => Boolean(getMainWindow()?.isFullScreen()))
+  ipcMain.handle('window:setUnsavedState', (_e, hasUnsaved: boolean) => {
+    windowCloseGuard?.setUnsavedState(Boolean(hasUnsaved))
+  })
+  ipcMain.handle('window:confirmClose', () => {
+    windowCloseGuard?.confirmClose()
+  })
+  ipcMain.handle('window:cancelClose', () => {
+    windowCloseGuard?.cancelClose()
+  })
 
   // App info & auto-updater
   ipcMain.handle('app:getInfo', () => updaterService.getAppInfo())
@@ -559,6 +575,18 @@ export function registerIpcHandlers(
       wrapIpc(() => gitService.saveConflictResolution(repoPath, filePath, options))
   )
 
+  ipcMain.handle('git:checkConflictMarkers', (_e, repoPath: string, filePath: string) =>
+    wrapIpc(() => gitService.checkConflictMarkers(repoPath, filePath))
+  )
+
+  ipcMain.handle('git:inspectIndexLock', (_e, repoPath: string) =>
+    wrapIpc(() => gitService.inspectIndexLock(repoPath))
+  )
+
+  ipcMain.handle('git:removeStaleIndexLock', (_e, repoPath: string, expectedMtimeMs: number) =>
+    wrapIpc(() => gitService.removeStaleIndexLock(repoPath, expectedMtimeMs))
+  )
+
   ipcMain.handle('git:workflowControl', (_e, repoPath: string, action: WorkflowControlAction) =>
     wrapIpc(() => gitService.workflowControl(repoPath, action))
   )
@@ -699,11 +727,24 @@ export function registerIpcHandlers(
     wrapIpc(() => gitService.pruneWorktrees(repoPath))
   )
 
-  ipcMain.handle('git:fetch', (_e, repoPath: string, remote?: string) =>
-    wrapIpc(() => gitService.fetch(repoPath, remote))
+  ipcMain.handle('git:fetch', (_e, repoPath: string, remote?: string, options?: FetchOptions) =>
+    wrapIpc(() => {
+      const currentSettings = settingsStore.get()
+      return gitService.fetch(repoPath, remote, {
+        prune: options?.prune ?? currentSettings.fetchPrune ?? true
+      })
+    })
   )
 
-  ipcMain.handle('git:pull', (_e, repoPath: string) => wrapIpc(() => gitService.pull(repoPath)))
+  ipcMain.handle('git:pull', (_e, repoPath: string, options?: PullOptions) =>
+    wrapIpc(() => {
+      const currentSettings = settingsStore.get()
+      return gitService.pull(repoPath, {
+        strategy: options?.strategy ?? currentSettings.pullStrategy ?? 'default',
+        autoStash: options?.autoStash ?? currentSettings.pullAutoStash ?? false
+      })
+    })
+  )
 
   ipcMain.handle(
     'git:push',

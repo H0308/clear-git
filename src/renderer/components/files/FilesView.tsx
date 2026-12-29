@@ -223,6 +223,8 @@ export function FilesView({ active }: { active: boolean }) {
   const openConfirm = useAppStore((s) => s.openConfirm)
   const pushToast = useAppStore((s) => s.pushToast)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
+  const setDirtyFilePaths = useAppStore((s) => s.setDirtyFilePaths)
+  const diskOverwriteEvent = useAppStore((s) => s.diskOverwriteEvent)
 
   // Explorer state
   const [dirCache, setDirCache] = useState<Record<string, RepoFsEntry[]>>({})
@@ -253,6 +255,21 @@ export function FilesView({ active }: { active: boolean }) {
   }>>({})
   const [eolCache, setEolCache] = useState<Record<string, '\r\n' | '\n'>>({})
   const [externalConflictFiles, setExternalConflictFiles] = useState<Set<string>>(() => new Set())
+  const [externalDeletedFiles, setExternalDeletedFiles] = useState<Set<string>>(() => new Set())
+  const staleTabsRef = useRef<Set<string>>(new Set())
+  const openTabsRef = useRef<string[]>([])
+  const activeFileRef = useRef<string | null>(null)
+  const fileCacheRef = useRef<Record<string, RepoFileContent>>({})
+  const draftMetadataRef = useRef(draftMetadata)
+  const externalConflictFilesRef = useRef(externalConflictFiles)
+  const externalDeletedFilesRef = useRef(externalDeletedFiles)
+  const loadFileRef = useRef<((relPath: string, force?: boolean) => Promise<void>) | null>(null)
+  openTabsRef.current = openTabs
+  activeFileRef.current = activeFile
+  fileCacheRef.current = fileCache
+  draftMetadataRef.current = draftMetadata
+  externalConflictFilesRef.current = externalConflictFiles
+  externalDeletedFilesRef.current = externalDeletedFiles
   const [fileLoading, setFileLoading] = useState(false)
   const [savingFile, setSavingFile] = useState(false)
   const [wordWrap, setWordWrap] = useState<boolean>(defaultWordWrap)
@@ -309,6 +326,98 @@ export function FilesView({ active }: { active: boolean }) {
   const discardDraft = useCallback((relPath: string) => {
     updateDraft(relPath, undefined, true)
   }, [updateDraft])
+
+  useEffect(() => {
+    if (!repoPath) return
+    const dirtyPaths = Object.entries(draftMetadata)
+      .filter(([path, meta]) => meta.dirty && openTabs.includes(path))
+      .map(([path]) => path)
+    setDirtyFilePaths(repoPath, dirtyPaths)
+  }, [repoPath, draftMetadata, openTabs, setDirtyFilePaths])
+
+  useEffect(() => {
+    if (!repoPath) return
+    return () => {
+      setDirtyFilePaths(repoPath, [])
+    }
+  }, [repoPath, setDirtyFilePaths])
+
+  const removeTabsSilently = useCallback((targets: string[]) => {
+    if (targets.length === 0) return
+    const targetSet = new Set(targets)
+    for (const p of targets) {
+      staleTabsRef.current.delete(p)
+      savedDocs.current.delete(p)
+      editedDocs.current.delete(p)
+    }
+    const prevTabs = openTabsRef.current
+    const curActive = activeFileRef.current
+    let switchingActive = false
+    let fallback: string | null = null
+    if (curActive && targetSet.has(curActive)) {
+      switchingActive = true
+      const next = prevTabs.filter((p) => !targetSet.has(p))
+      const oldIdx = prevTabs.indexOf(curActive)
+      fallback = next[Math.min(oldIdx, next.length - 1)] ?? null
+    }
+    setOpenTabs((prev) => prev.filter((p) => !targetSet.has(p)))
+    if (switchingActive) {
+      setActiveFile(fallback)
+      if (fallback) void loadFileRef.current?.(fallback)
+      else setFindOpen(false)
+    }
+    setFileCache((prev) => {
+      let changed = false
+      const next: Record<string, RepoFileContent> = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (targetSet.has(k)) changed = true
+        else next[k] = v
+      }
+      return changed ? next : prev
+    })
+    setDraftMetadata((prev) => {
+      let changed = false
+      const next: typeof prev = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (targetSet.has(k)) changed = true
+        else next[k] = v
+      }
+      return changed ? next : prev
+    })
+    setEolCache((prev) => {
+      let changed = false
+      const next: typeof prev = {}
+      for (const [k, v] of Object.entries(prev)) {
+        if (targetSet.has(k)) changed = true
+        else next[k] = v
+      }
+      return changed ? next : prev
+    })
+    setExternalConflictFiles((prev) => {
+      let changed = false
+      const next = new Set(prev)
+      for (const p of targets) {
+        if (next.delete(p)) changed = true
+      }
+      return changed ? next : prev
+    })
+    setExternalDeletedFiles((prev) => {
+      let changed = false
+      const next = new Set(prev)
+      for (const p of targets) {
+        if (next.delete(p)) changed = true
+      }
+      return changed ? next : prev
+    })
+    setAllowedRemoteImageTabs((prev) => {
+      let changed = false
+      const next = new Set(prev)
+      for (const p of targets) {
+        if (next.delete(p)) changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [])
 
   // Git status lookup map for files + ancestor folders
   const { fileStatusMap, dirtyFolders } = useMemo(() => {
@@ -381,11 +490,12 @@ export function FilesView({ active }: { active: boolean }) {
   const loadFile = useCallback(
     async (relPath: string, force = false) => {
       if (!repoPath) return
-      if (!force && fileCache[relPath]) return
+      if (!force && fileCacheRef.current[relPath] && !staleTabsRef.current.has(relPath)) return
       setFileLoading(true)
       try {
         const res = await window.gitDesktop.fsReadFile(repoPath, relPath)
         if (res.ok && res.data) {
+          staleTabsRef.current.delete(relPath)
           cacheFile(relPath, res.data)
           setExternalConflictFiles((prev) => {
             if (!prev.has(relPath)) return prev
@@ -393,6 +503,14 @@ export function FilesView({ active }: { active: boolean }) {
             next.delete(relPath)
             return next
           })
+          setExternalDeletedFiles((prev) => {
+            if (!prev.has(relPath)) return prev
+            const next = new Set(prev)
+            next.delete(relPath)
+            return next
+          })
+        } else if (res.error?.code === 'FS_NOT_FOUND' && !draftMetadataRef.current[relPath]?.dirty && openTabsRef.current.includes(relPath)) {
+          removeTabsSilently([relPath])
         } else {
           handleGitResult(res)
         }
@@ -400,7 +518,23 @@ export function FilesView({ active }: { active: boolean }) {
         setFileLoading(false)
       }
     },
-    [repoPath, fileCache, handleGitResult, cacheFile]
+    [repoPath, handleGitResult, cacheFile, removeTabsSilently]
+  )
+  loadFileRef.current = loadFile
+
+  const handleDiscardDraft = useCallback(
+    (relPath: string) => {
+      if (externalDeletedFilesRef.current.has(relPath)) {
+        removeTabsSilently([relPath])
+        return
+      }
+      if (externalConflictFilesRef.current.has(relPath)) {
+        void loadFile(relPath, true)
+        return
+      }
+      discardDraft(relPath)
+    },
+    [removeTabsSilently, loadFile, discardDraft]
   )
 
   const saveFile = useCallback(
@@ -413,6 +547,13 @@ export function FilesView({ active }: { active: boolean }) {
       const file = fileCache[relPath]
       const draft = editedDocs.current.get(relPath) ?? savedDocs.current.get(relPath)
       if (!file || !draft) return
+      if (file.encoding === 'non-utf8') {
+        pushToast({
+          kind: 'error',
+          title: fmt(t.files.nonUtf8ReadOnlyBanner, { encoding: file.displayEncoding || 'Legacy' })
+        })
+        return
+      }
       const eol = eolCache[relPath] ?? '\n'
       const diskText = draft.sliceString(0, draft.length, eol)
       setSavingFile(true)
@@ -422,12 +563,17 @@ export function FilesView({ active }: { active: boolean }) {
           force
         })
         if (!res.ok && res.error?.code === 'FS_CONFLICT') {
-          setExternalConflictFiles((prev) => new Set(prev).add(relPath))
+          if (res.error.rawMessage.startsWith('FS_EXTERNAL_DELETED:')) {
+            setExternalDeletedFiles((prev) => new Set(prev).add(relPath))
+          } else {
+            setExternalConflictFiles((prev) => new Set(prev).add(relPath))
+          }
           handleGitResult(res)
           return
         }
         if (handleGitResult(res, fmt(t.toast.fileSaved, { name: file.name })) && res.data) {
           const updatedMeta = res.data
+          staleTabsRef.current.delete(relPath)
           savedDocs.current.set(relPath, draft)
           const latestDraft = editedDocs.current.get(relPath)
           updateDraft(relPath, latestDraft === draft ? undefined : latestDraft)
@@ -451,6 +597,12 @@ export function FilesView({ active }: { active: boolean }) {
             next.delete(relPath)
             return next
           })
+          setExternalDeletedFiles((prev) => {
+            if (!prev.has(relPath)) return prev
+            const next = new Set(prev)
+            next.delete(relPath)
+            return next
+          })
           void refreshActiveRepo(['status'])
         }
       } finally {
@@ -468,6 +620,7 @@ export function FilesView({ active }: { active: boolean }) {
       fmt,
       t.toast.fileSaved,
       t.files.restartRequiredHint,
+      t.files.nonUtf8ReadOnlyBanner,
       refreshActiveRepo
     ]
   )
@@ -477,35 +630,104 @@ export function FilesView({ active }: { active: boolean }) {
     void loadDirectory('')
   }, [loadDirectory])
 
-  // Watch external disk modifications on the active open file:
-  // auto-sync if clean, or surface a non-destructive conflict banner if dirty.
+  // Watch external disk modifications across active tab AND all dirty background tabs;
+  // mark clean background tabs stale so switching back reloads them from disk without a read storm.
   useEffect(() => {
-    if (!repoPath || !activeFile) return
+    if (!repoPath) return
     let cancelled = false
-    const unsub = window.gitDesktop.onRepoChanged((event) => {
-      if (event.repoPath.toLowerCase() !== repoPath.toLowerCase()) return
-      const cached = fileCache[activeFile]
+    const checkDiskTab = (tabPath: string) => {
+      const cached = fileCacheRef.current[tabPath]
       if (!cached) return
-      const savedAtRead = savedDocs.current.get(activeFile)
-      void window.gitDesktop.fsReadFile(repoPath, activeFile).then((res) => {
-        if (cancelled || !res.ok || !res.data) return
-        if (savedDocs.current.get(activeFile) !== savedAtRead) return
+      const savedAtRead = savedDocs.current.get(tabPath)
+      void window.gitDesktop.fsReadFile(repoPath, tabPath).then((res) => {
+        if (cancelled) return
+        if (savedDocs.current.get(tabPath) !== savedAtRead) return
+        if (!res.ok) {
+          if (res.error?.code === 'FS_NOT_FOUND') {
+            const draft = editedDocs.current.get(tabPath)
+            const saved = savedDocs.current.get(tabPath)
+            const isDirty = Boolean(draft && saved && !draft.eq(saved))
+            if (isDirty) {
+              setExternalDeletedFiles((prev) => new Set(prev).add(tabPath))
+              setExternalConflictFiles((prev) => {
+                if (!prev.has(tabPath)) return prev
+                const next = new Set(prev)
+                next.delete(tabPath)
+                return next
+              })
+            } else {
+              removeTabsSilently([tabPath])
+            }
+          }
+          return
+        }
+        if (!res.data) return
         const disk = res.data
+        // Clear stale deleted flag if the file reappeared on disk
+        setExternalDeletedFiles((prev) => {
+          if (!prev.has(tabPath)) return prev
+          const next = new Set(prev)
+          next.delete(tabPath)
+          return next
+        })
         if (Math.abs(disk.mtimeMs - cached.mtimeMs) <= 2) return
-        const draft = editedDocs.current.get(activeFile)
-        const saved = savedDocs.current.get(activeFile)
+        const draft = editedDocs.current.get(tabPath)
+        const saved = savedDocs.current.get(tabPath)
         if (!draft || (saved && draft.eq(saved))) {
-          cacheFile(activeFile, disk)
+          staleTabsRef.current.delete(tabPath)
+          cacheFile(tabPath, disk)
         } else {
-          setExternalConflictFiles((prev) => new Set(prev).add(activeFile))
+          setExternalConflictFiles((prev) => new Set(prev).add(tabPath))
         }
       })
+    }
+
+    const unsub = window.gitDesktop.onRepoChanged((event) => {
+      if (event.repoPath.toLowerCase() !== repoPath.toLowerCase()) return
+      const tabs = openTabsRef.current
+      const currentActive = activeFileRef.current
+      const dirtyMeta = draftMetadataRef.current
+      for (const tabPath of tabs) {
+        const isDirty = Boolean(dirtyMeta[tabPath]?.dirty)
+        if (tabPath === currentActive || isDirty) {
+          checkDiskTab(tabPath)
+        } else {
+          staleTabsRef.current.add(tabPath)
+        }
+      }
     })
     return () => {
       cancelled = true
       unsub()
     }
-  }, [repoPath, activeFile, fileCache, cacheFile])
+  }, [repoPath, cacheFile, removeTabsSilently])
+
+  // Immediately flag dirty tabs affected by an in-app destructive Git action (discard / reset --hard / etc.)
+  useEffect(() => {
+    if (!repoPath || !diskOverwriteEvent) return
+    if (diskOverwriteEvent.repoPath.toLowerCase() !== repoPath.toLowerCase()) return
+    const targetSet =
+      diskOverwriteEvent.paths === 'all'
+        ? null
+        : new Set(diskOverwriteEvent.paths.map((p) => p.replace(/\\/g, '/').replace(/^\/+/, '')))
+    const impactedDirty: string[] = []
+    for (const tabPath of openTabsRef.current) {
+      const norm = tabPath.replace(/\\/g, '/').replace(/^\/+/, '')
+      if (targetSet && !targetSet.has(norm)) continue
+      if (draftMetadataRef.current[tabPath]?.dirty) {
+        impactedDirty.push(tabPath)
+      } else if (tabPath !== activeFileRef.current) {
+        staleTabsRef.current.add(tabPath)
+      }
+    }
+    if (impactedDirty.length > 0) {
+      setExternalConflictFiles((prev) => {
+        const next = new Set(prev)
+        for (const p of impactedDirty) next.add(p)
+        return next
+      })
+    }
+  }, [repoPath, diskOverwriteEvent])
 
   // Debounced cross-repo filename search
   useEffect(() => {
@@ -575,6 +797,7 @@ export function FilesView({ active }: { active: boolean }) {
         })
       } else if (mod && e.key.toLowerCase() === 's') {
         if (!activeFile || !isTabDirty(activeFile)) return
+        if (fileCacheRef.current[activeFile]?.encoding === 'non-utf8') return
         e.preventDefault()
         void saveFile(activeFile)
       } else if (e.key === 'Escape' && findOpen) {
@@ -597,7 +820,11 @@ export function FilesView({ active }: { active: boolean }) {
           : 'source'
       )
       setActiveMatchIdx(0)
-      if (!fileCache[relPath]) {
+      const isStale = staleTabsRef.current.has(relPath) && !draftMetadataRef.current[relPath]?.dirty
+      if (isStale) {
+        staleTabsRef.current.delete(relPath)
+        void loadFile(relPath, true)
+      } else if (!fileCache[relPath]) {
         if (preloaded) cacheFile(relPath, preloaded)
         else void loadFile(relPath)
       }
@@ -634,7 +861,26 @@ export function FilesView({ active }: { active: boolean }) {
           }
           return next
         })
-        for (const path of targets) discardDraft(path)
+        for (const path of targets) {
+          discardDraft(path)
+          staleTabsRef.current.delete(path)
+        }
+        setExternalConflictFiles((prev) => {
+          let changed = false
+          const next = new Set(prev)
+          for (const path of targets) {
+            if (next.delete(path)) changed = true
+          }
+          return changed ? next : prev
+        })
+        setExternalDeletedFiles((prev) => {
+          let changed = false
+          const next = new Set(prev)
+          for (const path of targets) {
+            if (next.delete(path)) changed = true
+          }
+          return changed ? next : prev
+        })
         setAllowedRemoteImageTabs((prev) => {
           let changed = false
           const next = new Set(prev)
@@ -887,6 +1133,23 @@ export function FilesView({ active }: { active: boolean }) {
         }
         return changed ? next : prev
       })
+      setExternalDeletedFiles((prev) => {
+        const next = new Set<string>()
+        let changed = false
+        for (const key of prev) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) changed = true
+          next.add(newKey)
+        }
+        return changed ? next : prev
+      })
+      {
+        const nextStale = new Set<string>()
+        for (const key of staleTabsRef.current) {
+          nextStale.add(remapRelPath(key, oldRelPath, newRelPath, isDir))
+        }
+        staleTabsRef.current = nextStale
+      }
       setAllowedRemoteImageTabs((prev) => {
         const next = new Set<string>()
         let changed = false
@@ -1017,6 +1280,16 @@ export function FilesView({ active }: { active: boolean }) {
             }
             return next
           })
+          setExternalDeletedFiles((prev) => {
+            const next = new Set<string>()
+            for (const k of prev) {
+              if (!matchesRelPath(k, deletedRel, deletedIsDir)) next.add(k)
+            }
+            return next
+          })
+          for (const k of Array.from(staleTabsRef.current)) {
+            if (matchesRelPath(k, deletedRel, deletedIsDir)) staleTabsRef.current.delete(k)
+          }
           if (deletedIsDir) {
             setExpandedDirs((prev) => {
               const next = new Set<string>()
@@ -1144,6 +1417,7 @@ export function FilesView({ active }: { active: boolean }) {
   }, [active, activeFile, repoPath])
   const currentDoc = activeFile ? readDocument(activeFile) : Text.empty
   const currentDirty = activeFile ? isTabDirty(activeFile) : false
+  const currentReadOnly = Boolean(activeFile && fileCache[activeFile]?.encoding === 'non-utf8')
   const handleEditorChange = useCallback((doc: Text) => {
     if (activeFile) updateDraft(activeFile, doc)
   }, [activeFile, updateDraft])
@@ -1709,6 +1983,8 @@ export function FilesView({ active }: { active: boolean }) {
                   const { name, dir } = splitFilePath(tabPath)
                   const isAct = tabPath === activeFile
                   const dirty = isTabDirty(tabPath)
+                  const hasExternalIssue =
+                    externalConflictFiles.has(tabPath) || externalDeletedFiles.has(tabPath)
                   const badge = getStatusBadgeInfo(fileStatusMap.get(tabPath))
                   const showParent = duplicateTabNames.has(name) && dir
                   const shortParent = dir.split('/').pop()
@@ -1756,7 +2032,12 @@ export function FilesView({ active }: { active: boolean }) {
                       >
                         {dirty ? (
                           <>
-                            <span className="h-2 w-2 rounded-full bg-accent group-hover:hidden" />
+                            <span
+                              className={cn(
+                                'h-2 w-2 rounded-full group-hover:hidden',
+                                hasExternalIssue ? 'bg-status-modified' : 'bg-accent'
+                              )}
+                            />
                             <X className="hidden h-3 w-3 group-hover:block" />
                           </>
                         ) : (
@@ -1882,12 +2163,12 @@ export function FilesView({ active }: { active: boolean }) {
 
                 {/* Editor & Preview Actions */}
                 <div className="flex items-center gap-1 shrink-0">
-                  {currentDirty && (
+                  {currentDirty && !currentReadOnly && (
                     <>
                       <Button
                         size="sm"
                         disabled={savingFile}
-                        onClick={() => discardDraft(currentFile.relPath)}
+                        onClick={() => handleDiscardDraft(currentFile.relPath)}
                         title={t.files.discardEdits}
                       >
                         <RotateCcw className="h-3 w-3" />
@@ -2064,8 +2345,64 @@ export function FilesView({ active }: { active: boolean }) {
                 </div>
               </div>
 
+              {/* Non-UTF-8 Read-Only Preview Banner */}
+              {currentReadOnly && (
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-status-modifiedBg px-3.5 py-2 text-xs">
+                  <span className="inline-flex items-center gap-2 min-w-0 text-status-modified font-medium">
+                    <FileWarning className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {fmt(t.files.nonUtf8ReadOnlyBanner, {
+                        encoding: currentFile.displayEncoding || 'Legacy'
+                      })}
+                    </span>
+                  </span>
+                  <Button
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() =>
+                      void window.gitDesktop.openFileInSystem(repoPath, currentFile.relPath)
+                    }
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {t.files.openInExternalEditor}
+                  </Button>
+                </div>
+              )}
+
+              {/* External Deletion Banner (for dirty tabs whose backing file disappeared on disk) */}
+              {externalDeletedFiles.has(currentFile.relPath) && (
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-status-modifiedBg px-3.5 py-2 text-xs">
+                  <span className="inline-flex items-center gap-2 min-w-0 text-status-modified font-medium">
+                    <FileWarning className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{t.files.externalDeletedBanner}</span>
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={fileLoading || savingFile}
+                      onClick={() => removeTabsSilently([currentFile.relPath])}
+                    >
+                      <X className="h-3 w-3" />
+                      {t.files.closeAndDiscardDraft}
+                    </Button>
+                    {!currentReadOnly && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={fileLoading || savingFile}
+                        onClick={() => void saveFile(currentFile.relPath, true)}
+                      >
+                        <Save className="h-3 w-3" />
+                        {t.files.forceRecreateSave}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* External Modification Conflict Banner */}
-              {externalConflictFiles.has(currentFile.relPath) && (
+              {!externalDeletedFiles.has(currentFile.relPath) && externalConflictFiles.has(currentFile.relPath) && (
                 <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-status-modifiedBg px-3.5 py-2 text-xs">
                   <span className="inline-flex items-center gap-2 min-w-0 text-status-modified font-medium">
                     <FileWarning className="h-3.5 w-3.5 shrink-0" />
@@ -2279,6 +2616,7 @@ export function FilesView({ active }: { active: boolean }) {
                   language={currentFile.language}
                   wordWrap={wordWrap}
                   tabSize={tabSize}
+                  readOnly={currentReadOnly}
                   findOpen={findOpen}
                   findQuery={findQuery}
                   findCaseSensitive={findCaseSensitive}
@@ -2325,7 +2663,7 @@ export function FilesView({ active }: { active: boolean }) {
                   <button
                     type="button"
                     onClick={() => {
-                      discardDraft(tabCtxMenu.tabPath)
+                      handleDiscardDraft(tabCtxMenu.tabPath)
                       setTabCtxMenu(null)
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-primary hover:bg-bg-hover"

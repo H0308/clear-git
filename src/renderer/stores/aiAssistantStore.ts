@@ -1,13 +1,41 @@
 import { create } from 'zustand'
-import { aiRepoKey, assistantContextLabel, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantActivity, type AiAssistantAttachment, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep } from '@shared/ai-types'
+import { aiRepoKey, assistantContextLabel, isDangerousPlanStep, MAX_ASSISTANT_CONTEXTS, MAX_ASSISTANT_SNIPPET, type AiAssistantActivity, type AiAssistantAttachment, type AiAssistantContextUsage, type AiAssistantMessage, type AiAssistantSelection, type AiAssistantThread, type AiPlan, type AiPlanStep, type AiPlanWorkspaceSnapshot } from '@shared/ai-types'
 import type { IpcResult } from '@shared/ipc'
-import type { ForcePushLease } from '@shared/git-types'
+import type { ForcePushLease, RepoStatus } from '@shared/git-types'
 import type { LocaleCode } from '@shared/settings-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { getDictionary } from '@renderer/i18n'
 import { chooseMainline, confirmForcePush, getForcePushLease } from '@renderer/utils/gitActions'
+import { hasWorkspaceUnsavedChanges } from '@renderer/utils/unsavedGuard'
 import { friendlyAiErrorText, startAiTask, type RunningAiTask } from '@renderer/utils/aiTask'
 import type { AiAcpSessionOptions, AiPermissionRequest } from '@shared/ai-types'
+
+function buildWorkspaceSnapshot(status: RepoStatus): AiPlanWorkspaceSnapshot {
+  const entries = [
+    ...status.staged.map((f) => `S:${f.indexCode}:${f.worktreeCode}:${f.path}`),
+    ...status.unstaged.map((f) => `U:${f.indexCode}:${f.worktreeCode}:${f.path}`),
+    ...status.untracked.map((f) => `?:${f.path}`),
+    ...status.conflicted.map((f) => `C:${f.indexCode}:${f.worktreeCode}:${f.path}`)
+  ].sort()
+  return {
+    headOid: status.headOid,
+    branch: status.branch,
+    detached: status.detached,
+    entries
+  }
+}
+
+function isSameWorkspaceSnapshot(
+  a: AiPlanWorkspaceSnapshot,
+  b: AiPlanWorkspaceSnapshot
+): boolean {
+  if (a.headOid !== b.headOid || a.branch !== b.branch || a.detached !== b.detached) return false
+  if (a.entries.length !== b.entries.length) return false
+  for (let i = 0; i < a.entries.length; i += 1) {
+    if (a.entries[i] !== b.entries[i]) return false
+  }
+  return true
+}
 
 export interface AssistantChat {
   messages: AiAssistantMessage[]
@@ -444,7 +472,32 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
             patchChat(key, () => ({ activity: 'tool' }))
             patchMessage(key, replyId, (m) => ({ ...m, tools: [...(m.tools ?? []), label] }))
           },
-          onPlan: (plan) => patchMessage(key, replyId, (m) => ({ ...m, plan })),
+          onPlan: (plan) => {
+            const hasDanger = plan.steps.some(isDangerousPlanStep)
+            const appState = useAppStore.getState()
+            const syncSnapshot =
+              hasDanger &&
+              appState.settings.activeRepoPath &&
+              aiRepoKey(appState.settings.activeRepoPath) === key &&
+              appState.status
+                ? buildWorkspaceSnapshot(appState.status)
+                : undefined
+            patchMessage(key, replyId, (m) => ({
+              ...m,
+              plan: syncSnapshot ? { ...plan, workspaceSnapshot: syncSnapshot } : plan
+            }))
+            if (hasDanger) {
+              void window.gitDesktop.getStatus(repoPath).then((statusRes) => {
+                if (!statusRes.ok || !statusRes.data) return
+                const freshSnapshot = buildWorkspaceSnapshot(statusRes.data)
+                patchMessage(key, replyId, (m) => {
+                  if (!m.plan || m.plan.status !== 'pending') return m
+                  return { ...m, plan: { ...m.plan, workspaceSnapshot: freshSnapshot } }
+                })
+                persist(repoPath)
+              })
+            }
+          },
           onAcpEvent: acp ? (event) => {
             switch (event.kind) {
               case 'permissionRequest':
@@ -509,12 +562,71 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
       const chat = chatOf(key)
       const plan = chat.messages.find((m) => m.id === messageId)?.plan
       if (!plan || plan.status !== 'pending' || chat.runningPlan || chat.busy || chat.deletingThread) return
+      const { ai: aiDict } = getDictionary(locale)
+      const hasDanger = plan.steps.some(isDangerousPlanStep)
+      let expectedSnapshot = plan.workspaceSnapshot
+
+      const checkSafetyGate = async (stepIndex: number): Promise<AiPlan | null> => {
+        if (hasWorkspaceUnsavedChanges(repoPath)) {
+          return {
+            ...plan,
+            status: 'failed',
+            failedStep: stepIndex,
+            error: aiDict.planAbortedUnsavedDrafts
+          }
+        }
+        if (hasDanger) {
+          if (!expectedSnapshot) {
+            return {
+              ...plan,
+              status: 'failed',
+              failedStep: stepIndex,
+              error: aiDict.planSnapshotDrifted
+            }
+          }
+          const curRes = await window.gitDesktop.getStatus(repoPath)
+          if (!curRes.ok || !curRes.data) {
+            return {
+              ...plan,
+              status: 'failed',
+              failedStep: stepIndex,
+              error: curRes.error?.rawMessage || aiDict.planSnapshotDrifted
+            }
+          }
+          const currentSnapshot = buildWorkspaceSnapshot(curRes.data)
+          if (!isSameWorkspaceSnapshot(expectedSnapshot, currentSnapshot)) {
+            return {
+              ...plan,
+              status: 'failed',
+              failedStep: stepIndex,
+              error: aiDict.planSnapshotDrifted
+            }
+          }
+        }
+        return null
+      }
+
+      if (hasDanger) {
+        const preGateFailure = await checkSafetyGate(0)
+        if (preGateFailure) {
+          setPlan(repoPath, messageId, preGateFailure)
+          return
+        }
+      }
+
       patchChat(key, () => ({ runningPlan: true }))
       setPlan(repoPath, messageId, { ...plan, status: 'running' })
       let result: AiPlan = { ...plan, status: 'done' }
       try {
         for (let i = 0; i < plan.steps.length; i++) {
           let step = plan.steps[i]
+          if (isDangerousPlanStep(step)) {
+            const stepGateFailure = await checkSafetyGate(i)
+            if (stepGateFailure) {
+              result = stepGateFailure
+              break
+            }
+          }
           const options: { mainline?: number; lease?: ForcePushLease } = {}
           if (step.kind === 'cherryPick' || step.kind === 'revert') {
             const selection = await chooseMainline(repoPath, step.hash, step.kind)
@@ -553,6 +665,21 @@ export const useAiAssistantStore = create<AssistantState>((set, get) => {
               error: res.error?.rawMessage || friendlyAiErrorText(res.error, locale)
             }
             break
+          }
+          if (hasDanger && i < plan.steps.length - 1) {
+            const hasRemainingDanger = plan.steps.slice(i + 1).some(isDangerousPlanStep)
+            const postRes = await window.gitDesktop.getStatus(repoPath)
+            if (postRes.ok && postRes.data) {
+              expectedSnapshot = buildWorkspaceSnapshot(postRes.data)
+            } else if (hasRemainingDanger) {
+              result = {
+                ...plan,
+                status: 'failed',
+                failedStep: i + 1,
+                error: postRes.error?.rawMessage || aiDict.planSnapshotDrifted
+              }
+              break
+            }
           }
         }
       } catch (err) {

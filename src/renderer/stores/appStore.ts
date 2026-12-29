@@ -62,6 +62,22 @@ export interface ToastItem {
   title: string
   detail?: string
   showLogAction?: boolean
+  action?: {
+    label: string
+    onClick: () => void
+  }
+}
+
+export interface WorkspaceDirtyState {
+  repoPath: string | null
+  dirtyFilePaths: string[]
+  dirtyConflictFile: string | null
+}
+
+export interface DiskOverwriteEvent {
+  repoPath: string
+  paths: string[] | 'all'
+  seq: number
 }
 
 interface AppState {
@@ -75,6 +91,8 @@ interface AppState {
   // Active workspace data
   activeView: MainViewMode
   fileToOpen: RepoFileContent | null
+  workspaceDirtyState: WorkspaceDirtyState
+  diskOverwriteEvent: DiskOverwriteEvent | null
   assistantFileLine?: number
   assistantFileEndLine?: number
   assistantForgeJump?: { repoPath: string; context: Extract<AiAssistantContext, { kind: 'forgeItem' | 'ciJob' }> }
@@ -168,14 +186,18 @@ interface AppState {
   setSidebarCollapsed: (collapsed: boolean) => Promise<void>
 
   addRepository: (path?: string) => Promise<void>
-  removeRepository: (repoPath: string) => Promise<void>
+  removeRepository: (repoPath: string, options?: { forceDiscardUnsaved?: boolean }) => Promise<void>
   toggleRepoFolder: (folderPath: string) => Promise<void>
   rescanRepoFolder: (folderPath: string) => Promise<void>
-  removeRepoFolder: (folderPath: string) => Promise<void>
+  removeRepoFolder: (folderPath: string, options?: { forceDiscardUnsaved?: boolean }) => Promise<void>
   selectRepository: (
     repoPath: string,
-    options?: { openSidebar?: boolean; immediate?: boolean }
+    options?: { openSidebar?: boolean; immediate?: boolean; forceDiscardUnsaved?: boolean }
   ) => Promise<void>
+  setDirtyFilePaths: (repoPath: string, filePaths: string[]) => void
+  setDirtyConflictFile: (repoPath: string, filePath: string | null) => void
+  clearWorkspaceDirtyState: () => void
+  notifyDiskOverwrite: (repoPath: string, paths: string[] | 'all') => void
   refreshRepoSummaries: () => Promise<void>
   refreshActiveRepo: (scopes?: RefreshScope[]) => Promise<void>
 
@@ -348,6 +370,39 @@ function isSameRepo(a: string | null | undefined, b: string | null | undefined):
   return Boolean(a && b && a.toLowerCase() === b.toLowerCase())
 }
 
+function formatLockAge(ageMs: number, locale: LocaleCode): string {
+  const totalSec = Math.max(0, Math.round(ageMs / 1000))
+  if (totalSec < 60) {
+    return locale === 'zh-CN' ? `${totalSec} 秒` : `${totalSec}s`
+  }
+  const mins = Math.floor(totalSec / 60)
+  const secs = totalSec % 60
+  if (mins < 60) {
+    return locale === 'zh-CN'
+      ? secs > 0
+        ? `${mins} 分钟 ${secs} 秒`
+        : `${mins} 分钟`
+      : secs > 0
+        ? `${mins}m ${secs}s`
+        : `${mins}m`
+  }
+  const hours = Math.floor(mins / 60)
+  const remMins = mins % 60
+  return locale === 'zh-CN' ? `${hours} 小时 ${remMins} 分钟` : `${hours}h ${remMins}m`
+}
+
+let lastReportedUnsaved: boolean | null = null
+let diskOverwriteSeq = 0
+
+function syncWindowUnsavedState(state: WorkspaceDirtyState): void {
+  const hasUnsaved = state.dirtyFilePaths.length > 0 || state.dirtyConflictFile !== null
+  if (lastReportedUnsaved === hasUnsaved) return
+  lastReportedUnsaved = hasUnsaved
+  if (typeof window.gitDesktop.setWindowUnsavedState === 'function') {
+    void window.gitDesktop.setWindowUnsavedState(hasUnsaved)
+  }
+}
+
 const acceptedDialogs = new WeakSet<ConfirmDialogState>()
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -356,6 +411,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   repoSummaries: [],
   activeView: 'changes',
   fileToOpen: null,
+  workspaceDirtyState: { repoPath: null, dirtyFilePaths: [], dirtyConflictFile: null },
+  diskOverwriteEvent: null,
   status: null,
   refs: null,
   forgeTarget: null,
@@ -519,7 +576,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const nextRepos = currentOpen.some((p) => p.toLowerCase() === rootPath.toLowerCase())
         ? currentOpen
         : [...currentOpen, rootPath]
-      await get().updateSettings({ openRepos: nextRepos, activeRepoPath: rootPath })
+      await get().updateSettings({ openRepos: nextRepos })
       await get().refreshRepoSummaries()
       await get().selectRepository(rootPath, { immediate: true })
       return
@@ -544,8 +601,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const firstRepo = repoPaths[0] ?? get().settings.activeRepoPath
     await get().updateSettings({
-      repoFolders: nextFolders,
-      activeRepoPath: firstRepo
+      repoFolders: nextFolders
     })
     await get().refreshRepoSummaries()
     const isEn = get().settings.locale === 'en-US'
@@ -560,8 +616,44 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  removeRepository: async (repoPath) => {
+  removeRepository: async (repoPath, options) => {
     const { openRepos, repoFolders = [], activeRepoPath } = get().settings
+    const dirty = get().workspaceDirtyState
+    const hasUnsavedInRemoved =
+      isSameRepo(activeRepoPath, repoPath) &&
+      isSameRepo(dirty.repoPath, repoPath) &&
+      (dirty.dirtyFilePaths.length > 0 || dirty.dirtyConflictFile !== null)
+    if (!options?.forceDiscardUnsaved && hasUnsavedInRemoved) {
+      const isEn = get().settings.locale === 'en-US'
+      const parts: string[] = []
+      if (dirty.dirtyFilePaths.length > 0) {
+        parts.push(
+          isEn
+            ? `${dirty.dirtyFilePaths.length} unsaved file tab(s)`
+            : `${dirty.dirtyFilePaths.length} 个未保存的文件标签`
+        )
+      }
+      if (dirty.dirtyConflictFile) {
+        parts.push(
+          isEn
+            ? `unsaved merge draft (${dirty.dirtyConflictFile})`
+            : `冲突合并草稿（${dirty.dirtyConflictFile}）`
+        )
+      }
+      get().openConfirm({
+        title: isEn ? 'Unsaved changes in repository' : '存在未保存的编辑器修改',
+        description: isEn
+          ? `Removing this repository will discard ${parts.join('; ')}. Continue?`
+          : `移除当前仓库将放弃 ${parts.join('；')}，是否继续？`,
+        confirmLabel: isEn ? 'Discard & Remove' : '放弃并移除',
+        danger: true,
+        onConfirm: async () => {
+          get().clearWorkspaceDirtyState()
+          await get().removeRepository(repoPath, { forceDiscardUnsaved: true })
+        }
+      })
+      return
+    }
     const nextRepos = openRepos.filter((p) => p.toLowerCase() !== repoPath.toLowerCase())
     const allRemaining = [
       ...nextRepos,
@@ -581,8 +673,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().updateSettings({ openRepos: nextRepos, activeRepoPath: nextActive })
     await get().refreshRepoSummaries()
     if (nextActive && nextActive !== activeRepoPath) {
-      await get().selectRepository(nextActive, { immediate: true })
+      await get().selectRepository(nextActive, { immediate: true, forceDiscardUnsaved: true })
     } else if (!nextActive) {
+      get().clearWorkspaceDirtyState()
       repoSwitchSeq += 1
       snapshotRepoPath = null
       if (repoSwitchTimer) {
@@ -645,7 +738,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
   },
 
-  removeRepoFolder: async (folderPath) => {
+  removeRepoFolder: async (folderPath, options) => {
     const { openRepos, repoFolders = [], activeRepoPath } = get().settings
     const removedFolder = repoFolders.find(
       (f) => f.path.toLowerCase() === folderPath.toLowerCase()
@@ -657,12 +750,50 @@ export const useAppStore = create<AppState>((set, get) => ({
     const activeStillPresent =
       activeRepoPath &&
       allRemaining.some((p) => p.toLowerCase() === activeRepoPath.toLowerCase())
+    const dirty = get().workspaceDirtyState
+    const hasUnsavedInRemoved =
+      !activeStillPresent &&
+      Boolean(activeRepoPath) &&
+      isSameRepo(dirty.repoPath, activeRepoPath) &&
+      (dirty.dirtyFilePaths.length > 0 || dirty.dirtyConflictFile !== null)
+    if (!options?.forceDiscardUnsaved && hasUnsavedInRemoved) {
+      const isEn = get().settings.locale === 'en-US'
+      const parts: string[] = []
+      if (dirty.dirtyFilePaths.length > 0) {
+        parts.push(
+          isEn
+            ? `${dirty.dirtyFilePaths.length} unsaved file tab(s)`
+            : `${dirty.dirtyFilePaths.length} 个未保存的文件标签`
+        )
+      }
+      if (dirty.dirtyConflictFile) {
+        parts.push(
+          isEn
+            ? `unsaved merge draft (${dirty.dirtyConflictFile})`
+            : `冲突合并草稿（${dirty.dirtyConflictFile}）`
+        )
+      }
+      get().openConfirm({
+        title: isEn ? 'Unsaved changes in repository' : '存在未保存的编辑器修改',
+        description: isEn
+          ? `Removing this folder will close the active repository and discard ${parts.join('; ')}. Continue?`
+          : `移除此文件夹将关闭当前仓库并放弃 ${parts.join('；')}，是否继续？`,
+        confirmLabel: isEn ? 'Discard & Remove' : '放弃并移除',
+        danger: true,
+        onConfirm: async () => {
+          get().clearWorkspaceDirtyState()
+          await get().removeRepoFolder(folderPath, { forceDiscardUnsaved: true })
+        }
+      })
+      return
+    }
     const nextActive = activeStillPresent ? activeRepoPath : (allRemaining[0] ?? null)
     await get().updateSettings({ repoFolders: nextFolders, activeRepoPath: nextActive })
     await get().refreshRepoSummaries()
     if (nextActive && nextActive !== activeRepoPath) {
-      await get().selectRepository(nextActive, { immediate: true })
+      await get().selectRepository(nextActive, { immediate: true, forceDiscardUnsaved: true })
     } else if (!nextActive) {
+      get().clearWorkspaceDirtyState()
       repoSwitchSeq += 1
       snapshotRepoPath = null
       if (repoSwitchTimer) {
@@ -690,7 +821,49 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectRepository: async (repoPath, options) => {
     const prevState = get()
     const prevRepoPath = snapshotRepoPath
+    if (
+      !options?.forceDiscardUnsaved &&
+      prevState.settings.activeRepoPath &&
+      !isSameRepo(prevState.settings.activeRepoPath, repoPath)
+    ) {
+      const dirty = prevState.workspaceDirtyState
+      if (
+        isSameRepo(dirty.repoPath, prevState.settings.activeRepoPath) &&
+        (dirty.dirtyFilePaths.length > 0 || dirty.dirtyConflictFile !== null)
+      ) {
+        const isEn = prevState.settings.locale === 'en-US'
+        const parts: string[] = []
+        if (dirty.dirtyFilePaths.length > 0) {
+          parts.push(
+            isEn
+              ? `${dirty.dirtyFilePaths.length} unsaved file tab(s)`
+              : `${dirty.dirtyFilePaths.length} 个未保存的文件标签`
+          )
+        }
+        if (dirty.dirtyConflictFile) {
+          parts.push(
+            isEn
+              ? `unsaved merge draft (${dirty.dirtyConflictFile})`
+              : `冲突合并草稿（${dirty.dirtyConflictFile}）`
+          )
+        }
+        get().openConfirm({
+          title: isEn ? 'Discard unsaved edits and switch repository?' : '放弃未保存的修改并切换仓库？',
+          description: isEn
+            ? `The current repository has ${parts.join('; ')}. Switching repositories will discard them.`
+            : `当前仓库存在 ${parts.join('；')}。切换仓库将卸载编辑器并放弃这些草稿。`,
+          confirmLabel: isEn ? 'Discard & Switch' : '放弃并切换',
+          danger: true,
+          onConfirm: async () => {
+            get().clearWorkspaceDirtyState()
+            await get().selectRepository(repoPath, { ...options, forceDiscardUnsaved: true })
+          }
+        })
+        return
+      }
+    }
     if (prevRepoPath && !isSameRepo(prevRepoPath, repoPath)) {
+      get().clearWorkspaceDirtyState()
       saveRepoSnapshot(prevRepoPath, {
         status: prevState.status,
         refs: prevState.refs,
@@ -1478,6 +1651,50 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
   },
 
+  setDirtyFilePaths: (repoPath, filePaths) => {
+    const prev = get().workspaceDirtyState
+    const next: WorkspaceDirtyState = {
+      repoPath,
+      dirtyFilePaths: filePaths,
+      dirtyConflictFile: isSameRepo(prev.repoPath, repoPath) ? prev.dirtyConflictFile : null
+    }
+    if (
+      isSameRepo(prev.repoPath, next.repoPath) &&
+      prev.dirtyConflictFile === next.dirtyConflictFile &&
+      prev.dirtyFilePaths.length === next.dirtyFilePaths.length &&
+      prev.dirtyFilePaths.every((p, i) => p === next.dirtyFilePaths[i])
+    ) {
+      return
+    }
+    set({ workspaceDirtyState: next })
+    syncWindowUnsavedState(next)
+  },
+
+  setDirtyConflictFile: (repoPath, filePath) => {
+    const prev = get().workspaceDirtyState
+    const next: WorkspaceDirtyState = {
+      repoPath,
+      dirtyFilePaths: isSameRepo(prev.repoPath, repoPath) ? prev.dirtyFilePaths : [],
+      dirtyConflictFile: filePath
+    }
+    if (isSameRepo(prev.repoPath, next.repoPath) && prev.dirtyConflictFile === next.dirtyConflictFile) {
+      return
+    }
+    set({ workspaceDirtyState: next })
+    syncWindowUnsavedState(next)
+  },
+
+  clearWorkspaceDirtyState: () => {
+    const next: WorkspaceDirtyState = { repoPath: null, dirtyFilePaths: [], dirtyConflictFile: null }
+    set({ workspaceDirtyState: next })
+    syncWindowUnsavedState(next)
+  },
+
+  notifyDiskOverwrite: (repoPath, paths) => {
+    diskOverwriteSeq += 1
+    set({ diskOverwriteEvent: { repoPath, paths, seq: diskOverwriteSeq } })
+  },
+
   handleGitResult: (result, successMessage) => {
     if (result.ok) {
       if (successMessage) {
@@ -1486,18 +1703,84 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true
     }
     if (result.error) {
-      const { title, detail } = formatErrorForLocale(result.error, get().settings.locale)
+      const locale = get().settings.locale
+      const isEn = locale === 'en-US'
+      const { title, detail } = formatErrorForLocale(result.error, locale)
       const isFsError =
         result.error.code === 'FS_NOT_FOUND' ||
         result.error.code === 'FS_CONFLICT' ||
         result.error.code === 'FS_TRASH_FAILED' ||
+        result.error.code === 'FS_UNSUPPORTED_ENCODING' ||
         result.error.rawMessage.startsWith('TRASH_FAILED:')
-      get().pushToast({
-        kind: 'error',
-        title,
-        detail,
-        showLogAction: !isFsError
-      })
+
+      const showDefaultErrorToast = () => {
+        get().pushToast({
+          kind: 'error',
+          title,
+          detail,
+          showLogAction: !isFsError
+        })
+      }
+
+      if (
+        result.error.code === 'LOCK_FAILED' &&
+        (get().taskStatus?.activeWriteTasks ?? 0) === 0 &&
+        get().settings.activeRepoPath &&
+        typeof window.gitDesktop.inspectIndexLock === 'function'
+      ) {
+        const activeRepo = get().settings.activeRepoPath!
+        void window.gitDesktop
+          .inspectIndexLock(activeRepo)
+          .then((lockRes) => {
+            if (!lockRes.ok || !lockRes.data) {
+              showDefaultErrorToast()
+              return
+            }
+            const info = lockRes.data
+            if (!info.exists || info.hasActiveWriteTasks || info.mtimeMs === undefined) {
+              showDefaultErrorToast()
+              return
+            }
+            const ageLabel = formatLockAge(info.ageMs ?? 0, locale)
+            const recentWarn = (info.ageMs ?? 0) < 15_000
+            get().pushToast({
+              kind: 'error',
+              title,
+              detail: `${detail}\n${info.lockPath} (${isEn ? `age: ${ageLabel}` : `已存在 ${ageLabel}`})`,
+              showLogAction: true,
+              action: {
+                label: isEn ? 'Inspect & remove stale lock' : '检查并移除残留锁文件',
+                onClick: () => {
+                  get().openConfirm({
+                    title: isEn ? 'Remove stale index.lock?' : '确认移除残留的 index.lock？',
+                    description: isEn
+                      ? `Lock file: ${info.lockPath}\nAge: ${ageLabel}${recentWarn ? '\n\nWarning: This lock file was created less than 15 seconds ago. Another Git command may still be running!' : ''}\n\nMake sure no external terminal, IDE, or Git process is currently writing to this repository before removing it.`
+                      : `锁文件路径：${info.lockPath}\n已存在时长：${ageLabel}${recentWarn ? '\n\n高危提示：该锁文件创建不到 15 秒，极可能有外部 Git 进程正在运行。' : ''}\n\n请务必确认外部终端、IDE 等工具中均无正在执行的 Git 命令后再移除。`,
+                    confirmLabel: isEn ? 'Remove Lock File' : '确认移除锁文件',
+                    danger: true,
+                    onConfirm: async () => {
+                      const rmRes = await window.gitDesktop.removeStaleIndexLock(activeRepo, info.mtimeMs!)
+                      if (
+                        get().handleGitResult(
+                          rmRes,
+                          isEn ? 'Removed stale index.lock' : '已移除残留的 index.lock'
+                        )
+                      ) {
+                        await get().refreshActiveRepo(['status'])
+                      }
+                    }
+                  })
+                }
+              }
+            })
+          })
+          .catch(() => {
+            showDefaultErrorToast()
+          })
+        return false
+      }
+
+      showDefaultErrorToast()
     }
     return false
   },

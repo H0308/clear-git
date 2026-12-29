@@ -21,14 +21,18 @@ import type {
   CommitQueryOptions,
   CommitResult,
   ConflictFileContext,
+  ConflictMarkerCheckResult,
   ConflictResolutionStrategy,
+  FetchOptions,
   FileDiff,
   FileHistoryEntry,
   FileStatusKind,
   ForgeCheckoutPrOptions,
   ForgeCheckoutPrResult,
+  IndexLockInfo,
   LastCommitMessage,
   PatchActionRequest,
+  PullOptions,
   PushOptions,
   ReflogEntry,
   RemoteInfo,
@@ -41,10 +45,18 @@ import type {
   SaveConflictResolutionResult,
   StashEntry,
   TagInfo,
+  TextEncodingKind,
   UndoCommitRequest,
   WorkflowControlAction,
   WorktreeInfo
 } from '@shared/git-types'
+import { countRemainingConflictMarkers } from '@shared/three-way-merge'
+import {
+  decodeTextBuffer,
+  detectTextEncoding,
+  encodeTextForDisk,
+  looksBinaryBuffer
+} from '../fs/encoding'
 import { resolveSafeRepoPath } from '../fs/path-guard'
 import { GitCommandError, GitExecutor, GitReadCanceledError, type GitCloneAuth, type GitExecResult } from './executor'
 import { RepoTaskScheduler } from './scheduler'
@@ -54,9 +66,10 @@ import {
   detectLanguage,
   getImageMime,
   isImageFile,
-  parseUnifiedDiff
+  parseUnifiedDiff,
+  parseUnifiedDiffBuffer
 } from './parsers/diff'
-import { buildMultiHunkUnifiedPatch } from './patch'
+import { buildMultiHunkUnifiedPatchBuffer, parseRawUnifiedDiffForPatch } from './patch'
 import { parseRawLogAndBuildGraph } from './graph'
 
 export interface GitServiceOptions {
@@ -70,16 +83,8 @@ function isFullOid(value: string): boolean {
   return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value)
 }
 
-function sha256Hex(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex')
-}
-
-function looksBinaryBuffer(buf: Buffer): boolean {
-  const checkLen = Math.min(buf.length, 8192)
-  for (let i = 0; i < checkLen; i += 1) {
-    if (buf[i] === 0) return true
-  }
-  return false
+function sha256BufferHex(buf: Buffer): string {
+  return createHash('sha256').update(buf).digest('hex')
 }
 
 function withLiteralPathspecs(args: string[]): string[] {
@@ -722,13 +727,15 @@ export class GitService {
         cwd: repoPath,
         args,
         isWrite: false,
+        captureRawStdout: true,
         skipLog: true
       })
       assertNotTruncated(res, 'git diff')
 
-      const diff = parseUnifiedDiff(res.stdout, filePath, isUnmerged ? 'unmerged' : 'modified')
+      const rawBuf = res.rawStdout ?? Buffer.from(res.stdout, 'utf-8')
+      const diff = parseUnifiedDiffBuffer(rawBuf, filePath, isUnmerged ? 'unmerged' : 'modified')
       if (isUnmerged) diff.status = 'unmerged'
-      diff.rawDiffHash = sha256Hex(res.stdout)
+      diff.rawDiffHash = sha256BufferHex(rawBuf)
       diff.contextLines = clampedContext
       diff.ignoreWhitespace = ignoreWhitespace
 
@@ -946,10 +953,11 @@ export class GitService {
         cwd: repoPath,
         args,
         isWrite: false,
+        captureRawStdout: true,
         skipLog: true
       })
 
-      const diff = parseUnifiedDiff(res.stdout, filePath)
+      const diff = parseUnifiedDiffBuffer(res.rawStdout ?? Buffer.from(res.stdout, 'utf-8'), filePath)
       if (diff.isImage) {
         const mime = getImageMime(filePath)
         const [oldBuf, newBuf] = await Promise.all([
@@ -1071,12 +1079,14 @@ export class GitService {
         cwd: repoPath,
         args,
         isWrite: false,
+        captureRawStdout: true,
         allowNonZeroExit: true,
         skipLog: true
       })
 
-      if (res.exitCode === 0 && res.stdout.trim()) {
-        return parseUnifiedDiff(res.stdout, filePath)
+      const rawBuf = res.rawStdout ?? Buffer.from(res.stdout, 'utf-8')
+      if (res.exitCode === 0 && rawBuf.length > 0 && res.stdout.trim()) {
+        return parseUnifiedDiffBuffer(rawBuf, filePath)
       }
 
       // Untracked files saved via `git stash push -u` live in the 3rd parent (<stash>^3)
@@ -1366,11 +1376,42 @@ export class GitService {
       }
 
       if (tracked.length > 0) {
-        await this.executor.exec({
-          cwd: repoPath,
-          args: withLiteralPathspecs(['restore', '--worktree', '--', ...tracked]),
-          isWrite: true
-        })
+        const latestStatus = await this.readStatusDirect(repoPath, true)
+        const submoduleByPath = new Map(
+          latestStatus.unstaged
+            .filter((item) => item.isSubmodule)
+            .map((item) => [item.path.replace(/\\/g, '/'), item])
+        )
+        const regularTracked: string[] = []
+        const submodulePaths: string[] = []
+
+        for (const p of tracked) {
+          const normP = p.replace(/\\/g, '/')
+          const sub = submoduleByPath.get(normP)
+          if (sub) {
+            if (sub.submoduleDirty?.trackedModified || sub.submoduleDirty?.untrackedPresent) {
+              throw new Error(`SUBMODULE_DIRTY_DISCARD:${p}`)
+            }
+            submodulePaths.push(p)
+          } else {
+            regularTracked.push(p)
+          }
+        }
+
+        if (regularTracked.length > 0) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: withLiteralPathspecs(['restore', '--worktree', '--', ...regularTracked]),
+            isWrite: true
+          })
+        }
+        if (submodulePaths.length > 0) {
+          await this.executor.exec({
+            cwd: repoPath,
+            args: ['submodule', 'update', '--checkout', '--progress', '--', ...submodulePaths],
+            isWrite: true
+          })
+        }
       }
 
       for (const { relPath, abs } of resolvedTargets) {
@@ -1462,23 +1503,21 @@ export class GitService {
         cwd: req.repoPath,
         args: diffArgs,
         isWrite: false,
+        captureRawStdout: true,
         skipLog: true
       })
       assertNotTruncated(diffRes, 'git diff (patch)')
 
+      const rawDiffBuf = diffRes.rawStdout ?? Buffer.from(diffRes.stdout, 'utf-8')
       if (req.expectedDiffHash) {
-        const currentHash = sha256Hex(diffRes.stdout)
+        const currentHash = sha256BufferHex(rawDiffBuf)
         if (currentHash !== req.expectedDiffHash) {
           throw new Error('DIFF_STALE: diff content changed since last load')
         }
       }
 
-      if (/^diff --(?:cc|combined) /m.test(diffRes.stdout)) {
-        throw new Error('patch does not apply: partial staging is not supported for conflicted files')
-      }
-
-      const parsed = parseUnifiedDiff(diffRes.stdout, req.filePath)
-      if (parsed.status === 'unmerged') {
+      const parsed = parseRawUnifiedDiffForPatch(rawDiffBuf)
+      if (parsed.isCombined || parsed.status === 'unmerged') {
         throw new Error('patch does not apply: partial staging is not supported for conflicted files')
       }
       const hunkSelections = rawSelections.map((sel) => {
@@ -1489,11 +1528,10 @@ export class GitService {
         return { hunk, selectedLineIds: sel.lineIds }
       })
 
-      const fileMode = /^(?:new|deleted) file mode ([0-7]{6})$/m.exec(diffRes.stdout)?.[1]
-      const fileChange = fileMode && (parsed.status === 'added' || parsed.status === 'deleted')
+      const fileChange = parsed.fileMode && (parsed.status === 'added' || parsed.status === 'deleted')
         ? {
             kind: parsed.status,
-            fileMode,
+            fileMode: parsed.fileMode,
             allChangesSelected: parsed.hunks.every((hunk) => {
               const selection = hunkSelections.find((item) => item.hunk === hunk)
               if (!selection) return false
@@ -1503,7 +1541,7 @@ export class GitService {
             })
           } as const
         : undefined
-      const patchText = buildMultiHunkUnifiedPatch({
+      const patchBuffer = buildMultiHunkUnifiedPatchBuffer({
         filePath: req.filePath,
         oldPath: parsed.oldPath,
         fileChange,
@@ -1524,7 +1562,7 @@ export class GitService {
       await this.executor.exec({
         cwd: req.repoPath,
         args: ['apply', '--check', ...baseApplyArgs.slice(1)],
-        stdin: patchText,
+        stdin: patchBuffer,
         isWrite: false,
         skipLog: true
       })
@@ -1532,7 +1570,7 @@ export class GitService {
       await this.executor.exec({
         cwd: req.repoPath,
         args: baseApplyArgs,
-        stdin: patchText,
+        stdin: patchBuffer,
         isWrite: true
       })
     })
@@ -1637,13 +1675,13 @@ export class GitService {
           }
           await this.executor.exec({
             cwd: repoPath,
-            args: ['switch', localName],
+            args: ['switch', '--progress', localName],
             isWrite: true
           })
         } else {
           await this.executor.exec({
             cwd: repoPath,
-            args: ['switch', '-c', localName, '--track', cleanTarget],
+            args: ['switch', '--progress', '-c', localName, '--track', cleanTarget],
             isWrite: true
           })
         }
@@ -1661,7 +1699,7 @@ export class GitService {
       if (localBranchCheck.exitCode === 0) {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['switch', cleanTarget],
+          args: ['switch', '--progress', cleanTarget],
           isWrite: true
         })
         return
@@ -1677,7 +1715,7 @@ export class GitService {
       if (commitCheck.exitCode === 0) {
         await this.executor.exec({
           cwd: repoPath,
-          args: ['switch', '--detach', cleanTarget],
+          args: ['switch', '--progress', '--detach', cleanTarget],
           isWrite: true
         })
         return
@@ -2050,7 +2088,7 @@ export class GitService {
     }
     await this.executor.exec({
       cwd: resolvedParent,
-      args: ['clone', '--', cleanUrl, targetPath],
+      args: ['clone', '--progress', '--', cleanUrl, targetPath],
       cloneAuth,
       isWrite: true,
       timeoutMs: NETWORK_GIT_TIMEOUT_MS
@@ -2498,10 +2536,47 @@ export class GitService {
         }
       }
 
-      const baseContent = baseBuf ? baseBuf.toString('utf-8') : null
-      const oursContent = oursBuf ? oursBuf.toString('utf-8') : null
-      const theirsContent = theirsBuf ? theirsBuf.toString('utf-8') : null
-      const workingContent = workingBuf ? workingBuf.toString('utf-8') : null
+      const baseDecoded = baseBuf ? decodeTextBuffer(baseBuf) : null
+      const oursDecoded = oursBuf ? decodeTextBuffer(oursBuf) : null
+      const theirsDecoded = theirsBuf ? decodeTextBuffer(theirsBuf) : null
+      const workingDecoded = workingBuf ? decodeTextBuffer(workingBuf) : null
+
+      const nonUtf8Decoded = [workingDecoded, oursDecoded, theirsDecoded, baseDecoded].find(
+        (d) => d?.encoding === 'non-utf8'
+      )
+      if (nonUtf8Decoded) {
+        return {
+          path: normalizedPath,
+          language,
+          kind: 'unsupported-encoding',
+          hasBase,
+          hasOurs,
+          hasTheirs,
+          baseContent: null,
+          oursContent: null,
+          theirsContent: null,
+          workingContent: null,
+          workingExists,
+          workingMtimeMs,
+          eol: '\n',
+          oursLabel,
+          theirsLabel,
+          isRebasing: status.isRebasing,
+          encoding: 'non-utf8',
+          displayEncoding: nonUtf8Decoded.displayEncoding
+        }
+      }
+
+      const encoding: TextEncodingKind = [workingDecoded, oursDecoded, theirsDecoded, baseDecoded].some(
+        (d) => d?.encoding === 'utf-8-bom'
+      )
+        ? 'utf-8-bom'
+        : 'utf-8'
+
+      const baseContent = baseDecoded ? baseDecoded.text : null
+      const oursContent = oursDecoded ? oursDecoded.text : null
+      const theirsContent = theirsDecoded ? theirsDecoded.text : null
+      const workingContent = workingDecoded ? workingDecoded.text : null
 
       const eol: '\r\n' | '\n' =
         workingContent?.includes('\r\n') ||
@@ -2526,7 +2601,9 @@ export class GitService {
         eol,
         oursLabel,
         theirsLabel,
-        isRebasing: status.isRebasing
+        isRebasing: status.isRebasing,
+        encoding,
+        displayEncoding: encoding === 'utf-8-bom' ? 'UTF-8 BOM' : 'UTF-8'
       }
     })
   }
@@ -2580,7 +2657,43 @@ export class GitService {
           mkdirSync(dirname(absPath), { recursive: true })
         }
 
-        writeFileSync(absPath, options.content, 'utf-8')
+        let targetEncoding: 'utf-8' | 'utf-8-bom' = 'utf-8'
+        if (existsSync(absPath)) {
+          const existingBuf = readFileSync(absPath)
+          if (existingBuf.length > 0) {
+            if (looksBinaryBuffer(existingBuf) || detectTextEncoding(existingBuf) === 'non-utf8') {
+              throw new Error(`FS_UNSUPPORTED_ENCODING:${basename(absPath)}`)
+            }
+            if (detectTextEncoding(existingBuf) === 'utf-8-bom') {
+              targetEncoding = 'utf-8-bom'
+            }
+          }
+        }
+        const stagesRes = await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['ls-files', '-u', '-z', '--', normalizedPath]),
+          isWrite: false,
+          skipLog: true,
+          allowNonZeroExit: true
+        })
+        for (const entry of stagesRes.stdout.split('\0')) {
+          if (!entry) continue
+          const tabIdx = entry.indexOf('\t')
+          if (tabIdx <= 0 || entry.slice(tabIdx + 1) !== normalizedPath) continue
+          const meta = entry.slice(0, tabIdx).trim().split(/\s+/)
+          const oid = meta[1]
+          if (!oid) continue
+          const stageBuf = await this.executor.execBuffer(repoPath, ['cat-file', '-p', oid])
+          if (!stageBuf || stageBuf.length === 0) continue
+          if (looksBinaryBuffer(stageBuf) || detectTextEncoding(stageBuf) === 'non-utf8') {
+            throw new Error(`FS_UNSUPPORTED_ENCODING:${basename(absPath)}`)
+          }
+          if (targetEncoding === 'utf-8' && (meta[2] === '2' || meta[2] === '3') && detectTextEncoding(stageBuf) === 'utf-8-bom') {
+            targetEncoding = 'utf-8-bom'
+          }
+        }
+
+        writeFileSync(absPath, encodeTextForDisk(options.content, targetEncoding))
         const nextStat = statSync(absPath)
 
         if (options.stage) {
@@ -2597,6 +2710,120 @@ export class GitService {
         }
       }
     )
+  }
+
+  async checkConflictMarkers(repoPath: string, filePath: string): Promise<ConflictMarkerCheckResult> {
+    return this.scheduler.runRead(repoPath, async () => {
+      const normalizedPath = filePath.replace(/\\/g, '/')
+      const absPath = resolveSafeRepoPath(repoPath, normalizedPath, {
+        allowRoot: false,
+        allowGitDir: false,
+        followFinalSymlink: true
+      })
+      let st
+      try {
+        st = statSync(absPath)
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+          return { markerCount: 0, skipped: 'missing' }
+        }
+        throw err
+      }
+      if (!st.isFile()) return { markerCount: 0, skipped: 'missing' }
+      if (st.size > MAX_TEXT_DIFF_BYTES) return { markerCount: 0, skipped: 'too-large' }
+      const buf = readFileSync(absPath)
+      if (looksBinaryBuffer(buf)) return { markerCount: 0, skipped: 'binary' }
+      const decoded = decodeTextBuffer(buf)
+      return { markerCount: countRemainingConflictMarkers(decoded.text) }
+    })
+  }
+
+  private async resolveSafeIndexLockPath(repoPath: string): Promise<string> {
+    const [lockPathRes, gitDirRes, commonDirRes] = await Promise.all([
+      this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--git-path', 'index.lock'],
+        isWrite: false,
+        skipLog: true
+      }),
+      this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--git-dir'],
+        isWrite: false,
+        skipLog: true
+      }),
+      this.executor.exec({
+        cwd: repoPath,
+        args: ['rev-parse', '--git-common-dir'],
+        isWrite: false,
+        skipLog: true
+      })
+    ])
+    const lockAbs = resolve(repoPath, lockPathRes.stdout.trim())
+    if (basename(lockAbs).toLowerCase() !== 'index.lock') {
+      throw new Error('PATH_ESCAPE: resolved lock path is not index.lock')
+    }
+    const allowedDirs = [
+      resolve(repoPath, gitDirRes.stdout.trim()),
+      resolve(repoPath, commonDirRes.stdout.trim())
+    ]
+    const norm = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p)
+    const isInsideAllowed = allowedDirs.some((dir) => {
+      const rel = relative(norm(dir), norm(lockAbs))
+      return Boolean(rel) && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`)
+    })
+    if (!isInsideAllowed) {
+      throw new Error('PATH_ESCAPE: index.lock path escapes repository git metadata directory')
+    }
+    return lockAbs
+  }
+
+  async inspectIndexLock(repoPath: string): Promise<IndexLockInfo> {
+    const lockPath = await this.resolveSafeIndexLockPath(repoPath)
+    const hasActiveWriteTasks = this.scheduler.hasActiveWrites(repoPath)
+    try {
+      const lst = lstatSync(lockPath)
+      if (!lst.isFile()) {
+        return { exists: false, lockPath, hasActiveWriteTasks }
+      }
+      return {
+        exists: true,
+        lockPath,
+        sizeBytes: lst.size,
+        mtimeMs: lst.mtimeMs,
+        ageMs: Math.max(0, Date.now() - lst.mtimeMs),
+        hasActiveWriteTasks
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        return { exists: false, lockPath, hasActiveWriteTasks }
+      }
+      throw err
+    }
+  }
+
+  async removeStaleIndexLock(repoPath: string, expectedMtimeMs: number): Promise<void> {
+    if (this.scheduler.hasActiveWrites(repoPath)) {
+      throw new Error('LOCK_ACTIVE_INTERNAL: active internal write task')
+    }
+    const lockPath = await this.resolveSafeIndexLockPath(repoPath)
+    let lst
+    try {
+      lst = lstatSync(lockPath)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return
+      throw err
+    }
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new Error('PATH_ESCAPE: index.lock is not a regular file')
+    }
+    if (Math.abs(lst.mtimeMs - expectedMtimeMs) > 2) {
+      throw new Error('LOCK_CHANGED: index.lock mtime changed')
+    }
+    if (this.scheduler.hasActiveWrites(repoPath)) {
+      throw new Error('LOCK_ACTIVE_INTERNAL: active internal write task')
+    }
+    unlinkSync(lockPath)
   }
 
   async workflowControl(repoPath: string, action: WorkflowControlAction): Promise<void> {
@@ -2745,10 +2972,12 @@ export class GitService {
     throw new Error('does not appear to be a git repository remote configured')
   }
 
-  async fetch(repoPath: string, remote?: string): Promise<void> {
+  async fetch(repoPath: string, remote?: string, options?: FetchOptions): Promise<void> {
     const cleanRemote = remote ? assertValidRefToken(remote, 'remote') : undefined
+    const shouldPrune = options?.prune !== false
     await this.scheduler.runWrite(repoPath, '获取远程更新 (Fetch)', async () => {
-      const args = cleanRemote ? ['fetch', cleanRemote, '--prune'] : ['fetch', '--all', '--prune']
+      const args = cleanRemote ? ['fetch', '--progress', cleanRemote] : ['fetch', '--progress', '--all']
+      if (shouldPrune) args.push('--prune')
       await this.executor.exec({
         cwd: repoPath,
         args,
@@ -2758,11 +2987,23 @@ export class GitService {
     })
   }
 
-  async pull(repoPath: string): Promise<void> {
+  async pull(repoPath: string, options?: PullOptions): Promise<void> {
+    const strategy = options?.strategy ?? 'default'
+    const autoStash = options?.autoStash
     await this.scheduler.runWrite(repoPath, '拉取远程更新 (Pull)', async () => {
+      const args = ['pull', '--progress']
+      if (strategy === 'ff-only') args.push('--ff-only')
+      else if (strategy === 'merge') args.push('--no-rebase')
+      else if (strategy === 'rebase') args.push('--rebase')
+
+      if (autoStash === true) {
+        args.push('--autostash')
+      } else if (autoStash === false && (strategy === 'merge' || strategy === 'rebase')) {
+        args.push('--no-autostash')
+      }
       await this.executor.exec({
         cwd: repoPath,
-        args: ['pull'],
+        args,
         isWrite: true,
         timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })
@@ -2893,7 +3134,7 @@ export class GitService {
       // Fetch into FETCH_HEAD first so existing local branches are never overwritten by default.
       await this.executor.exec({
         cwd: repoPath,
-        args: ['fetch', cleanRemote, cleanFetchRef],
+        args: ['fetch', '--progress', cleanRemote, cleanFetchRef],
         isWrite: true,
         timeoutMs: NETWORK_GIT_TIMEOUT_MS
       })

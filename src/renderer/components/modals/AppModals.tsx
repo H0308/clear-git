@@ -37,9 +37,13 @@ import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton
 import { ForgeRepositoryPicker } from '@renderer/components/modals/ForgeRepositoryPicker'
 import type { ForgeCloneRepository, ForgeCloneSource } from '@shared/forge-types'
 import type { FriendlyGitError } from '@shared/error-codes'
+import type { FileChange } from '@shared/git-types'
 import { OnboardingModal } from '@renderer/components/modals/OnboardingModal'
 import { cn } from '@renderer/utils/cn'
 import { confirmPushAllTags, getTagRemote, requestUndoHead, undoCommit } from '@renderer/utils/gitActions'
+import { getUnsavedWarningForGitAction } from '@renderer/utils/unsavedGuard'
+
+const LARGE_UNTRACKED_STASH_THRESHOLD = 100
 
 const overlayCls = 'fixed inset-0 z-50 bg-black/48 ui-overlay-anim'
 const contentCls =
@@ -152,8 +156,8 @@ function ConfirmModal() {
   return (
     <Dialog.Root open={Boolean(confirmDialog)} onOpenChange={(open) => !open && !busy && closeConfirm()}>
       <Dialog.Portal>
-        <Dialog.Overlay className={overlayCls} style={{ zIndex: 60 }} />
-        <Dialog.Content className={contentCls} style={{ zIndex: 60 }}>
+        <Dialog.Overlay className={overlayCls} style={{ zIndex: 85 }} />
+        <Dialog.Content className={contentCls} style={{ zIndex: 85 }}>
           <div className="flex items-start gap-3">
             <div
               className={cn(
@@ -638,6 +642,13 @@ function CreateTagModal() {
   )
 }
 
+function isDirtySubmoduleEntry(file: FileChange): boolean {
+  return Boolean(
+    file.isSubmodule &&
+      (file.submoduleDirty?.trackedModified || file.submoduleDirty?.untrackedPresent)
+  )
+}
+
 function DiscardModal() {
   const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
@@ -647,6 +658,7 @@ function DiscardModal() {
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const pushToast = useAppStore((s) => s.pushToast)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
 
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
   const [busy, setBusy] = useState(false)
@@ -656,7 +668,9 @@ function DiscardModal() {
     const latest = useAppStore.getState().status
     const initial = new Set<string>()
     for (const file of latest?.unstaged ?? []) {
-      initial.add(`t:${file.path}`)
+      if (!isDirtySubmoduleEntry(file)) {
+        initial.add(`t:${file.path}`)
+      }
     }
     setSelectedKeys(initial)
   }, [open])
@@ -664,20 +678,25 @@ function DiscardModal() {
   if (!repoPath) return null
 
   const trackedFiles = status?.unstaged ?? []
+  const selectableTracked = trackedFiles.filter((file) => !isDirtySubmoduleEntry(file))
+  const dirtySubmoduleCount = trackedFiles.length - selectableTracked.length
   const untrackedFiles = status?.untracked ?? []
   const allFiles = [...trackedFiles, ...untrackedFiles]
+  const selectableAllCount = selectableTracked.length + untrackedFiles.length
   const stagedCount = status?.staged.length ?? 0
   const conflictedCount = status?.conflicted.length ?? 0
 
   const fileKey = (path: string, isUntracked: boolean) => `${isUntracked ? 'u' : 't'}:${path}`
 
-  const selectedTracked = trackedFiles.filter((file) => selectedKeys.has(fileKey(file.path, false)))
+  const selectedTracked = selectableTracked.filter((file) =>
+    selectedKeys.has(fileKey(file.path, false))
+  )
   const selectedUntracked = untrackedFiles.filter((file) =>
     selectedKeys.has(fileKey(file.path, true))
   )
   const totalSelected = selectedTracked.length + selectedUntracked.length
   const allTrackedSelected =
-    trackedFiles.length > 0 && selectedTracked.length === trackedFiles.length
+    selectableTracked.length > 0 && selectedTracked.length === selectableTracked.length
   const allUntrackedSelected =
     untrackedFiles.length > 0 && selectedUntracked.length === untrackedFiles.length
 
@@ -691,7 +710,8 @@ function DiscardModal() {
   }
 
   const toggleCategory = (isUntracked: boolean) => {
-    const targetFiles = isUntracked ? untrackedFiles : trackedFiles
+    const targetFiles = isUntracked ? untrackedFiles : selectableTracked
+    if (targetFiles.length === 0) return
     const allSelected = isUntracked ? allUntrackedSelected : allTrackedSelected
     setSelectedKeys((prev) => {
       const next = new Set(prev)
@@ -706,7 +726,7 @@ function DiscardModal() {
 
   const selectAllFiles = () => {
     const next = new Set<string>()
-    for (const file of trackedFiles) next.add(fileKey(file.path, false))
+    for (const file of selectableTracked) next.add(fileKey(file.path, false))
     for (const file of untrackedFiles) next.add(fileKey(file.path, true))
     setSelectedKeys(next)
   }
@@ -720,6 +740,16 @@ function DiscardModal() {
   if (conflictedCount > 0) {
     keptHints.push(fmt(t.modals.discardKeptConflicted, { count: conflictedCount }))
   }
+  if (dirtySubmoduleCount > 0) {
+    keptHints.push(fmt(t.modals.discardKeptDirtySubmodule, { count: dirtySubmoduleCount }))
+  }
+  const unsavedDiscardWarn =
+    totalSelected > 0
+      ? getUnsavedWarningForGitAction(
+          repoPath,
+          [...selectedTracked, ...selectedUntracked].map((f) => f.path)
+        )
+      : null
 
   const submit = async () => {
     if (busy || !status || totalSelected === 0) return
@@ -745,7 +775,8 @@ function DiscardModal() {
           return (
             !latest ||
             latest.indexCode !== file.indexCode ||
-            latest.worktreeCode !== file.worktreeCode
+            latest.worktreeCode !== file.worktreeCode ||
+            isDirtySubmoduleEntry(latest) !== isDirtySubmoduleEntry(file)
           )
         }) ||
         targetUntracked.some((file) => !latestUntrackedSet.has(file.path))
@@ -766,6 +797,7 @@ function DiscardModal() {
       ]
       const res = await window.gitDesktop.discardFiles(repoPath, payload)
       const ok = handleGitResult(res, fmt(t.toast.discardSuccess, { count: payload.length }))
+      if (ok) notifyDiskOverwrite(repoPath, payload.map((p) => p.path))
       await refreshActiveRepo(['status'])
       if (ok) setOpen(false)
     } finally {
@@ -798,13 +830,14 @@ function DiscardModal() {
               {trackedFiles.length > 0 && (
                 <AppCheckbox
                   checked={allTrackedSelected}
+                  disabled={selectableTracked.length === 0}
                   onCheckedChange={() => toggleCategory(false)}
                   label={
                     <span className="flex flex-col gap-0.5">
                       <span className="text-xs font-medium text-fg-primary">
                         {fmt(t.modals.discardTrackedLabel, {
                           selected: selectedTracked.length,
-                          count: trackedFiles.length
+                          count: selectableTracked.length
                         })}
                       </span>
                       <span className="text-2xs text-fg-muted">
@@ -841,6 +874,11 @@ function DiscardModal() {
                 {keptHints.join('；')}
               </p>
             )}
+            {unsavedDiscardWarn && (
+              <p className="rounded-md border border-border-subtle bg-status-modifiedBg px-2.5 py-1.5 text-2xs leading-relaxed text-status-modified">
+                {unsavedDiscardWarn}
+              </p>
+            )}
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-2xs font-medium text-fg-secondary px-0.5">
@@ -854,7 +892,7 @@ function DiscardModal() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      disabled={totalSelected === allFiles.length}
+                      disabled={selectableAllCount === 0 || totalSelected === selectableAllCount}
                       onClick={selectAllFiles}
                       className="rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent-soft disabled:opacity-40 disabled:hover:bg-transparent"
                     >
@@ -879,26 +917,47 @@ function DiscardModal() {
                 ) : (
                   allFiles.map((file) => {
                     const isUntracked = file.status === 'untracked'
+                    const blockedSubmodule = !isUntracked && isDirtySubmoduleEntry(file)
                     const key = fileKey(file.path, isUntracked)
-                    const checked = selectedKeys.has(key)
+                    const checked = !blockedSubmodule && selectedKeys.has(key)
                     return (
                       <AppCheckbox
                         key={key}
                         checked={checked}
-                        onCheckedChange={() => toggleFile(key)}
+                        disabled={blockedSubmodule}
+                        onCheckedChange={() => {
+                          if (!blockedSubmodule) toggleFile(key)
+                        }}
                         className={cn(
-                          'flex w-full items-center rounded-md px-2 py-1 text-2xs hover:bg-bg-hover [&>span:last-child]:flex-1 [&>span:last-child]:min-w-0',
-                          !checked && 'opacity-70'
+                          'flex w-full items-center rounded-md px-2 py-1 text-2xs [&>span:last-child]:flex-1 [&>span:last-child]:min-w-0',
+                          !blockedSubmodule && 'hover:bg-bg-hover',
+                          !checked && !blockedSubmodule && 'opacity-70'
                         )}
                         label={
                           <span
-                            title={file.path}
+                            title={
+                              blockedSubmodule
+                                ? `${file.path} — ${t.modals.discardDirtySubmoduleHint}`
+                                : file.path
+                            }
                             className="flex min-w-0 items-center gap-2"
                           >
                             <StatusBadge status={file.status} />
                             <span className="font-mono text-fg-primary truncate flex-1 min-w-0">
                               {file.path}
                             </span>
+                            {file.isSubmodule && (
+                              <span
+                                className={cn(
+                                  'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] leading-none',
+                                  blockedSubmodule
+                                    ? 'bg-status-modifiedBg text-status-modified'
+                                    : 'bg-bg-active text-fg-muted'
+                                )}
+                              >
+                                {t.changes.submoduleBadge}
+                              </span>
+                            )}
                             {isUntracked && (
                               <Trash2 className="h-3 w-3 shrink-0 text-fg-subtle" />
                             )}
@@ -933,12 +992,18 @@ function DiscardModal() {
 }
 
 function CreateStashModal() {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
+  const status = useAppStore((s) => s.status)
   const open = useAppStore((s) => s.stashModalOpen)
   const setOpen = useAppStore((s) => s.setStashModalOpen)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
+
+  const untrackedCount = status?.untracked.length ?? 0
+  const isLargeUntracked = untrackedCount > LARGE_UNTRACKED_STASH_THRESHOLD
+  const unsavedStashWarn = repoPath ? getUnsavedWarningForGitAction(repoPath, 'all') : null
 
   const [message, setMessage] = useState('')
   const [includeUntracked, setIncludeUntracked] = useState(true)
@@ -947,8 +1012,9 @@ function CreateStashModal() {
 
   useEffect(() => {
     if (open) {
+      const latestUntracked = useAppStore.getState().status?.untracked.length ?? 0
       setMessage('')
-      setIncludeUntracked(true)
+      setIncludeUntracked(latestUntracked > 0 && latestUntracked <= LARGE_UNTRACKED_STASH_THRESHOLD)
       setKeepIndex(false)
     }
   }, [open])
@@ -959,10 +1025,11 @@ function CreateStashModal() {
     try {
       const res = await window.gitDesktop.stashPush(repoPath, {
         message: message.trim() || undefined,
-        includeUntracked,
+        includeUntracked: untrackedCount > 0 ? includeUntracked : false,
         keepIndex
       })
       if (handleGitResult(res, t.toast.stashCreated)) {
+        notifyDiskOverwrite(repoPath, 'all')
         setOpen(false)
         await refreshActiveRepo(['status', 'refs', 'stashes'])
       }
@@ -1002,17 +1069,28 @@ function CreateStashModal() {
 
             <div className="flex flex-col gap-2">
               <AppCheckbox
-                checked={includeUntracked}
+                disabled={untrackedCount === 0}
+                checked={untrackedCount > 0 && includeUntracked}
                 onCheckedChange={setIncludeUntracked}
-                label={t.modals.stashIncludeUntracked}
+                label={`${t.modals.stashIncludeUntracked} (${untrackedCount})`}
                 className="text-xs"
               />
+              {isLargeUntracked && (
+                <p className="rounded-md border border-border-subtle bg-status-modifiedBg px-2.5 py-1.5 text-2xs leading-relaxed text-status-modified">
+                  {fmt(t.modals.stashLargeUntrackedWarning, { count: untrackedCount })}
+                </p>
+              )}
               <AppCheckbox
                 checked={keepIndex}
                 onCheckedChange={setKeepIndex}
                 label={t.modals.stashKeepIndex}
                 className="text-xs"
               />
+              {unsavedStashWarn && (
+                <p className="rounded-md border border-border-subtle bg-status-modifiedBg px-2.5 py-1.5 text-2xs leading-relaxed text-status-modified">
+                  {unsavedStashWarn}
+                </p>
+              )}
             </div>
           </fieldset>
 
@@ -1960,6 +2038,46 @@ function CommandPaletteModal() {
             const res = await window.gitDesktop.pull(repoPath)
             if (handleGitResult(res, t.toast.pullSuccess)) {
               await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        },
+        {
+          id: 'git-pull-ff-only',
+          label: t.toolbar.pullFfOnly,
+          category: 'Git',
+          icon: <ArrowDownToLine className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.pull(repoPath, { strategy: 'ff-only' })
+            if (handleGitResult(res, t.toast.pullSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            }
+          }
+        },
+        {
+          id: 'git-pull-rebase',
+          label: t.toolbar.pullRebase,
+          category: 'Git',
+          icon: <ArrowDownToLine className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.pull(repoPath, { strategy: 'rebase' })
+            if (handleGitResult(res, t.toast.pullSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            } else {
+              await refreshActiveRepo(['status'])
+            }
+          }
+        },
+        {
+          id: 'git-pull-merge',
+          label: t.toolbar.pullMerge,
+          category: 'Git',
+          icon: <ArrowDownToLine className="h-3.5 w-3.5" />,
+          run: async () => {
+            const res = await window.gitDesktop.pull(repoPath, { strategy: 'merge' })
+            if (handleGitResult(res, t.toast.pullSuccess)) {
+              await refreshActiveRepo(['status', 'refs', 'history'])
+            } else {
+              await refreshActiveRepo(['status'])
             }
           }
         },

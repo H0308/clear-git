@@ -26,6 +26,14 @@ const api: GitDesktopAPI = {
     ipcRenderer.on('event:windowFullScreen', handler)
     return () => ipcRenderer.removeListener('event:windowFullScreen', handler)
   },
+  setWindowUnsavedState: (hasUnsaved) => ipcRenderer.invoke('window:setUnsavedState', hasUnsaved),
+  confirmWindowClose: () => ipcRenderer.invoke('window:confirmClose'),
+  cancelWindowClose: () => ipcRenderer.invoke('window:cancelClose'),
+  onRequestWindowClose: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('event:requestWindowClose', handler)
+    return () => ipcRenderer.removeListener('event:requestWindowClose', handler)
+  },
 
   getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
   updaterGetState: () => ipcRenderer.invoke('updater:getState'),
@@ -120,6 +128,11 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('git:getConflictContext', repoPath, filePath),
   saveConflictResolution: (repoPath, filePath, options) =>
     ipcRenderer.invoke('git:saveConflictResolution', repoPath, filePath, options),
+  checkConflictMarkers: (repoPath, filePath) =>
+    ipcRenderer.invoke('git:checkConflictMarkers', repoPath, filePath),
+  inspectIndexLock: (repoPath) => ipcRenderer.invoke('git:inspectIndexLock', repoPath),
+  removeStaleIndexLock: (repoPath, expectedMtimeMs) =>
+    ipcRenderer.invoke('git:removeStaleIndexLock', repoPath, expectedMtimeMs),
   workflowControl: (repoPath, action) =>
     ipcRenderer.invoke('git:workflowControl', repoPath, action),
 
@@ -167,8 +180,8 @@ const api: GitDesktopAPI = {
     ipcRenderer.invoke('git:removeWorktree', repoPath, worktreePath, force),
   pruneWorktrees: (repoPath) => ipcRenderer.invoke('git:pruneWorktrees', repoPath),
 
-  fetch: (repoPath, remote) => ipcRenderer.invoke('git:fetch', repoPath, remote),
-  pull: (repoPath) => ipcRenderer.invoke('git:pull', repoPath),
+  fetch: (repoPath, remote, options) => ipcRenderer.invoke('git:fetch', repoPath, remote, options),
+  pull: (repoPath, options) => ipcRenderer.invoke('git:pull', repoPath, options),
   push: (repoPath, options) => ipcRenderer.invoke('git:push', repoPath, options),
 
   fsReadDir: (repoPath, relPath) => ipcRenderer.invoke('fs:readDir', repoPath, relPath),

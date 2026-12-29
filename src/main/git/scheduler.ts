@@ -40,6 +40,11 @@ export class RepoTaskScheduler {
     return { key, state }
   }
 
+  hasActiveWrites(repoPath: string): boolean {
+    const key = normalizeRepoKey(repoPath)
+    return (this.queues.get(key)?.pendingCount ?? 0) > 0
+  }
+
   /**
    * Read-only tasks execute concurrently without acquiring the write lock.
    */

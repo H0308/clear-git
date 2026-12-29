@@ -6,13 +6,17 @@ import type {
   CommitQueryOptions,
   CommitResult,
   ConflictFileContext,
+  ConflictMarkerCheckResult,
   ConflictResolutionStrategy,
+  FetchOptions,
   FileDiff,
   FileHistoryEntry,
   ForgeCheckoutPrOptions,
   ForgeCheckoutPrResult,
+  IndexLockInfo,
   LastCommitMessage,
   PatchActionRequest,
+  PullOptions,
   PushOptions,
   ReflogEntry,
   RemoteInfo,
@@ -99,6 +103,10 @@ export interface GitDesktopAPI {
   onWindowMaximizedChange: (listener: (maximized: boolean) => void) => () => void
   windowIsFullScreen: () => Promise<boolean>
   onWindowFullScreenChange: (listener: (fullScreen: boolean) => void) => () => void
+  setWindowUnsavedState: (hasUnsaved: boolean) => Promise<void>
+  confirmWindowClose: () => Promise<void>
+  cancelWindowClose: () => Promise<void>
+  onRequestWindowClose: (listener: () => void) => () => void
 
   // App settings & repos
   getAppInfo: () => Promise<AppRuntimeInfo>
@@ -225,6 +233,12 @@ export interface GitDesktopAPI {
     filePath: string,
     options: SaveConflictResolutionOptions
   ) => Promise<IpcResult<SaveConflictResolutionResult>>
+  checkConflictMarkers: (
+    repoPath: string,
+    filePath: string
+  ) => Promise<IpcResult<ConflictMarkerCheckResult>>
+  inspectIndexLock: (repoPath: string) => Promise<IpcResult<IndexLockInfo>>
+  removeStaleIndexLock: (repoPath: string, expectedMtimeMs: number) => Promise<IpcResult>
   workflowControl: (repoPath: string, action: WorkflowControlAction) => Promise<IpcResult>
 
   // Branch / Tag / History operations
@@ -301,8 +315,8 @@ export interface GitDesktopAPI {
   pruneWorktrees: (repoPath: string) => Promise<IpcResult>
 
   // Remote sync operations
-  fetch: (repoPath: string, remote?: string) => Promise<IpcResult>
-  pull: (repoPath: string) => Promise<IpcResult>
+  fetch: (repoPath: string, remote?: string, options?: FetchOptions) => Promise<IpcResult>
+  pull: (repoPath: string, options?: PullOptions) => Promise<IpcResult>
   push: (
     repoPath: string,
     options?: PushOptions

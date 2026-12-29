@@ -132,6 +132,7 @@ interface InlineCodeEditorProps {
   language: string
   wordWrap: boolean
   tabSize: number
+  readOnly?: boolean
   findOpen: boolean
   findQuery: string
   findCaseSensitive: boolean
@@ -144,7 +145,7 @@ interface InlineCodeEditorProps {
 }
 
 export const InlineCodeEditor = React.memo(function InlineCodeEditor(props: InlineCodeEditorProps) {
-  const { readDocument, revision, language, wordWrap, tabSize, findOpen, findQuery, findCaseSensitive,
+  const { readDocument, revision, language, wordWrap, tabSize, readOnly = false, findOpen, findQuery, findCaseSensitive,
     activeMatchIdx, filePath, jump, attachTriggerRef, onMatchesChange } = props
   const { t } = useI18n()
   const assistantAvailable = useAssistantAvailable()
@@ -162,8 +163,9 @@ export const InlineCodeEditor = React.memo(function InlineCodeEditor(props: Inli
   const activeMatch = positions?.[Math.min(activeMatchIdx, positions.length - 1)]
   const configuration = useMemo(() => [
     EditorState.tabSize.of(tabSize), indentUnit.of(' '.repeat(tabSize)),
-    wordWrap ? EditorView.lineWrapping : []
-  ], [tabSize, wordWrap])
+    wordWrap ? EditorView.lineWrapping : [],
+    EditorState.readOnly.of(Boolean(readOnly))
+  ], [tabSize, wordWrap, readOnly])
   const extensions = useMemo(() => [
     history(), lineNumbers(), highlightActiveLineGutter(), drawSelection(), editorTheme,
     syntaxHighlighting(language), search.of([]),
@@ -171,6 +173,7 @@ export const InlineCodeEditor = React.memo(function InlineCodeEditor(props: Inli
       {
         ...indentWithTab,
         run: (view) => {
+          if (view.state.readOnly) return false
           const { state } = view
           if (state.selection.ranges.some((range) => !range.empty)) return indentMore(view)
           view.dispatch(state.replaceSelection(state.facet(indentUnit)), { scrollIntoView: true, userEvent: 'input.indent' })

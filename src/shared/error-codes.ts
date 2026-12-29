@@ -15,6 +15,8 @@ export type GitErrorCode =
   | 'FS_CONFLICT'
   | 'FS_NOT_FOUND'
   | 'FS_TRASH_FAILED'
+  | 'FS_UNSUPPORTED_ENCODING'
+  | 'SUBMODULE_DIRTY_DISCARD'
   | 'UNKNOWN'
 
 export interface FriendlyGitError {
@@ -445,12 +447,96 @@ export function classifyGitError(rawMessage: string, command?: string): Friendly
   }
 
   if (rawMessage.startsWith('GIT_TIMEOUT:')) {
+    const rest = rawMessage.slice('GIT_TIMEOUT:'.length)
+    if (rest.startsWith('network:inactivity:')) {
+      return {
+        code: 'NETWORK_ERROR',
+        titleZh: 'Git 网络操作长时间无响应，已自动终止',
+        titleEn: 'Git network operation timed out due to inactivity',
+        hintZh: '在空闲超时期间未收到任何远端输出或进度，请检查网络连接、代理或 SSH/凭据弹窗后重试。',
+        hintEn: 'No output or progress was received before the inactivity timeout. Check network, proxy, or credentials and retry.',
+        rawMessage,
+        command
+      }
+    }
+    if (rest.startsWith('local:inactivity:')) {
+      return {
+        code: 'NETWORK_ERROR',
+        titleZh: '本地 Git 进程或钩子长时间无输出，已自动终止',
+        titleEn: 'Local Git command or hook timed out due to inactivity',
+        hintZh: '子进程树已清理。请检查 pre-commit / commit-msg 等钩子脚本是否卡在交互输入或死锁状态。',
+        hintEn: 'The process tree was terminated. Check whether a Git hook is waiting for interactive input or stuck.',
+        rawMessage,
+        command
+      }
+    }
+    if (rest.startsWith('ceiling:')) {
+      return {
+        code: 'NETWORK_ERROR',
+        titleZh: 'Git 命令超过最大安全执行时长，已自动终止',
+        titleEn: 'Git command exceeded the maximum safety runtime limit',
+        hintZh: '命令持续运行时间过长已中止并回收进程树，请检查钩子是否存在死循环或在外部终端手动执行。',
+        hintEn: 'The command ran past the maximum allowed duration and was terminated. Check for runaway hooks or run it in an external terminal.',
+        rawMessage,
+        command
+      }
+    }
     return {
       code: 'NETWORK_ERROR',
       titleZh: 'Git 命令执行超时',
       titleEn: 'Git command timed out',
       hintZh: '操作等待时间过长已自动终止，请检查网络、SSH/凭据弹窗或仓库状态后重试。',
       hintEn: 'The command took too long and was terminated. Check network, credentials, or repo state.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('FS_UNSUPPORTED_ENCODING:')) {
+    const fileName = rawMessage.slice('FS_UNSUPPORTED_ENCODING:'.length).trim()
+    return {
+      code: 'FS_UNSUPPORTED_ENCODING',
+      titleZh: `文件 ${fileName} 使用非 UTF-8 编码，已阻止写入`,
+      titleEn: `${fileName} uses a non-UTF-8 encoding; write blocked`,
+      hintZh: '为防止破坏原有字符编码（如 GB18030 / Windows-1252 / UTF-16），内置编辑器仅支持安全保存 UTF-8 文件。请使用外部编辑器修改此文件。',
+      hintEn: 'To prevent encoding corruption, the built-in editor only saves UTF-8 files. Edit this file in an external editor.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('SUBMODULE_DIRTY_DISCARD:')) {
+    const subPath = rawMessage.slice('SUBMODULE_DIRTY_DISCARD:'.length).trim()
+    return {
+      code: 'SUBMODULE_DIRTY_DISCARD',
+      titleZh: `子模块 ${subPath} 内部存在未提交改动`,
+      titleEn: `Submodule ${subPath} has uncommitted internal changes`,
+      hintZh: '为避免强制清空子模块内未跟踪或已修改的代码，已拒绝在父仓库直接丢弃。请将此子模块作为独立仓库打开并逐项处理。',
+      hintEn: 'Discarding from the parent repo was blocked to avoid wiping internal changes. Open the submodule as a standalone repository to handle its files safely.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('LOCK_ACTIVE_INTERNAL:')) {
+    return {
+      code: 'LOCK_FAILED',
+      titleZh: '当前仍有正在执行的 Git 写操作',
+      titleEn: 'An internal Git write task is still running',
+      hintZh: '请等待当前队列中的操作完成后再检查或移除 index.lock。',
+      hintEn: 'Wait for active write operations to finish before inspecting or removing index.lock.',
+      rawMessage,
+      command
+    }
+  }
+
+  if (rawMessage.startsWith('LOCK_CHANGED:')) {
+    return {
+      code: 'LOCK_FAILED',
+      titleZh: '锁文件已被外部 Git 进程更新，已中止删除',
+      titleEn: 'Lock file changed externally; removal aborted',
+      hintZh: '确认期间 index.lock 的修改时间发生变化，说明仍有外部 Git 进程在活动。请确认外部操作结束后重试。',
+      hintEn: 'index.lock was modified or recreated during confirmation, indicating an active external Git process.',
       rawMessage,
       command
     }

@@ -1,5 +1,6 @@
 import { extname } from 'node:path'
 import type { DiffHunk, DiffLine, FileDiff, FileStatusKind } from '@shared/git-types'
+import { decodeDisplayLine, decodeTextBuffer, looksBinaryBuffer } from '../../fs/encoding'
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.bmp'])
 
@@ -232,6 +233,188 @@ export function parseUnifiedDiff(
   }
 }
 
+function splitBufferLines(buf: Buffer): Array<{ raw: Buffer; crlf: boolean }> {
+  const out: Array<{ raw: Buffer; crlf: boolean }> = []
+  let start = 0
+  for (let i = 0; i < buf.length; i += 1) {
+    if (buf[i] === 0x0a) {
+      const hasCr = i > start && buf[i - 1] === 0x0d
+      out.push({ raw: buf.subarray(start, hasCr ? i - 1 : i), crlf: hasCr })
+      start = i + 1
+    }
+  }
+  if (start < buf.length) {
+    const hasCr = buf[buf.length - 1] === 0x0d
+    out.push({ raw: buf.subarray(start, hasCr ? buf.length - 1 : buf.length), crlf: hasCr })
+  }
+  return out
+}
+
+export function parseUnifiedDiffBuffer(
+  rawDiff: Buffer,
+  filePath: string,
+  fallbackStatus: FileStatusKind = 'modified'
+): FileDiff {
+  const language = detectLanguage(filePath)
+  const image = isImageFile(filePath)
+  const hunks: DiffHunk[] = []
+  let isBinary = false
+  let status: FileStatusKind = fallbackStatus
+  let oldPath: string | undefined
+  let additions = 0
+  let deletions = 0
+
+  if (rawDiff.length === 0 || rawDiff.toString('utf-8').trim() === '') {
+    return {
+      path: filePath,
+      isBinary: false,
+      isImage: image,
+      isTooLarge: false,
+      status,
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      language
+    }
+  }
+
+  const lines = splitBufferLines(rawDiff)
+  let currentHunk: DiffHunk | null = null
+  let oldLine = 0
+  let newLine = 0
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const { raw, crlf } = lines[i]
+    const firstByte = raw.length > 0 ? raw[0] : -1
+
+    if (!currentHunk) {
+      const headerLine = raw.toString('utf-8')
+      if (headerLine.startsWith('Binary files ') || headerLine === 'GIT binary patch') {
+        isBinary = true
+        continue
+      }
+      if (headerLine.startsWith('new file mode ')) {
+        status = 'added'
+        continue
+      }
+      if (headerLine.startsWith('deleted file mode ')) {
+        status = 'deleted'
+        continue
+      }
+      if (headerLine.startsWith('rename from ')) {
+        status = 'renamed'
+        oldPath = headerLine.slice('rename from '.length)
+        continue
+      }
+      if (headerLine.startsWith('@@ ')) {
+        const match = headerLine.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/)
+        if (match) {
+          const oldStart = Number(match[1])
+          const oldLines = match[2] !== undefined ? Number(match[2]) : 1
+          const newStart = Number(match[3])
+          const newLines = match[4] !== undefined ? Number(match[4]) : 1
+          const sectionHeading = (match[5] ?? '').trim()
+          currentHunk = {
+            index: hunks.length,
+            header: headerLine,
+            oldStart,
+            oldLines,
+            newStart,
+            newLines,
+            sectionHeading,
+            lines: []
+          }
+          hunks.push(currentHunk)
+          oldLine = oldStart
+          newLine = newStart
+        }
+      }
+      continue
+    }
+
+    if (firstByte === 0x40 /* '@' */ && raw.length >= 3 && raw[1] === 0x40 && raw[2] === 0x20) {
+      const headerLine = raw.toString('utf-8')
+      const match = headerLine.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/)
+      if (match) {
+        const oldStart = Number(match[1])
+        const oldLines = match[2] !== undefined ? Number(match[2]) : 1
+        const newStart = Number(match[3])
+        const newLines = match[4] !== undefined ? Number(match[4]) : 1
+        const sectionHeading = (match[5] ?? '').trim()
+        currentHunk = {
+          index: hunks.length,
+          header: headerLine,
+          oldStart,
+          oldLines,
+          newStart,
+          newLines,
+          sectionHeading,
+          lines: []
+        }
+        hunks.push(currentHunk)
+        oldLine = oldStart
+        newLine = newStart
+      }
+      continue
+    }
+
+    if (firstByte === 0x5c /* '\\' */ && raw.toString('ascii', 0, Math.min(raw.length, 28)).startsWith('\\ No newline at end of file')) {
+      const prev = currentHunk.lines[currentHunk.lines.length - 1]
+      if (prev) prev.noNewline = true
+      continue
+    }
+
+    const content = raw.length > 1 ? decodeDisplayLine(raw.subarray(1)) : ''
+    if (firstByte === 0x2b /* '+' */) {
+      currentHunk.lines.push({
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'add',
+        content,
+        oldLineNumber: null,
+        newLineNumber: newLine,
+        ...(crlf ? { crlf: true } : {})
+      })
+      newLine += 1
+      additions += 1
+    } else if (firstByte === 0x2d /* '-' */) {
+      currentHunk.lines.push({
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'del',
+        content,
+        oldLineNumber: oldLine,
+        newLineNumber: null,
+        ...(crlf ? { crlf: true } : {})
+      })
+      oldLine += 1
+      deletions += 1
+    } else if (firstByte === 0x20 /* ' ' */) {
+      currentHunk.lines.push({
+        id: `h${currentHunk.index}-l${currentHunk.lines.length}`,
+        type: 'context',
+        content,
+        oldLineNumber: oldLine,
+        newLineNumber: newLine,
+        ...(crlf ? { crlf: true } : {})
+      })
+      oldLine += 1
+      newLine += 1
+    }
+  }
+
+  return {
+    path: filePath,
+    oldPath,
+    isBinary,
+    isImage: image,
+    isTooLarge: false,
+    status,
+    additions,
+    deletions,
+    hunks,
+    language
+  }
+}
+
 export function buildUntrackedFileDiff(
   filePath: string,
   buffer: Buffer,
@@ -273,25 +456,22 @@ export function buildUntrackedFileDiff(
   }
 
   // Binary heuristic: check for NUL byte in first 8KB
-  const probeLen = Math.min(buffer.length, 8192)
-  for (let i = 0; i < probeLen; i += 1) {
-    if (buffer[i] === 0) {
-      return {
-        path: filePath,
-        isBinary: true,
-        isImage: false,
-        isTooLarge: false,
-        fileSizeBytes: buffer.length,
-        status: 'untracked',
-        additions: 0,
-        deletions: 0,
-        hunks: [],
-        language
-      }
+  if (looksBinaryBuffer(buffer)) {
+    return {
+      path: filePath,
+      isBinary: true,
+      isImage: false,
+      isTooLarge: false,
+      fileSizeBytes: buffer.length,
+      status: 'untracked',
+      additions: 0,
+      deletions: 0,
+      hunks: [],
+      language
     }
   }
 
-  const text = buffer.toString('utf-8').replace(/\r\n/g, '\n')
+  const text = decodeTextBuffer(buffer).text.replace(/\r\n/g, '\n')
   const rawLines = text.length === 0 ? [] : text.endsWith('\n') ? text.slice(0, -1).split('\n') : text.split('\n')
   const hasTrailingNewline = text.endsWith('\n')
 

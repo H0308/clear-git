@@ -35,6 +35,7 @@ import { FixedContextMenu } from '@renderer/components/ui/FixedContextMenu'
 import { DiffViewer } from '@renderer/components/diff/DiffViewer'
 import { cn, getGraphColor, splitFilePath } from '@renderer/utils/cn'
 import { chooseMainline, requestRebase, undoCommit } from '@renderer/utils/gitActions'
+import { getUnsavedWarningForGitAction } from '@renderer/utils/unsavedGuard'
 
 const ROW_HEIGHT = 32
 const FOOTER_HEIGHT = 40
@@ -408,6 +409,7 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
   const openCreateBranch = useAppStore((s) => s.openCreateBranch)
   const openCreateTag = useAppStore((s) => s.openCreateTag)
   const pushToast = useAppStore((s) => s.pushToast)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
 
   const listRef = useRef<HTMLDivElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
@@ -700,13 +702,16 @@ const CommitGraphPane = React.memo(function CommitGraphPane({
           ? t.modals.resetMixedDesc
           : t.modals.resetHardDesc
 
+    const baseDesc = fmt(descTemplate, { hash: node.shortHash, subject: node.subject })
+    const unsavedWarn = mode === 'hard' ? getUnsavedWarningForGitAction(repoPath, 'all') : null
     openConfirm({
       title,
-      description: fmt(descTemplate, { hash: node.shortHash, subject: node.subject }),
+      description: unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc,
       danger: mode === 'hard',
       onConfirm: async () => {
         const res = await window.gitDesktop.resetToCommit(repoPath, node.hash, mode)
         if (handleGitResult(res, fmt(t.toast.resetSuccess, { hash: node.shortHash }))) {
+          if (mode === 'hard') notifyDiskOverwrite(repoPath, 'all')
           await refreshActiveRepo(['status', 'refs', 'history'])
         }
       }

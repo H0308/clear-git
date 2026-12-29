@@ -1,9 +1,23 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
-import { DEFAULT_SETTINGS, type AppSettings } from '@shared/settings-types'
+import { DEFAULT_SETTINGS, type AppSettings, type PullStrategy } from '@shared/settings-types'
 import { sanitizeForgeConfig } from '@shared/forge-types'
 import { sanitizeNetworkProxyConfig } from '@shared/network-types'
+
+const VALID_PULL_STRATEGIES = new Set<PullStrategy>(['default', 'ff-only', 'merge', 'rebase'])
+
+function normalizeSyncSettings(s: AppSettings): {
+  pullStrategy: PullStrategy
+  pullAutoStash: boolean
+  fetchPrune: boolean
+} {
+  return {
+    pullStrategy: VALID_PULL_STRATEGIES.has(s.pullStrategy) ? s.pullStrategy : DEFAULT_SETTINGS.pullStrategy,
+    pullAutoStash: typeof s.pullAutoStash === 'boolean' ? s.pullAutoStash : DEFAULT_SETTINGS.pullAutoStash,
+    fetchPrune: typeof s.fetchPrune === 'boolean' ? s.fetchPrune : DEFAULT_SETTINGS.fetchPrune
+  }
+}
 
 export class SettingsStore {
   private readonly filePath: string
@@ -71,6 +85,7 @@ export class SettingsStore {
             dark: { ...(raw.customColors?.dark ?? {}) }
           }
         }
+        Object.assign(merged, normalizeSyncSettings(merged))
         // If user has no repos or folders saved yet, pre-populate sandbox repos if present
         if (merged.openRepos.length === 0 && (merged.repoFolders?.length ?? 0) === 0) {
           const sandboxes = this.discoverDefaultSandboxRepos()
@@ -131,6 +146,7 @@ export class SettingsStore {
         ? { networkProxy: sanitizeNetworkProxyConfig(partial.networkProxy) }
         : {})
     }
+    Object.assign(this.cache, normalizeSyncSettings(this.cache))
     this.save()
     return this.cache
   }

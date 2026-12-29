@@ -56,6 +56,7 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { Button, StatusBadge } from '@renderer/components/ui/primitives'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
 import { OpenWorkingFileButton } from '@renderer/components/files/OpenWorkingFileButton'
+import { getUnsavedWarningForGitAction } from '@renderer/utils/unsavedGuard'
 import { cn, formatBytes } from '@renderer/utils/cn'
 import {
   buildThreeWayMergeModel,
@@ -1163,6 +1164,8 @@ export function ThreeWayMergeEditor({
   const refreshActiveRepo = useAppStore((s) => s.refreshActiveRepo)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
   const openConfirm = useAppStore((s) => s.openConfirm)
+  const setDirtyConflictFile = useAppStore((s) => s.setDirtyConflictFile)
+  const notifyDiskOverwrite = useAppStore((s) => s.notifyDiskOverwrite)
 
   const [ctx, setCtx] = useState<ConflictFileContext | null>(null)
   const [loading, setLoading] = useState(true)
@@ -1222,6 +1225,16 @@ export function ThreeWayMergeEditor({
   useEffect(() => {
     void loadContext()
   }, [loadContext])
+
+  useEffect(() => {
+    setDirtyConflictFile(repoPath, editorSnapshot.dirty ? filePath : null)
+  }, [repoPath, filePath, editorSnapshot.dirty, setDirtyConflictFile])
+
+  useEffect(() => {
+    return () => {
+      setDirtyConflictFile(repoPath, null)
+    }
+  }, [repoPath, setDirtyConflictFile])
 
   useEffect(() => {
     if (!loading) {
@@ -1417,31 +1430,107 @@ export function ThreeWayMergeEditor({
   ])
 
   const handleQuickResolve = useCallback(
-    async (strategy: ConflictResolutionStrategy) => {
+    (strategy: ConflictResolutionStrategy) => {
+      const sideLabel =
+        strategy === 'ours'
+          ? ctx?.isRebasing
+            ? t.changes.useOursRebase
+            : t.changes.useOurs
+          : ctx?.isRebasing
+            ? t.changes.useTheirsRebase
+            : t.changes.useTheirs
+      const willDelete =
+        ctx != null &&
+        ((strategy === 'ours' && !ctx.hasOurs) || (strategy === 'theirs' && !ctx.hasTheirs))
+      const baseDesc = willDelete
+        ? fmt(t.merge.quickResolveDeleteConfirmDesc, { path: filePath, side: sideLabel })
+        : fmt(t.merge.quickResolveOverwriteConfirmDesc, { path: filePath, side: sideLabel })
+      const unsavedWarn = getUnsavedWarningForGitAction(repoPath, [filePath])
+      const desc = unsavedWarn ? `${baseDesc}\n\n${unsavedWarn}` : baseDesc
+
+      openConfirm({
+        title: t.merge.quickResolveConfirmTitle,
+        description: desc,
+        confirmLabel: t.modals.execute,
+        danger: true,
+        onConfirm: async () => {
+          setSaving(true)
+          try {
+            const res = await window.gitDesktop.resolveConflict(repoPath, filePath, strategy)
+            if (handleGitResult(res, fmt(t.toast.conflictResolved, { path: filePath }))) {
+              setDirtyConflictFile(repoPath, null)
+              notifyDiskOverwrite(repoPath, [filePath])
+              await refreshActiveRepo(['status'])
+            }
+          } finally {
+            setSaving(false)
+          }
+        }
+      })
+    },
+    [
+      ctx,
+      repoPath,
+      filePath,
+      fmt,
+      t.changes.useOurs,
+      t.changes.useOursRebase,
+      t.changes.useTheirs,
+      t.changes.useTheirsRebase,
+      t.merge.quickResolveConfirmTitle,
+      t.merge.quickResolveDeleteConfirmDesc,
+      t.merge.quickResolveOverwriteConfirmDesc,
+      t.modals.execute,
+      t.toast.conflictResolved,
+      openConfirm,
+      handleGitResult,
+      setDirtyConflictFile,
+      notifyDiskOverwrite,
+      refreshActiveRepo
+    ]
+  )
+
+  const handleStageAsIs = useCallback(async () => {
+    const doStage = async () => {
       setSaving(true)
       try {
-        const res = await window.gitDesktop.resolveConflict(repoPath, filePath, strategy)
+        const res = await window.gitDesktop.stageFiles(repoPath, [filePath])
         if (handleGitResult(res, fmt(t.toast.conflictResolved, { path: filePath }))) {
+          setDirtyConflictFile(repoPath, null)
           await refreshActiveRepo(['status'])
         }
       } finally {
         setSaving(false)
       }
-    },
-    [repoPath, filePath, handleGitResult, fmt, t.toast.conflictResolved, refreshActiveRepo]
-  )
-
-  const handleStageAsIs = useCallback(async () => {
-    setSaving(true)
-    try {
-      const res = await window.gitDesktop.stageFiles(repoPath, [filePath])
-      if (handleGitResult(res, fmt(t.toast.conflictResolved, { path: filePath }))) {
-        await refreshActiveRepo(['status'])
-      }
-    } finally {
-      setSaving(false)
     }
-  }, [repoPath, filePath, handleGitResult, fmt, t.toast.conflictResolved, refreshActiveRepo])
+    if (typeof window.gitDesktop.checkConflictMarkers === 'function') {
+      const checkRes = await window.gitDesktop.checkConflictMarkers(repoPath, filePath)
+      const markerCount = checkRes.ok ? (checkRes.data?.markerCount ?? 0) : 0
+      if (markerCount > 0) {
+        openConfirm({
+          title: t.merge.remainingMarkersTitle,
+          description: fmt(t.merge.remainingMarkersDesc, { count: markerCount }),
+          confirmLabel: t.merge.stageAnyway,
+          danger: true,
+          onConfirm: doStage
+        })
+        return
+      }
+    }
+    await doStage()
+  }, [
+    repoPath,
+    filePath,
+    handleGitResult,
+    fmt,
+    t.toast.conflictResolved,
+    t.merge.remainingMarkersTitle,
+    t.merge.remainingMarkersDesc,
+    t.merge.stageAnyway,
+    openConfirm,
+    setDirtyConflictFile,
+    refreshActiveRepo
+  ])
 
   const oursTitle = ctx?.isRebasing ? t.merge.oursTitleRebase : t.merge.oursTitle
   const theirsTitle = ctx?.isRebasing ? t.merge.theirsTitleRebase : t.merge.theirsTitle
@@ -1679,20 +1768,24 @@ export function ThreeWayMergeEditor({
     )
   }
 
-  // Fallback 2: Binary / Too-Large / Not-Unmerged
+  // Fallback 2: Binary / Too-Large / Unsupported-Encoding / Not-Unmerged
   if (ctx.kind !== 'content' || !model) {
     const title =
       ctx.kind === 'binary'
         ? t.merge.binaryTitle
-        : ctx.kind === 'too-large'
-          ? t.merge.tooLargeTitle
-          : t.diff.unmergedNoDiffTitle
+        : ctx.kind === 'unsupported-encoding'
+          ? t.merge.unsupportedEncodingTitle
+          : ctx.kind === 'too-large'
+            ? t.merge.tooLargeTitle
+            : t.diff.unmergedNoDiffTitle
     const desc =
       ctx.kind === 'binary'
         ? t.merge.binaryDesc
-        : ctx.kind === 'too-large'
-          ? fmt(t.diff.tooLarge, { size: formatBytes(ctx.sizeBytes ?? 0) })
-          : t.diff.unmergedNoDiffHint
+        : ctx.kind === 'unsupported-encoding'
+          ? fmt(t.merge.unsupportedEncodingDesc, { encoding: ctx.displayEncoding || 'Legacy' })
+          : ctx.kind === 'too-large'
+            ? fmt(t.diff.tooLarge, { size: formatBytes(ctx.sizeBytes ?? 0) })
+            : t.diff.unmergedNoDiffHint
 
     return (
       <div className="merge-pane-container flex h-full min-w-0 flex-col bg-bg-app">

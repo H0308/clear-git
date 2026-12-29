@@ -1,6 +1,18 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { FileChange, FileStatusKind, RepoStatus } from '@shared/git-types'
+import type { FileChange, FileStatusKind, RepoStatus, SubmoduleDirtyState } from '@shared/git-types'
+
+function parseSubmoduleMeta(subField?: string): { isSubmodule: true; submoduleDirty: SubmoduleDirtyState } | null {
+  if (!subField || !subField.startsWith('S')) return null
+  return {
+    isSubmodule: true,
+    submoduleDirty: {
+      commitChanged: subField[1] === 'C',
+      trackedModified: subField[2] === 'M',
+      untrackedPresent: subField[3] === 'U'
+    }
+  }
+}
 
 function mapCodeToKind(code: string): FileStatusKind {
   switch (code) {
@@ -84,13 +96,15 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
       // u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
       const parts = entry.split(' ')
       const xy = parts[1] ?? 'UU'
+      const subMeta = parseSubmoduleMeta(parts[2])
       const filePath = parts.slice(10).join(' ')
       conflicted.push({
         path: filePath,
         status: 'unmerged',
         staged: false,
         indexCode: xy[0] ?? 'U',
-        worktreeCode: xy[1] ?? 'U'
+        worktreeCode: xy[1] ?? 'U',
+        ...(subMeta ?? {})
       })
       continue
     }
@@ -99,6 +113,7 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
       // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
       const parts = entry.split(' ')
       const xy = parts[1] ?? '..'
+      const subMeta = parseSubmoduleMeta(parts[2])
       const indexCode = xy[0] ?? '.'
       const worktreeCode = xy[1] ?? '.'
       const filePath = parts.slice(8).join(' ')
@@ -109,7 +124,8 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
           status: mapCodeToKind(indexCode),
           staged: true,
           indexCode,
-          worktreeCode
+          worktreeCode,
+          ...(subMeta ?? {})
         })
       }
       if (worktreeCode !== '.') {
@@ -118,7 +134,8 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
           status: mapCodeToKind(worktreeCode),
           staged: false,
           indexCode,
-          worktreeCode
+          worktreeCode,
+          ...(subMeta ?? {})
         })
       }
       continue
@@ -128,6 +145,7 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
       // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
       const parts = entry.split(' ')
       const xy = parts[1] ?? '..'
+      const subMeta = parseSubmoduleMeta(parts[2])
       const indexCode = xy[0] ?? '.'
       const worktreeCode = xy[1] ?? '.'
       const filePath = parts.slice(9).join(' ')
@@ -141,7 +159,8 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
           status: mapCodeToKind(indexCode),
           staged: true,
           indexCode,
-          worktreeCode
+          worktreeCode,
+          ...(subMeta ?? {})
         })
       }
       if (worktreeCode !== '.') {
@@ -151,7 +170,8 @@ export function parsePorcelainV2Status(repoPath: string, raw: string, gitDir?: s
           status: mapCodeToKind(worktreeCode),
           staged: false,
           indexCode,
-          worktreeCode
+          worktreeCode,
+          ...(subMeta ?? {})
         })
       }
     }
