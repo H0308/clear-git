@@ -22,6 +22,7 @@ import { AcpPermissionDialog } from '@renderer/components/ai/AcpPermissionDialog
 import { AppModals } from '@renderer/components/modals/AppModals'
 import { Button, ToastContainer } from '@renderer/components/ui/primitives'
 import { GlobalTooltip } from '@renderer/components/ui/GlobalTooltip'
+import { GlassAdaptiveContrast } from '@renderer/components/ui/GlassAdaptiveContrast'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { applyAppearanceToDocument } from '@renderer/utils/appearance'
 import { confirmIfWorkspaceUnsaved, hasWorkspaceUnsavedChanges } from '@renderer/utils/unsavedGuard'
@@ -809,6 +810,7 @@ export function App() {
         <AcpPermissionDialog />
         <ToastContainer />
         <GlobalTooltip />
+        <GlassAdaptiveContrast />
       </div>
     </TooltipPrimitive.Provider>
   )

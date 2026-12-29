@@ -43,6 +43,7 @@ import { IntegratedTerminalManager } from '../terminal/manager'
 import { AvatarService } from '../avatar/service'
 import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
+import { sampleBackdropLuma } from '../window/backdrop-luma'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
 import type { AiAssistantSelection, AiAssistantThreads, AiPermissionDecision } from '@shared/ai-types'
@@ -243,6 +244,9 @@ export function registerIpcHandlers(
   ipcMain.handle('window:cancelClose', () => {
     windowCloseGuard?.cancelClose()
   })
+  ipcMain.handle('window:sampleBackdropLuma', (event, request: unknown) =>
+    sampleBackdropLuma(event.sender, request)
+  )
 
   // App info & auto-updater
   ipcMain.handle('app:getInfo', () => updaterService.getAppInfo())

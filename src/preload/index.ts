@@ -29,6 +29,7 @@ const api: GitDesktopAPI = {
   setWindowUnsavedState: (hasUnsaved) => ipcRenderer.invoke('window:setUnsavedState', hasUnsaved),
   confirmWindowClose: () => ipcRenderer.invoke('window:confirmClose'),
   cancelWindowClose: () => ipcRenderer.invoke('window:cancelClose'),
+  sampleBackdropLuma: (request) => ipcRenderer.invoke('window:sampleBackdropLuma', request),
   onRequestWindowClose: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('event:requestWindowClose', handler)

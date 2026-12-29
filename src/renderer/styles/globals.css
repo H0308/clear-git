@@ -570,6 +570,73 @@ html[data-glass] .glass-pane-tint {
   }
 }
 
+/* Temporarily hide a popup while the main process samples its backdrop luminance grid. */
+[data-glass-sampling='1'] {
+  opacity: 0 !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+  pointer-events: none !important;
+}
+
+@media not ((prefers-reduced-transparency: reduce) or (prefers-contrast: more)) {
+  html[data-glass][data-theme='light'] [data-glass-tone='dark'] {
+    --fg-primary: #f8fafc;
+    --fg-secondary: #e2e8f0;
+    --fg-muted: #cbd5e1;
+    --fg-subtle: #94a3b8;
+    --accent: color-mix(in srgb, var(--accent-solid) 48%, #ffffff);
+    --accent-hover: color-mix(in srgb, var(--accent-solid) 38%, #ffffff);
+    --accent-soft: color-mix(in srgb, var(--accent-solid) 30%, rgb(255 255 255 / 16%));
+    --bg-hover: rgb(255 255 255 / 16%);
+    --bg-active: rgb(255 255 255 / 22%);
+    --border-subtle: rgb(255 255 255 / 18%);
+    --border-default: rgb(255 255 255 / 28%);
+    text-shadow: 0 1px 3px rgb(0 0 0 / 55%), 0 0 1px rgb(0 0 0 / 40%);
+  }
+
+  html[data-glass][data-theme='dark'] [data-glass-tone='light'] {
+    --fg-primary: #0f172a;
+    --fg-secondary: #1e293b;
+    --fg-muted: #334155;
+    --fg-subtle: #475569;
+    --accent: color-mix(in srgb, var(--accent-solid) 72%, #0f172a);
+    --accent-hover: color-mix(in srgb, var(--accent-solid) 82%, #0f172a);
+    --accent-soft: color-mix(in srgb, var(--accent-solid) 20%, rgb(15 23 42 / 10%));
+    --bg-hover: rgb(15 23 42 / 10%);
+    --bg-active: rgb(15 23 42 / 16%);
+    --border-subtle: rgb(15 23 42 / 16%);
+    --border-default: rgb(15 23 42 / 24%);
+    text-shadow: 0 1px 3px rgb(255 255 255 / 60%), 0 0 1px rgb(255 255 255 / 45%);
+  }
+
+  [data-glass-tone] :is(.bg-accent-solid, .bg-status-deleted-solid, .assistant-effort-starlight) {
+    text-shadow: none;
+  }
+
+  html[data-glass='on'][data-theme='light'] [data-glass-tone='dark']
+    :is(:is(input, textarea, select).bg-bg-app, .surface-solid-app, .surface-solid-elevated),
+  html[data-glass='liquid'][data-theme='light'] [data-glass-tone='dark']
+    :is(.surface-solid-app, .surface-solid-elevated) {
+    --fg-primary: #111827;
+    --fg-secondary: #4b5563;
+    --fg-muted: #6b7280;
+    --fg-subtle: #9ca3af;
+    text-shadow: none;
+  }
+
+  html[data-glass='on'][data-theme='dark'] [data-glass-tone='light']
+    :is(:is(input, textarea, select).bg-bg-app, .surface-solid-app, .surface-solid-elevated),
+  html[data-glass='liquid'][data-theme='dark'] [data-glass-tone='light']
+    :is(.surface-solid-app, .surface-solid-elevated) {
+    --fg-primary: #eceef2;
+    --fg-secondary: #a1a7b5;
+    --fg-muted: #6e7585;
+    --fg-subtle: #4c5261;
+    text-shadow: none;
+  }
+}
+
 /* Custom crisp slider for glass intensity control */
 .glass-slider {
   -webkit-appearance: none;

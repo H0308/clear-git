@@ -92,6 +92,24 @@ export interface IpcResult<T = void> {
   error?: FriendlyGitError
 }
 
+export interface BackdropLumaSampleRequest {
+  x: number
+  y: number
+  width: number
+  height: number
+  cellSize?: number
+}
+
+export interface BackdropLumaGrid {
+  x: number
+  y: number
+  width: number
+  height: number
+  cols: number
+  rows: number
+  luma: Uint8Array
+}
+
 export interface GitDesktopAPI {
   platform: string
 
@@ -107,6 +125,9 @@ export interface GitDesktopAPI {
   confirmWindowClose: () => Promise<void>
   cancelWindowClose: () => Promise<void>
   onRequestWindowClose: (listener: () => void) => () => void
+  sampleBackdropLuma: (
+    request: BackdropLumaSampleRequest
+  ) => Promise<BackdropLumaGrid | null>
 
   // App settings & repos
   getAppInfo: () => Promise<AppRuntimeInfo>
