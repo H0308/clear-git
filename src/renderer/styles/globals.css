@@ -412,9 +412,7 @@ html[data-glass='liquid'] {
   --glass-backdrop: blur(3.5px) saturate(155%) url('#cleargit-glass-refraction');
   --glass-face-light: light-dark(rgb(255 255 255 / 42%), rgb(255 255 255 / 19%));
   --glass-bottom-light: light-dark(rgb(255 255 255 / 16%), rgb(255 255 255 / 7%));
-  --glass-edge-shade: light-dark(rgb(47 57 77 / 15%), rgb(0 0 0 / 38%));
   --glass-reflection:
-    linear-gradient(to top left, var(--glass-edge-shade), transparent 7px),
     radial-gradient(ellipse at 12% 0%, var(--glass-face-light), transparent 56%),
     radial-gradient(ellipse at 92% 100%, var(--glass-bottom-light), transparent 34%);
 }
