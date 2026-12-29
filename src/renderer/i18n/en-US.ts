@@ -640,7 +640,12 @@ export const enUS: TranslationSchema = {
     binaryFileTitle: 'Binary file cannot be previewed as text',
     binaryFileHint: 'Open it with the system default app or reveal it in your file manager.',
     fitWindow: 'Fit Window',
-    actualSize: 'Actual Size'
+    actualSize: 'Actual Size',
+    loadRemoteImages: 'Load Remote Images',
+    loadRemoteImagesTooltip: '{count} remote image(s) blocked for privacy. Click to load for this session',
+    remoteImagesLoaded: 'Remote Images Loaded',
+    remoteImagesLoadedTooltip: 'Remote images temporarily loaded for this file. Click to block again',
+    relativeLinkOpenFailed: 'Unable to open repository link: {path}'
   },
   settings: {
     searchPlaceholder: 'Search settings',
@@ -895,6 +900,8 @@ export const enUS: TranslationSchema = {
     forgeExtensibleTip: 'Built on a pluggable ForgeProvider interface for easy future support of Bitbucket, Gitea, Forgejo, and GitCode.',
     closeToTrayLabel: 'Minimize to System Tray on Close',
     closeToTrayDesc: 'Keep ClearGit running in the system tray when closing the window. Click the tray icon to restore or right-click to quit.',
+    markdownLoadRemoteImagesLabel: 'Auto-Load Remote Images in Markdown Preview',
+    markdownLoadRemoteImagesDesc: 'Off by default for privacy so remote images cannot reveal open events or IP addresses. Local repository images always load, and remote images can be loaded on demand from the preview toolbar.',
     terminalLabel: 'Default Terminal Shell',
     terminalAuto: 'Auto Default (PowerShell 7)',
     terminalPwsh: 'PowerShell 7 (pwsh)',

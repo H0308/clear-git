@@ -1,7 +1,7 @@
 import { extname } from 'node:path'
 import type { DiffHunk, DiffLine, FileDiff, FileStatusKind } from '@shared/git-types'
 
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.bmp'])
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.ico', '.bmp'])
 
 const EXT_TO_LANG: Record<string, string> = {
   '.ts': 'typescript',
@@ -65,6 +65,8 @@ export function getImageMime(filePath: string): string {
       return 'image/gif'
     case '.webp':
       return 'image/webp'
+    case '.avif':
+      return 'image/avif'
     case '.svg':
       return 'image/svg+xml'
     case '.ico':

@@ -11,6 +11,7 @@ import { IntegratedTerminalManager } from './terminal/manager'
 import { AvatarService } from './avatar/service'
 import { ForgeService } from './forge/service'
 import { RepoFsService } from './fs/service'
+import { registerRepoAssetProtocol, registerRepoAssetScheme } from './fs/asset-protocol'
 import { UpdaterService } from './updater/service'
 import { StorageService } from './storage/service'
 import { registerIpcHandlers } from './ipc/register'
@@ -32,6 +33,7 @@ app.setName('ClearGit')
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.cleargit.app')
 }
+registerRepoAssetScheme()
 
 const singleInstanceLock = app.requestSingleInstanceLock()
 
@@ -297,6 +299,16 @@ if (!singleInstanceLock) {
 
   app.whenReady().then(async () => {
     settingsStore = new SettingsStore()
+    registerRepoAssetProtocol(() => {
+      const current = settingsStore?.get()
+      if (!current) return []
+      const repos = [...current.openRepos]
+      if (current.activeRepoPath) repos.push(current.activeRepoPath)
+      for (const folder of current.repoFolders ?? []) {
+        repos.push(...folder.repos)
+      }
+      return repos
+    })
     const networkProxyService = new NetworkProxyService(settingsStore, new NetworkProxySecretStore())
     await networkProxyService.initialize()
     gitExecutor.setProxyResolver((remoteUrls) => networkProxyService.resolveGitProxyEnv(remoteUrls))

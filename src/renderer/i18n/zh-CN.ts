@@ -633,7 +633,12 @@ export const zhCN = {
     binaryFileTitle: '二进制文件，无法以文本预览',
     binaryFileHint: '可使用系统默认程序打开，或在文件管理器中定位该文件。',
     fitWindow: '适应窗口',
-    actualSize: '原始尺寸'
+    actualSize: '原始尺寸',
+    loadRemoteImages: '加载外链图片',
+    loadRemoteImagesTooltip: '已为隐私保护阻止 {count} 张外链图片，点击本次加载',
+    remoteImagesLoaded: '外链图片已加载',
+    remoteImagesLoadedTooltip: '当前文件已临时加载外链图片，点击恢复拦截',
+    relativeLinkOpenFailed: '无法打开仓库内链接：{path}'
   },
   settings: {
     title: '偏好设置',
@@ -887,6 +892,8 @@ export const zhCN = {
     forgeExtensibleTip: '架构已采用可插拔 ForgeProvider 设计，后续可平滑扩展 Bitbucket、Gitea、Forgejo、GitCode 等平台。',
     closeToTrayLabel: '关闭窗口时最小化到系统托盘',
     closeToTrayDesc: '开启后点击关闭按钮将隐藏窗口驻留后台托盘，点击托盘图标可恢复，右键托盘菜单可彻底退出。',
+    markdownLoadRemoteImagesLabel: 'Markdown 预览自动加载外链图片',
+    markdownLoadRemoteImagesDesc: '默认关闭以保护隐私，防止陌生文档中的远程图片暴露打开记录与 IP；关闭时仍正常显示仓库本地图片，可在预览顶栏一键临时加载外链图片。',
     terminalLabel: '默认终端类型（内置与外部）',
     terminalAuto: '自动默认（优先 PowerShell 7）',
     terminalPwsh: 'PowerShell 7 (pwsh)',

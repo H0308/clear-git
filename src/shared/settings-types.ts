@@ -118,6 +118,7 @@ export interface AppSettings {
   ignoreWhitespace: boolean
   collapseUnchanged: boolean
   wordWrap: boolean
+  markdownLoadRemoteImages: boolean
   commitSummaryLimit: number
   defaultCommitAction: CommitActionMode
   historyLimit: number
@@ -185,6 +186,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ignoreWhitespace: false,
   collapseUnchanged: false,
   wordWrap: false,
+  markdownLoadRemoteImages: false,
   commitSummaryLimit: 50,
   defaultCommitAction: 'commit',
   historyLimit: 400,

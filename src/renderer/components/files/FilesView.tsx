@@ -23,6 +23,8 @@ import {
   FolderPlus,
   FolderTree,
   History,
+  Image as ImageIcon,
+  ImageOff,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -213,6 +215,7 @@ export function FilesView({ active }: { active: boolean }) {
   const [assistantLineJump, setAssistantLineJump] = useState<{ path: string; line: number; endLine?: number }>()
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const defaultWordWrap = useAppStore((s) => s.settings.wordWrap)
+  const markdownLoadRemoteImages = useAppStore((s) => s.settings.markdownLoadRemoteImages)
   const tabSize = useAppStore((s) => s.settings.tabSize)
   const status = useAppStore((s) => s.status)
   const openFileHistory = useAppStore((s) => s.openFileHistory)
@@ -254,6 +257,8 @@ export function FilesView({ active }: { active: boolean }) {
   const [savingFile, setSavingFile] = useState(false)
   const [wordWrap, setWordWrap] = useState<boolean>(defaultWordWrap)
   const [previewMode, setPreviewMode] = useState<'preview' | 'source'>('preview')
+  const [allowedRemoteImageTabs, setAllowedRemoteImageTabs] = useState<Set<string>>(() => new Set())
+  const [blockedRemoteImageCount, setBlockedRemoteImageCount] = useState(0)
   const [imageZoomActual, setImageZoomActual] = useState(false)
   const [tabCtxMenu, setTabCtxMenu] = useState<{ tabPath: string; x: number; y: number } | null>(
     null
@@ -630,6 +635,14 @@ export function FilesView({ active }: { active: boolean }) {
           return next
         })
         for (const path of targets) discardDraft(path)
+        setAllowedRemoteImageTabs((prev) => {
+          let changed = false
+          const next = new Set(prev)
+          for (const path of targets) {
+            if (next.delete(path)) changed = true
+          }
+          return changed ? next : prev
+        })
       }
 
       if (dirtyTargets.length > 0) {
@@ -865,6 +878,16 @@ export function FilesView({ active }: { active: boolean }) {
         return changed ? next : prev
       })
       setExternalConflictFiles((prev) => {
+        const next = new Set<string>()
+        let changed = false
+        for (const key of prev) {
+          const newKey = remapRelPath(key, oldRelPath, newRelPath, isDir)
+          if (newKey !== key) changed = true
+          next.add(newKey)
+        }
+        return changed ? next : prev
+      })
+      setAllowedRemoteImageTabs((prev) => {
         const next = new Set<string>()
         let changed = false
         for (const key of prev) {
@@ -1138,9 +1161,73 @@ export function FilesView({ active }: { active: boolean }) {
     currentFile && !currentFile.isLarge && currentFile.name.toLowerCase().endsWith('.svg')
   )
   const supportsPreviewToggle = isMarkdownFile || isSvgFile
+  const allowRemoteImages = Boolean(
+    currentFile && (markdownLoadRemoteImages || allowedRemoteImageTabs.has(currentFile.relPath))
+  )
   const previewText = useMemo(() =>
     supportsPreviewToggle && previewMode === 'preview' ? currentDoc.toString() : '',
   [supportsPreviewToggle, previewMode, currentDoc])
+
+  useEffect(() => {
+    if (!isMarkdownFile || previewMode !== 'preview') {
+      setBlockedRemoteImageCount(0)
+    }
+  }, [isMarkdownFile, previewMode, activeFile])
+
+  const handleAllowCurrentRemoteImages = useCallback(() => {
+    if (!activeFile) return
+    setAllowedRemoteImageTabs((prev) => {
+      if (prev.has(activeFile)) return prev
+      const next = new Set(prev)
+      next.add(activeFile)
+      return next
+    })
+  }, [activeFile])
+
+  const handleToggleCurrentRemoteImages = useCallback(() => {
+    if (!activeFile) return
+    setAllowedRemoteImageTabs((prev) => {
+      const next = new Set(prev)
+      if (next.has(activeFile)) next.delete(activeFile)
+      else next.add(activeFile)
+      return next
+    })
+  }, [activeFile])
+
+  const handleOpenRelativeLink = useCallback(
+    async (relPath: string) => {
+      if (!repoPath) return
+      const cached = fileCache[relPath]
+      if (cached) {
+        if ((!cached.isBinary || cached.isImage) && !cached.isLarge) {
+          openFileTab(relPath, cached)
+        } else {
+          void window.gitDesktop.openFileInSystem(repoPath, relPath)
+        }
+        return
+      }
+      const res = await window.gitDesktop.fsReadFile(repoPath, relPath)
+      if (res.ok && res.data) {
+        if ((!res.data.isBinary || res.data.isImage) && !res.data.isLarge) {
+          openFileTab(relPath, res.data)
+        } else {
+          void window.gitDesktop.openFileInSystem(repoPath, relPath)
+        }
+        return
+      }
+      const dirRes = await window.gitDesktop.fsReadDir(repoPath, relPath)
+      if (dirRes.ok && dirRes.data) {
+        await revealDirPath(relPath)
+        setSelectedTreePath(relPath)
+        return
+      }
+      pushToast({
+        kind: 'error',
+        title: fmt(t.files.relativeLinkOpenFailed, { path: relPath })
+      })
+    },
+    [repoPath, fileCache, openFileTab, revealDirPath, pushToast, fmt, t.files.relativeLinkOpenFailed]
+  )
   const svgPreviewUrl = useMemo(() => {
     if (!isSvgFile) return currentFile?.imageDataUrl
     if (!currentDirty && currentFile?.imageDataUrl) return currentFile.imageDataUrl
@@ -1819,15 +1906,42 @@ export function FilesView({ active }: { active: boolean }) {
                     </>
                   )}
 
+                  {isMarkdownFile && previewMode === 'preview' && !markdownLoadRemoteImages && (
+                    !allowRemoteImages && blockedRemoteImageCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleAllowCurrentRemoteImages}
+                        title={fmt(t.files.loadRemoteImagesTooltip, {
+                          count: blockedRemoteImageCount
+                        })}
+                        className="inline-flex h-6 items-center gap-1 rounded-md border border-border-subtle bg-bg-app px-2 text-2xs font-medium text-status-modified hover:bg-bg-hover transition-colors mx-0.5"
+                      >
+                        <ImageOff className="h-3 w-3 shrink-0" />
+                        <span className="files-mode-label">{t.files.loadRemoteImages}</span>
+                        <span className="font-mono text-[10.5px]">({blockedRemoteImageCount})</span>
+                      </button>
+                    ) : allowRemoteImages ? (
+                      <button
+                        type="button"
+                        onClick={handleToggleCurrentRemoteImages}
+                        title={t.files.remoteImagesLoadedTooltip}
+                        className="inline-flex h-6 items-center gap-1 rounded-md border border-border-subtle bg-accent-soft px-2 text-2xs font-medium text-accent hover:bg-bg-hover transition-colors mx-0.5"
+                      >
+                        <ImageIcon className="h-3 w-3 shrink-0" />
+                        <span className="files-mode-label">{t.files.remoteImagesLoaded}</span>
+                      </button>
+                    ) : null
+                  )}
+
                   {supportsPreviewToggle && (
-                    <div className="flex items-center rounded-md border border-border-subtle bg-bg-app p-0.5 mx-0.5">
+                    <div className="flex h-6 items-center rounded-md border border-border-subtle bg-bg-app p-0.5 mx-0.5">
                       <button
                         type="button"
                         aria-label={t.files.modePreview}
                         title={t.files.modePreview}
                         onClick={() => setPreviewMode('preview')}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors',
+                          'inline-flex h-full items-center gap-1 rounded px-2 text-2xs font-medium transition-colors',
                           previewMode === 'preview'
                             ? 'bg-bg-active text-fg-primary'
                             : 'text-fg-muted hover:text-fg-secondary'
@@ -1842,7 +1956,7 @@ export function FilesView({ active }: { active: boolean }) {
                         title={t.files.modeSource}
                         onClick={() => setPreviewMode('source')}
                         className={cn(
-                          'inline-flex items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium transition-colors',
+                          'inline-flex h-full items-center gap-1 rounded px-2 text-2xs font-medium transition-colors',
                           previewMode === 'source'
                             ? 'bg-bg-active text-fg-primary'
                             : 'text-fg-muted hover:text-fg-secondary'
@@ -2142,7 +2256,16 @@ export function FilesView({ active }: { active: boolean }) {
               ) : isMarkdownFile && previewMode === 'preview' ? (
                 <div className="flex-1 overflow-y-auto px-8 py-6">
                   <div className="mx-auto max-w-[820px]">
-                    <MarkdownBody content={previewText} />
+                    <MarkdownBody
+                      content={previewText}
+                      repoPath={repoPath}
+                      basePath={currentFile.relPath}
+                      preserveSoftBreaks={false}
+                      allowRemoteImages={allowRemoteImages}
+                      onBlockedRemoteImagesChange={setBlockedRemoteImageCount}
+                      onAllowRemoteImages={handleAllowCurrentRemoteImages}
+                      onOpenRelativeLink={(relPath) => void handleOpenRelativeLink(relPath)}
+                    />
                   </div>
                 </div>
               ) : (

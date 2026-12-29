@@ -1907,6 +1907,23 @@ export function SettingsModal() {
                     />
                   </div>
 
+                  <div data-setting="markdownLoadRemoteImagesLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                    <div>
+                      <div className="text-xs font-semibold text-fg-primary">
+                        {t.settings.markdownLoadRemoteImagesLabel}
+                      </div>
+                      <p className="mt-0.5 text-2xs text-fg-muted">
+                        {t.settings.markdownLoadRemoteImagesDesc}
+                      </p>
+                    </div>
+                    <AppSwitch
+                      checked={Boolean(settings.markdownLoadRemoteImages)}
+                      onCheckedChange={(checked) =>
+                        void updateSettings({ markdownLoadRemoteImages: checked })
+                      }
+                    />
+                  </div>
+
                   <div data-setting="terminalLabel" tabIndex={-1} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
                     <span className="text-xs font-medium text-fg-primary">
                       {t.settings.terminalLabel}

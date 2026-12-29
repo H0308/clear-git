@@ -53,6 +53,7 @@ const settingsEntries = {
   ai: [],
   general: [
     ['closeToTrayLabel', 'closeToTrayDesc'],
+    ['markdownLoadRemoteImagesLabel', 'markdownLoadRemoteImagesDesc'],
     ['terminalLabel'],
     ['onboardingRowLabel', 'onboardingRowDesc'],
     ['shortcutsTitle']
