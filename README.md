@@ -81,22 +81,22 @@ For the full interactive showcase, layout previews and direct downloads, visit t
 
 | Area | Capabilities |
 | --- | --- |
-| **Visual Diff & Precision Staging** | Split / Unified diff views, word-level highlights, line wrap, collapsible unchanged context, whitespace toggle, image diff preview, and file / hunk / single-line staging, unstaging, and discard; built-in Ours / Theirs merge conflict resolution |
-| **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery; HEAD checks before undo, remote checks before force push, Git command timeouts, credential redaction in logs, and a customizable toolbar Discard dialog to revert selected unstaged files or move selected untracked files to the system trash while keeping staged and conflicted files |
+| **Visual Diff & Precision Staging** | Split / Unified diff views, word-level highlights, line wrap, collapsible unchanged context, whitespace toggle, image diff preview, and byte-accurate file / hunk / single-line staging, unstaging, and discard with UTF-8 / BOM preservation; built-in Three-Way Merge conflict editor (Current / Incoming / optional Common Ancestor) with a Raw Diff toggle |
+| **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery; HEAD checks before undo, remote checks before force push, configurable Pull strategy (`--ff-only` / `--no-rebase` / `--rebase`), `--autostash`, manual Fetch `--prune`, dirty-submodule discard protection, `index.lock` diagnosis and confirmed removal, Git command timeouts, credential redaction in logs, and a customizable toolbar Discard dialog to revert selected unstaged files or move selected untracked files to the system trash while keeping staged and conflicted files |
 | **High-Performance Commit Graph** | Virtualized rendering and incremental loading for large repositories, color-coded multi-branch lanes, author avatar resolution, All / Current branch scope switching, instant search by message / author / hash, plus Checkout, Merge, Rebase, Cherry-pick, Revert, Reset, and File History |
 | **Multi-Repo & Nested Folder Workspace** | Repositories shown in the left rail or as top tabs, standalone repos and multi-level sub-repo auto-discovery under parent folders, five gradient color palettes (Elegant / Vibrant / Soft / Ocean / Minimal) or name-only lists with icons turned off, and sidebar management for branches, tags, stashes, remotes, and worktrees |
-| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick file search, and multi-tab editing with CodeMirror. The editor preserves CRLF/LF, checks for external edits before saving, and previews Markdown (including GitHub Alerts), SVG, and images. Open the working copy directly from a changed file's context menu or a diff header |
+| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick file search, create file/folder, rename, move to system Trash, and multi-tab editing with CodeMirror. Preserves CRLF/LF and UTF-8 BOM, guards unsaved drafts across repo switches, window close, and destructive Git actions, checks for external edits before saving, previews non-UTF-8 files read-only, and renders Markdown (GitHub Alerts, local/remote image privacy controls, interactive Mermaid diagrams, and heading outline navigation), SVG, and images. Open the working copy directly from a changed file's context menu or a diff header |
 | **Integrated PTY Terminal & Command Log** | Real multi-tab terminal built on `node-pty` and `xterm.js` with instant switching across PowerShell 7 / Git Bash / CMD / WSL; transparent real-time Git command log drawer |
-| **Hosted Repositories & PR / Issue Workflow** | Browse and clone accessible repositories on GitHub, Gitee, and GitLab (including self-hosted instances). See protected branch indicators when available, browse and filter PRs and Issues, check out PR branches, and manage items and comments with `@member` and `#reference` autocomplete |
+| **Hosted Repositories & PR / Issue Workflow** | Browse and clone accessible repositories on GitHub (including GitHub Enterprise), Gitee, and GitLab (including self-hosted instances). Configure multiple accounts per platform with OS keychain-encrypted tokens, automatic routing by SSH alias, org scope, or username, and per-repo account switching. See protected branch indicators when available, browse and filter PRs and Issues, check out PR branches, and manage items and comments with `@member` and `#reference` autocomplete |
 | **CI/CD Runs & Logs** | Browse GitHub Actions and GitLab pipeline runs filtered by status and branch, inspect jobs and logs with auto-refresh while running, copy logs, and rerun, rerun failed jobs, or cancel runs; Gitee Go links to its web pipeline page |
-| **AI Assistant (Optional)** | Supports OpenAI, Anthropic, Gemini, Ollama, and OpenAI-compatible services. Keep multiple chats per repository, attach files, diffs, commits, PRs, Issues, or logs, and see context usage. Generate commit messages, analyze CI failures, summarize discussions, explain terminal output, and draft shell commands. Action plans require confirmation. API keys are encrypted, common secrets can be masked before diffs are sent, and AI can be disabled per repository |
-| **Desktop Settings & Auto-Updates** | Compact and Islands layouts, preset and custom colors, adjustable Frosted Popups with a Liquid Glass option, code fonts with CJK fallback, zoom (`80%–130%`), a customizable toolbar, minimize-to-tray, and English / Simplified Chinese UI. Search settings, review storage use, clear caches, and use in-app updates from GitHub Releases |
+| **AI Assistant (Optional)** | Supports OpenAI, Anthropic, Gemini, Ollama, OpenAI-compatible services, and local ACP Agents (Antigravity, Claude Code, Codex, or custom). Keep multiple chats per repository, attach files, diffs, commits, PRs, Issues, or logs, and see context usage. Generate commit messages, analyze CI failures, summarize discussions, explain terminal output, and draft shell commands. Action plans require confirmation (dangerous plans verify repository snapshots and unsaved drafts), local ACP terminal commands require per-request approval, API keys are encrypted, common secrets can be masked before diffs are sent, and AI can be disabled per repository |
+| **Desktop Settings & Auto-Updates** | Compact and Islands layouts, preset and custom colors, View Transition theme switching, adaptive-contrast Frosted Popups with a Liquid Glass option, code fonts with CJK fallback, zoom (`80%–130%`), a customizable toolbar, minimize-to-tray, Network & Proxy settings (System / Manual / Direct with encrypted credentials and optional Git / ACP scope), and English / Simplified Chinese UI. Search settings, review storage use, clear caches, and use in-app updates from GitHub Releases |
 
 ## Tech Stack
 
 - **Desktop Runtime**: Electron 44 · electron-vite · electron-builder · electron-updater
 - **Frontend & State**: React 18 · TypeScript (Strict) · Zustand · Tailwind CSS v3.4 · Radix UI · Lucide Icons
-- **Editing & Rendering**: CodeMirror 6 · `@tanstack/react-virtual` · `react-resizable-panels` · `highlight.js` · `react-markdown` + `remark-gfm` · `diff`
+- **Editing & Rendering**: CodeMirror 6 · `@tanstack/react-virtual` · `react-resizable-panels` · `highlight.js` · `react-markdown` + `remark-gfm` · `mermaid` · `diff`
 - **System Integration**: `node-pty` + `@xterm/xterm` (native PTY) · `chokidar` (file watching) · serialized native Git CLI engine
 
 ## Download & Installation
@@ -137,7 +137,7 @@ On first launch without configured repositories, ClearGit automatically opens is
 pnpm run typecheck        # Type-check main, preload, and renderer TypeScript configs
 pnpm run build            # Build Electron production bundles into out/
 pnpm run verify:engine    # Run automated Git engine checks against sandbox repos
-pnpm run dist:win         # Package Windows NSIS installer & portable exe into release/
+pnpm run dist:win         # Package Windows installer & portable exe into release/
 pnpm run dist:mac         # Package macOS DMG / ZIP into release/
 pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 ```
@@ -149,16 +149,16 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash
-git tag v0.3.0
-git push origin v0.3.0
+git tag v0.4.0
+git push origin v0.4.0
 ```
 
 The release pipeline automatically reads your local release notes in the following priority order (preview locally anytime with `node scripts/sync-release-notes.mjs preview`), creates a draft release, builds and uploads installers plus `latest*.yml` manifests for Windows / macOS / Linux, and publishes the release atomically once all platforms finish:
 
-1. Per-version archive file: `release-notes/v0.3.0.md` (or `release-notes/0.3.0.md`)
+1. Per-version archive file: `release-notes/v0.4.0.md` (or `release-notes/0.4.0.md`)
 2. Repository root file: `RELEASE_NOTES.md`
-3. Matching `## [v0.3.0]` or `## 0.3.0` section in `CHANGELOG.md`
-4. Annotated tag body (`git tag -a v0.3.0 -m "..."`)
+3. Matching `## [v0.4.0]` or `## 0.4.0` section in `CHANGELOG.md`
+4. Annotated tag body (`git tag -a v0.4.0 -m "..."`)
 5. Fallback to GitHub auto-generated release notes
 
 You can also trigger the `Release` workflow manually via `workflow_dispatch`, optionally passing a custom `notes_file` path and choosing whether to publish a GitHub Release or keep workflow artifacts only.

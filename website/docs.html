@@ -168,6 +168,7 @@
             <a href="#settings-forge">托管平台</a>
             <a href="#settings-ai">AI 助手</a>
             <a href="#settings-general">常规与快捷键</a>
+            <a href="#settings-network">网络与代理</a>
             <a href="#settings-storage">存储与缓存</a>
             <a href="#settings-about">关于与更新</a>
           </div>
@@ -260,17 +261,17 @@
         <p>右侧差异视图支持「并排对比」与「统一视图」切换，带词级（Word-level）高亮。你可以点击代码行左侧勾选框或行号精确选中若干行，顶部浮条会出现「暂存选中 N 行」与「丢弃选中 N 行」操作。其他常用开关包括：</p>
         <ul>
           <li><strong>折叠上下文 / 忽略空白符 / 自动换行</strong>：顶部右侧按钮一键切换，聚焦真正的逻辑改动。</li>
-          <li><strong>冲突解决</strong>：合并或变基产生冲突时，文件列表出现冲突标记，差异视图内提供 Ours（保留当前分支）/ Theirs（采用传入分支）快捷操作，也可手动编辑保存。</li>
+          <li><strong>冲突解决（三方合并）</strong>：合并、变基、Cherry-pick 或 Revert 产生冲突时，内置编辑器提供「三方合并」与「原始差异」切换，上方并列显示当前分支（Ours）、传入分支（Theirs）与可选的共同祖先（Base）参照栏，下方可逐块点击「采用当前」「采用传入」「保留双方」或直接手动编辑结果。支持在各冲突块间同步跳转；「保存」仅写回工作区，「保存并标记已解决」会写入并暂存（若仍残留冲突标记会先提醒确认）。对修改/删除、二进制或非 UTF-8 文件冲突，支持直接按单侧字节裁决。</li>
           <li><strong>图片差异</strong>：对 PNG、SVG 等图片文件提供可视化差异预览。</li>
         </ul>
 
         <h3>撤回提交与安全回退</h3>
         <p>提交框底部支持 Amend（修改上次提交）与「撤回上次提交」。撤回前会校验当前 HEAD 是否一致；支持撤回初始提交并自动把原提交说明回填到输入框。所有丢弃未跟踪文件的操作默认移入<strong>系统回收站</strong>而非永久删除。</p>
         <p>在历史视图撤回指定提交及后续提交时，请从当前分支的第一父提交链选择目标。确认框会显示撤回落点，相关改动会保留在暂存区。</p>
-        <p>顶部工具栏提供「丢弃更改」入口（可在「设置 → 外观与字体 → 自定义顶部导航栏」控制显隐）。点击后会打开确认弹窗，支持按类别快捷切换或逐个勾选要处理的文件，并提供「全选」与「清空」按钮。弹窗默认勾选已跟踪的未暂存更改；未跟踪新文件默认不勾选，手动勾选后会移至系统回收站，若回收站不可用则中止操作。已暂存与冲突文件会被保留，执行前会重新校验工作区状态是否变化。</p>
+        <p>顶部工具栏提供「丢弃更改」入口（可在「设置 → 外观与字体 → 自定义顶部导航栏」控制显隐）。点击后会打开确认弹窗，支持按类别快捷切换或逐个勾选要处理的文件，并提供「全选」与「清空」按钮。弹窗默认勾选已跟踪的未暂存更改；未跟踪新文件默认不勾选，手动勾选后会移至系统回收站，若回收站不可用则中止操作。已暂存与冲突文件会被保留，执行前会重新校验工作区状态是否变化。若子模块内部存在未提交改动或未跟踪文件，ClearGit 会阻止从父仓库直接强丢弃并提示将其作为独立仓库打开处理。遇到残留 <code>index.lock</code> 锁文件时，会先诊断状态并在你确认且文件未发生变化后才移除。</p>
 
         <h3>文件浏览器、多标签编辑与终端</h3>
-        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」。虚拟化目录树显示 Git 状态，基于 CodeMirror 的多标签编辑器支持语法高亮与文件内查找，并保留原有 CRLF / LF 换行符。外部程序修改文件时，保存前会提示冲突。Markdown（含 GitHub 警示块）、SVG 与图片支持实时预览。</p>
+        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」。虚拟化目录树显示 Git 状态，支持新建文件与文件夹（含多级目录）、重命名和移入系统回收站（禁止操作 <code>.git/</code> 目录并校验非法名称）。基于 CodeMirror 的多标签编辑器支持语法高亮与文件内查找，保留原有 CRLF / LF 与 UTF-8 BOM；检测到非 UTF-8 编码时启用只读预览，防止字符集转换损坏原文件。切换或移除仓库、关闭或退出窗口（不打断最小化到托盘）及执行破坏性 Git 操作前会保护内置编辑器与三方合并器中的未保存草稿；后台干净标签页在外部变更后自动重载、磁盘删除后自动关闭，脏标签则保留并提示恢复选项。Markdown 预览支持 GitHub 警示块、仓库内相对路径图片与链接、隐私优先的外链图片默认拦截（可在预览顶栏单次放行）、随明暗主题适配且支持滚轮缩放与拖动的交互式 Mermaid 图表，以及可折叠目录与锚点导航；同时支持 SVG 与图片预览。</p>
         <p>在工作区变更列表中右键文件，选择「在项目文件中打开」，即可直接切换到对应的编辑器标签。也可选择「用系统默认应用打开」。提交历史、文件历史、储藏和 PR 的差异视图顶部也提供应用内入口，打开的是当前工作区版本。本地文件不存在时会显示提示，并留在原视图。</p>
         <p>拖动分隔线可调整文件树宽度。在空间较窄时，文件树保留可用宽度，工具栏会收起部分操作。文件标签放不下时，可在标签栏上滚动鼠标滚轮横向浏览，切换文件后当前标签会自动滚入视野。</p>
         <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>`</kbd> 呼出集成终端，基于 <code>node-pty</code> 与 <code>xterm.js</code> 提供真实多标签终端体验，支持在 PowerShell 7、Git Bash、CMD、WSL 等 Shell 之间切换。按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>J</kbd> 可展开底部 Git 命令日志抽屉，所有命令执行过程透明可查（凭据自动脱敏）。</p>
@@ -299,7 +300,7 @@
           <table>
             <thead><tr><th>选项</th><th>可选值与说明</th></tr></thead>
             <tbody>
-              <tr><td>主题外观</td><td>深色、浅色、跟随系统（实时跟随操作系统深浅色切换）</td></tr>
+              <tr><td>主题外观</td><td>深色、浅色、跟随系统（实时跟随操作系统深浅色切换，切换时使用 View Transition 过渡动画）</td></tr>
               <tr><td>颜色主题</td><td><strong>默认</strong>（现代靛蓝）或 <strong>Notion 风格</strong>（暖白灰 + Notion 蓝，附 GitHub / One / Catppuccin 风格强调色与预设）</td></tr>
               <tr><td>主题强调色</td><td>跟随主题，或单独指定靛蓝紫、极光蓝、翡翠绿、青碧色、琥珀橙、珊瑚红、石墨灰</td></tr>
               <tr><td>自定义颜色</td><td>分别编辑浅色 / 深色下的窗口背景、侧栏背景、前景文字、强调色与边框，其余卡片与浮层色自动推导，可一键恢复默认</td></tr>
@@ -307,7 +308,7 @@
               <tr><td>仓库列表位置</td><td><strong>左侧仓库栏</strong>（图标 Rail）或 <strong>顶部标签栏</strong>（标签页式平铺）</td></tr>
               <tr><td>项目图标</td><td>可开关左侧彩色仓库缩写图标；配色提供典雅、鲜艳、柔彩、海韵、极简五种渐变色板</td></tr>
               <tr><td>浮岛圆角程度</td><td>微圆 (6px)、标准 (10px)、柔和 (14px)、大圆角 (18px)</td></tr>
-              <tr><td>弹层磨砂</td><td>为对话框和菜单开启半透明磨砂效果。「弹层透明度」提供 25% / 55% / 80% / 100% 和带折射效果的「液态玻璃」档位。</td></tr>
+              <tr><td>弹层磨砂</td><td>为对话框和菜单开启半透明磨砂效果。「弹层透明度」提供 25% / 55% / 80% / 100% 和带折射效果的「液态玻璃」档位，并自动适配弹出层背景对比度。</td></tr>
               <tr><td>界面缩放比例</td><td>80% – 130% 全局缩放，快捷键 <kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></td></tr>
               <tr><td>界面语言</td><td>简体中文 / English 即时切换</td></tr>
               <tr><td>界面字体与字号</td><td>系统默认、苹方/思源、微软雅黑、鸿蒙柔和预设或搜索本机已安装字体；字号 12px / 13px / 14px / 15px 四档</td></tr>
@@ -345,7 +346,10 @@
             <tbody>
               <tr><td>本机全局 Git 身份配置</td><td>填写作者姓名（<code>user.name</code>）与邮箱（<code>user.email</code>）后点击「保存全局身份」，直接写入 <code>git config --global</code></td></tr>
               <tr><td>提交历史默认首次加载条数</td><td>可选最近 N 条或「全部历史」，大仓库建议保留默认分批加载以保证秒开</td></tr>
-              <tr><td>后台定时自动获取更新 (Fetch)</td><td>可关闭或设置为每 N 分钟自动执行 Fetch。仅同步远程分支引用与领先/落后计数，<strong>不会修改本地代码</strong></td></tr>
+              <tr><td>后台定时自动获取更新 (Fetch)</td><td>可关闭或设置为每 N 分钟自动执行 Fetch。仅同步远程分支引用与领先/落后计数，<strong>不会修改本地代码</strong>，且固定不传递 <code>--prune</code></td></tr>
+              <tr><td>默认拉取策略 (Pull)</td><td>控制点击工具栏「拉取」时的合并方式：跟随 Git 配置（默认）、仅快进（<code>--ff-only</code>）、合并（<code>--no-rebase</code>）或变基（<code>--rebase</code>）；也可在「推送」旁菜单临时切换</td></tr>
+              <tr><td>拉取时自动临时储藏 (--autostash)</td><td>开启后允许 Git 在拉取时自动储藏；关闭时对合并/变基拉取显式传递 <code>--no-autostash</code></td></tr>
+              <tr><td>手动获取时清理已删除的远程分支 (--prune)</td><td>仅作用于手动 Fetch；后台定时自动获取固定不执行 <code>--prune</code>，避免静默移除本地备份引用</td></tr>
               <tr><td>初始化新仓库的默认主分支名</td><td>新建本地仓库时使用的初始分支名称（如 <code>main</code>）</td></tr>
               <tr><td>添加目录时自动扫描子仓库深度</td><td>添加非 Git 根目录时向下查找子仓库的最大层级：关闭（仅限根目录）至向下 N 级（默认向下 2 级）</td></tr>
             </tbody>
@@ -355,13 +359,13 @@
 
       <article class="doc-section" id="settings-forge">
         <h3 class="doc-subtitle">托管平台</h3>
-        <p>托管平台使用个人访问令牌（PAT）调用官方 API。配置令牌后可查看私有仓库的 PR / Issue、发表评论与新建 Issue，并避免匿名 API 限流。令牌仅保存在本机设置文件中。</p>
+        <p>托管平台使用个人访问令牌（PAT）调用官方 API。每个平台均支持在「多账号管理」中点击「添加账号」配置多条账号档案（例如个人账号与公司账号）。令牌通过操作系统钥匙串（Electron <code>safeStorage</code>）加密保存在本机，不会明文写入设置文件，旧版明文令牌会在启动时自动迁移并清除。</p>
         <ul>
-          <li><strong>GitHub</strong>：若令牌留空，ClearGit 会自动尝试复用本机已登录的 <strong>GitHub CLI（gh）凭证</strong>（可先在终端执行 <code>gh auth login</code>）。手动填写 Token 时建议勾选 <code>repo</code> 权限。</li>
+          <li><strong>GitHub</strong>：支持 <code>github.com</code> 与 GitHub Enterprise 自建域名。未配置账号时，ClearGit 会自动尝试复用本机已登录的 <strong>GitHub CLI（gh）凭证</strong>（可先在终端执行 <code>gh auth login</code>）。手动填写 Token 时建议勾选 <code>repo</code> 权限。</li>
           <li><strong>Gitee</strong>：在 Gitee「设置 → 私人令牌」生成，需勾选 <code>projects</code>、<code>pull_requests</code>、<code>issues</code> 权限。</li>
-          <li><strong>GitLab</strong>：在 GitLab「偏好设置 → 访问令牌」生成，需勾选 <code>api</code> 权限。支持 <code>gitlab.com</code> 与企业自建域名；自建实例可在「自建 GitLab 域名」中填入多个域名（英文逗号分隔），例如 <code>gitlab.company.com, git.internal.net</code>。</li>
+          <li><strong>GitLab</strong>：在 GitLab「偏好设置 → 访问令牌」生成，需勾选 <code>api</code> 权限。支持 <code>gitlab.com</code> 及多个企业自建域名各自绑定独立令牌。</li>
         </ul>
-        <p>填写后点击「测试连接」可立即验证令牌有效性并显示已登录用户名。底层采用可插拔的 ForgeProvider 架构，后续可平滑扩展更多托管平台。</p>
+        <p>多账号路由按「仓库显式绑定 → SSH Host 别名 / 组织与命名空间规则 / 用户名自动匹配 → 平台默认账号 / 本机 GitHub CLI（gh）」顺序确定性生效，不会跨账号轮询重试。你也可以在托管平台视图右上角按当前仓库手动切换账号。配置完成后点击「测试连接」可验证令牌有效性并显示已登录用户名。</p>
       </article>
 
       <article class="doc-section" id="settings-ai">
@@ -370,7 +374,7 @@
 
         <h4>服务商与模型</h4>
         <ul>
-          <li><strong>支持的服务类型</strong>：OpenAI、Anthropic、Google Gemini、Ollama（本地）与 OpenAI 兼容服务（DeepSeek、通义千问、Kimi、智谱等）。</li>
+          <li><strong>支持的服务类型</strong>：OpenAI、Anthropic、Google Gemini、Ollama（本地）、OpenAI 兼容服务（DeepSeek、通义千问、Kimi、智谱等），以及仅用于 AI 助手侧栏的<strong>本地 Agent（ACP）</strong>（预设支持 Antigravity、Claude Code、Codex 与自定义 stdio 命令）。</li>
           <li><strong>API Key 安全</strong>：API Key 通过 Electron <code>safeStorage</code> 系统级加密保存（Linux 下若未检测到 gnome-keyring / KWallet 钥匙串会提示弱加密风险），你也可以随时点击「清除」删除已保存的 Key。Ollama 本地服务无需 Key。</li>
           <li><strong>按功能分配模型</strong>：可设一个全局默认模型，并为「提交信息生成」「CI 失败分析」「Issue / PR 摘要」「终端解释与命令生成」「操作助手」分别指定不同模型（操作助手需模型支持 function calling）。</li>
           <li><strong>思考程度。</strong> 应用自动读取服务商公布的档位。读取失败时可点击「重试读取思考等级」，也可选择「供应商默认」交由服务商决定。</li>
@@ -391,7 +395,8 @@
           <li><strong>PR / Issue 摘要。</strong> 在条目详情页点击「AI 总结」，会在侧栏新建对话，根据正文和评论生成摘要。也可从 PR 的「更多 AI 操作」中发起代码变更审查。</li>
           <li><strong>复制助手回复</strong>：点击侧栏回复下方的复制按钮可复制 Markdown 正文。回复附带操作计划时，计划也会一起复制。</li>
           <li><strong>终端解释与命令生成</strong>：选中终端输出点击「解释」，或直接用自然语言描述需求生成 Shell 命令；涉及高风险操作时给出明确提醒。</li>
-          <li><strong>操作助手确认机制</strong>：AI 助手给出的文件或 Git 操作计划<strong>必须经过你手动确认后才会执行</strong>，不会静默修改你的仓库。</li>
+          <li><strong>操作助手确认机制</strong>：AI 助手给出的文件或 Git 操作计划<strong>必须经过你手动确认后才会执行</strong>，不会静默修改你的仓库。包含危险步骤的计划会绑定生成时刻的仓库状态快照，若执行前存在未保存草稿或仓库状态发生变化，将立即中止执行。</li>
+          <li><strong>本地 Agent（ACP）</strong>：通过独立 stdio 子进程接入 AI 助手，并提供只读 MCP 仓库工具；只读终端命令需逐次审批，Git 写入仍须提交操作计划审阅，且支持在 Agent 允许时同步删除会话。需注意本地 Agent 自行读取的文件不经过 ClearGit 的脱敏处理。</li>
         </ul>
         <h4>引用上下文与管理对话</h4>
         <p>在项目文件、工作区变更、提交历史等视图的菜单中选择「发送到 AI 聊天」，可先附加当前内容，再在侧栏补充问题。PR、Issue、CI 任务和终端也提供相应的 AI 入口。点击侧栏中的引用可回到对应视图；「新建对话」和「会话历史」可用于在当前仓库建立、搜索和切换会话。</p>
@@ -402,6 +407,7 @@
         <h3 class="doc-subtitle">常规与快捷键</h3>
         <ul>
           <li><strong>关闭窗口时最小化到系统托盘</strong>：开启后点击关闭按钮会将窗口隐藏到系统托盘驻留后台；单击托盘图标恢复窗口，右键托盘菜单可彻底退出 ClearGit。macOS 和 Windows 均适用。</li>
+          <li><strong>Markdown 预览自动加载外链图片</strong>：默认关闭以保护隐私，避免陌生文档中的远程图片暴露打开记录与 IP；关闭时仍正常显示仓库本地相对路径图片，并可在预览顶栏一键临时加载外链图片。</li>
           <li><strong>默认终端类型（内置与外部）</strong>：默认「自动默认（优先 PowerShell 7）」，也可手动指定为 PowerShell 7、Git Bash、Windows PowerShell、CMD、WSL；如需在外部终端软件中打开，可选 Windows Terminal。</li>
         </ul>
         <h4>完整快捷键速查</h4>
@@ -419,6 +425,23 @@
               <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></td><td>展开 / 收起右侧 AI 助手侧栏（需先启用 AI）</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd></td><td>放大 / 缩小 / 重置界面缩放</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>在提交输入框快速提交，或在 PR / Issue 评论框快速发送</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="doc-section" id="settings-network">
+        <h3 class="doc-subtitle">网络与代理</h3>
+        <p>统一管理应用内置请求、Git HTTP/HTTPS 操作与本地 ACP Agent 的网络代理策略。点击「保存并应用」后立即生效。</p>
+        <div class="doc-table-wrap">
+          <table>
+            <thead><tr><th>选项</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>代理模式</td><td><strong>跟随系统</strong>（自动继承操作系统代理与 PAC 规则）、<strong>手动代理</strong>（支持 HTTP、HTTPS 与 SOCKS5，在服务器地址粘贴完整代理 URL 可自动拆填协议、地址与端口）或 <strong>直连（禁用代理）</strong></td></tr>
+              <tr><td>代理身份认证</td><td>代理服务器需要鉴权时开启；密码通过系统密钥环加密保存，不写入设置文件也不回传明文</td></tr>
+              <tr><td>绕过代理列表</td><td>匹配的主机或规则将直接连接（逗号或换行分隔），可随时恢复默认</td></tr>
+              <tr><td>作用范围</td><td>应用内置请求（GitHub / Gitee / GitLab API、AI 供应商、头像、应用更新）始终遵循此设置。可选<strong>应用于 Git 网络操作</strong>（跟随系统模式下通过低优先级环境变量桥接，手动/直连模式下按次临时接管，均不修改 <code>~/.gitconfig</code>，仅影响 HTTP/HTTPS 远端）；可选<strong>应用于本地 ACP Agent</strong>（保存时会回收运行中的 ACP 进程以便下次生效）</td></tr>
+              <tr><td>连接测试</td><td>使用当前编辑中的代理草稿在独立隔离会话中探测指定目标地址的连通性与实际通道，不影响正在进行的同步或对话</td></tr>
             </tbody>
           </table>
         </div>
@@ -478,7 +501,7 @@
           <details class="doc-faq">
             <summary>配置了 GitHub / Gitee / GitLab，但 PR 列表为空或无法评论？</summary>
             <div class="doc-faq-body">
-              <p>先在「设置 → 托管平台」点击对应平台的「测试连接」确认令牌有效。检查当前打开的本地仓库是否绑定了正确的远端地址（例如个人 Fork 仓库 remote 指向了上游组织仓库时，权限可能不同）。GitHub 匿名访问公共仓库虽然可读但极容易触发 API 限流，登录 <code>gh</code> 或填写 PAT 后会稳定很多。</p>
+              <p>先在「设置 → 托管平台」点击对应平台的「测试连接」确认令牌有效。若配置了多个账号，请在托管平台视图中确认当前仓库绑定或自动匹配到了正确的账号。同时检查当前本地仓库是否绑定了正确的远端地址（例如个人 Fork 仓库 remote 指向了上游组织仓库时，权限可能不同）。GitHub 匿名访问公共仓库虽然可读但极容易触发 API 限流，登录 <code>gh</code> 或填写 PAT 后会稳定很多。</p>
             </div>
           </details>
           <details class="doc-faq">
@@ -494,9 +517,15 @@
             </div>
           </details>
           <details class="doc-faq">
-            <summary>保存 API Key 时提示系统加密不可用或弱加密？</summary>
+            <summary>提示存在 <code>index.lock</code> 锁文件，Git 操作无法执行？</summary>
             <div class="doc-faq-body">
-              <p>在 Linux 桌面环境下，Electron 依赖系统钥匙串（如 <code>gnome-keyring</code> 或 <code>KWallet</code>）加密凭据。如果未安装或未解锁钥匙串守护进程，应用会提示「弱加密」或拒绝保存。建议安装并启动对应桌面环境的 Keyring 服务后再保存 API Key；本地 Ollama 服务则无需配置 Key。</p>
+              <p>通常是上一次 Git 进程异常退出遗留了锁文件，或正有外部 Git 工具在操作当前仓库。ClearGit 不会在后台静默删除 <code>index.lock</code>，而是先执行诊断并弹窗提示。请确认没有其他 Git 进程正在运行后再点击确认移除；如果确认期间锁文件的修改时间发生变化，说明仍有外部进程在活动，应用会中止移除以保护仓库索引。</p>
+            </div>
+          </details>
+          <details class="doc-faq">
+            <summary>保存 API Key、托管平台令牌或代理密码时提示系统加密不可用或弱加密？</summary>
+            <div class="doc-faq-body">
+              <p>在 Linux 桌面环境下，Electron 依赖系统钥匙串（如 <code>gnome-keyring</code> 或 <code>KWallet</code>）加密保存 AI API Key、托管平台令牌与代理密码。如果未安装或未解锁钥匙串守护进程，应用会提示「弱加密」或拒绝保存。建议安装并启动对应桌面环境的 Keyring 服务后再保存凭据；本地 Ollama 服务则无需配置 Key。</p>
             </div>
           </details>
         </div>
