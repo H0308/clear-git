@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell, Tray } from 'electron'
 import type { AppSettings } from '@shared/settings-types'
@@ -36,15 +36,30 @@ let acpShutdownStarted = false
 let acpShutdownFinished = false
 let settingsStore: SettingsStore | null = null
 
+const IS_DEV_INSTANCE = !app.isPackaged
+const APP_DISPLAY_NAME = IS_DEV_INSTANCE ? 'ClearGit (Dev)' : 'ClearGit'
+const APP_USER_MODEL_ID = IS_DEV_INSTANCE ? 'com.cleargit.app.dev' : 'com.cleargit.app'
+const DEV_USER_DATA_DIR_NAME = 'ClearGit-Dev'
+
 app.setName('ClearGit')
+if (IS_DEV_INSTANCE) {
+  const devUserDataPath = join(app.getPath('appData'), DEV_USER_DATA_DIR_NAME)
+  mkdirSync(devUserDataPath, { recursive: true })
+  app.setPath('userData', devUserDataPath)
+  app.setPath('sessionData', devUserDataPath)
+}
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.cleargit.app')
+  app.setAppUserModelId(APP_USER_MODEL_ID)
 }
 registerRepoAssetScheme()
 
 const singleInstanceLock = app.requestSingleInstanceLock()
 
 function resolveWindowIcon(): string | undefined {
+  if (IS_DEV_INSTANCE) {
+    return join(app.getAppPath(), 'resources', 'icon-dev.png')
+  }
+
   const candidates =
     process.platform === 'win32'
       ? [
@@ -139,7 +154,7 @@ function syncTray(settings: AppSettings): void {
     const iconPath = resolveWindowIcon()
     const image = iconPath ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty()
     tray = new Tray(image)
-    tray.setToolTip('ClearGit')
+    tray.setToolTip(APP_DISPLAY_NAME)
     tray.on('click', showAndFocusMainWindow)
     tray.on('double-click', showAndFocusMainWindow)
   }
@@ -147,12 +162,12 @@ function syncTray(settings: AppSettings): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
-        label: isEn ? 'Show ClearGit' : '显示 ClearGit',
+        label: isEn ? `Show ${APP_DISPLAY_NAME}` : `显示 ${APP_DISPLAY_NAME}`,
         click: showAndFocusMainWindow
       },
       { type: 'separator' },
       {
-        label: isEn ? 'Quit ClearGit' : '退出 ClearGit',
+        label: isEn ? `Quit ${APP_DISPLAY_NAME}` : `退出 ${APP_DISPLAY_NAME}`,
         click: () => {
           app.quit()
         }
@@ -181,7 +196,7 @@ function createMainWindow(): void {
   const isMac = process.platform === 'darwin'
   const initialZoom = clampZoomFactor(settings.zoomFactor)
   mainWindow = new BrowserWindow({
-    title: 'ClearGit',
+    title: APP_DISPLAY_NAME,
     icon: windowIcon,
     width: 1420,
     height: 900,
@@ -202,6 +217,13 @@ function createMainWindow(): void {
       nodeIntegration: false
     }
   })
+
+  if (IS_DEV_INSTANCE) {
+    mainWindow.on('page-title-updated', (event) => {
+      event.preventDefault()
+      mainWindow?.setTitle(APP_DISPLAY_NAME)
+    })
+  }
 
   mainWindow.on('maximize', () => {
     mainWindow?.webContents.send('event:windowMaximized', true)
@@ -386,6 +408,11 @@ if (!singleInstanceLock) {
   })
 
   app.whenReady().then(async () => {
+    if (IS_DEV_INSTANCE && app.dock) {
+      const iconPath = resolveWindowIcon()
+      if (iconPath) app.dock.setIcon(iconPath)
+    }
+
     settingsStore = new SettingsStore()
     const forgeSecretStore = new ForgeSecretStore()
     migrateLegacyForgeTokens(settingsStore, forgeSecretStore)

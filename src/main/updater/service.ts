@@ -161,7 +161,7 @@ export class UpdaterService {
         : process.env.XDG_CACHE_HOME || join(home, '.cache')
     if (!isAbsolute(base)) throw new Error('Invalid updater cache base directory')
 
-    let name = 'cleargit-updater'
+    let name = app.isPackaged ? 'cleargit-updater' : 'cleargit-dev-updater'
     if (app.isPackaged) {
       const config = await readFile(join(process.resourcesPath, 'app-update.yml'), 'utf8')
         .catch((error: NodeJS.ErrnoException) => {

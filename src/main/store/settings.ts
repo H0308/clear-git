@@ -40,6 +40,9 @@ export class SettingsStore {
     if (existsSync(this.filePath)) {
       return { path: this.filePath, migrated: false }
     }
+    if (!app.isPackaged) {
+      return null
+    }
     const legacyCandidates = [
       join(app.getPath('appData'), 'git-desktop', 'git-desktop-settings.json'),
       join(app.getPath('userData'), 'git-desktop-settings.json')
