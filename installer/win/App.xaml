@@ -5,25 +5,64 @@
     <Application.Resources>
         <ResourceDictionary>
             <!-- Dynamic theme brushes updated at startup and on OS theme change -->
+            <SolidColorBrush x:Key="WindowBackdropBrush" Color="#0C0D10" />
             <SolidColorBrush x:Key="BgAppBrush" Color="#0C0D10" />
-            <SolidColorBrush x:Key="BgSurfaceBrush" Color="#14161C" />
-            <SolidColorBrush x:Key="BgCardBrush" Color="#191C24" />
-            <SolidColorBrush x:Key="BgHoverBrush" Color="#222633" />
-            <SolidColorBrush x:Key="BgInputBrush" Color="#0F1117" />
-            <SolidColorBrush x:Key="BorderSubtleBrush" Color="#232734" />
-            <SolidColorBrush x:Key="BorderDefaultBrush" Color="#2F3445" />
-            <SolidColorBrush x:Key="FgPrimaryBrush" Color="#F3F4F6" />
-            <SolidColorBrush x:Key="FgSecondaryBrush" Color="#B4BAC8" />
-            <SolidColorBrush x:Key="FgMutedBrush" Color="#7F879A" />
-            <SolidColorBrush x:Key="AccentBrush" Color="#6366F1" />
-            <SolidColorBrush x:Key="AccentHoverBrush" Color="#5457E5" />
-            <SolidColorBrush x:Key="AccentSoftBrush" Color="#22254A" />
-            <SolidColorBrush x:Key="SuccessBrush" Color="#22C55E" />
-            <SolidColorBrush x:Key="SuccessSoftBrush" Color="#142B1E" />
-            <SolidColorBrush x:Key="DangerBrush" Color="#EF4444" />
-            <SolidColorBrush x:Key="DangerHoverBrush" Color="#DC2626" />
-            <SolidColorBrush x:Key="DangerSoftBrush" Color="#2E1619" />
-            <SolidColorBrush x:Key="TrackBrush" Color="#252936" />
+            <SolidColorBrush x:Key="BgSurfaceBrush" Color="#151820" />
+            <SolidColorBrush x:Key="BgCardBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="BgSheetBrush" Color="#161922" />
+            <SolidColorBrush x:Key="ScrimBrush" Color="#7A000000" />
+            <SolidColorBrush x:Key="BgHoverBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="BgPressedBrush" Color="#16FFFFFF" />
+            <SolidColorBrush x:Key="BgInputBrush" Color="#4D07080B" />
+            <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="BorderDefaultBrush" Color="#21FFFFFF" />
+            <SolidColorBrush x:Key="BorderFocusBrush" Color="#6C7BF0" />
+            <SolidColorBrush x:Key="FgPrimaryBrush" Color="#ECEEF2" />
+            <SolidColorBrush x:Key="FgSecondaryBrush" Color="#A1A7B5" />
+            <SolidColorBrush x:Key="FgMutedBrush" Color="#6E7585" />
+            <SolidColorBrush x:Key="AccentBrush" Color="#6C7BF0" />
+            <SolidColorBrush x:Key="AccentHoverBrush" Color="#7D8BF5" />
+            <SolidColorBrush x:Key="AccentPressedBrush" Color="#5A68DC" />
+            <SolidColorBrush x:Key="AccentSoftBrush" Color="#296C7BF0" />
+            <SolidColorBrush x:Key="AccentBorderBrush" Color="#4D6C7BF0" />
+            <Color x:Key="AccentGradientStart">#7D8BF5</Color>
+            <Color x:Key="AccentGradientEnd">#5664D2</Color>
+            <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#7D8BF5" Offset="0" />
+                <GradientStop Color="#5664D2" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="AccentButtonBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#7786F4" Offset="0" />
+                <GradientStop Color="#5C6BDD" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="AccentButtonHoverBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#8895F8" Offset="0" />
+                <GradientStop Color="#6C7BF0" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="AccentButtonPressedBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#6170E2" Offset="0" />
+                <GradientStop Color="#505FC9" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="AmbientLineBrush" Color="#ECEEF2" />
+            <RadialGradientBrush x:Key="HeroGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                <GradientStop Color="#386C7BF0" Offset="0" />
+                <GradientStop Color="#146C7BF0" Offset="0.5" />
+                <GradientStop Color="#006C7BF0" Offset="1" />
+            </RadialGradientBrush>
+            <RadialGradientBrush x:Key="DangerGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                <GradientStop Color="#32F85149" Offset="0" />
+                <GradientStop Color="#12F85149" Offset="0.5" />
+                <GradientStop Color="#00F85149" Offset="1" />
+            </RadialGradientBrush>
+            <SolidColorBrush x:Key="SuccessBrush" Color="#3FB950" />
+            <SolidColorBrush x:Key="SuccessSoftBrush" Color="#243FB950" />
+            <SolidColorBrush x:Key="SuccessBorderBrush" Color="#473FB950" />
+            <SolidColorBrush x:Key="DangerBrush" Color="#F85149" />
+            <SolidColorBrush x:Key="DangerHoverBrush" Color="#FF6B63" />
+            <SolidColorBrush x:Key="DangerPressedBrush" Color="#D0443D" />
+            <SolidColorBrush x:Key="DangerSoftBrush" Color="#24F85149" />
+            <SolidColorBrush x:Key="DangerBorderBrush" Color="#47F85149" />
+            <SolidColorBrush x:Key="TrackBrush" Color="#1AFFFFFF" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

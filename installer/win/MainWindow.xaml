@@ -3,50 +3,98 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="ClearGit Setup"
-        Width="560"
-        Height="436"
+        Width="464"
+        Height="440"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         ResizeMode="CanMinimize"
         Background="{DynamicResource BgAppBrush}"
         Foreground="{DynamicResource FgPrimaryBrush}"
-        FontFamily="Segoe UI, Microsoft YaHei UI, sans-serif"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Auto"
         UseLayoutRounding="True"
-        SnapsToDevicePixels="True">
+        SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44"
-                            CornerRadius="12"
-                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            GlassFrameThickness="0,0,0,1"
                             ResizeBorderThickness="0"
                             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
+        <!-- Clean rounded focus visual (removes harsh dotted rectangle) -->
+        <Style x:Key="RoundedFocusVisual">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="-2"
+                                CornerRadius="10"
+                                BorderBrush="{DynamicResource BorderFocusBrush}"
+                                BorderThickness="1.5"
+                                Opacity="0.85" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Subtle focus visual for ghost & caption buttons -->
+        <Style x:Key="SubtleFocusVisual">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Border Margin="0"
+                                CornerRadius="7"
+                                BorderBrush="{DynamicResource BorderFocusBrush}"
+                                BorderThickness="1"
+                                Opacity="0.45" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Primary Accent Button -->
         <Style x:Key="PrimaryButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AccentButtonBrush}" />
             <Setter Property="Foreground" Value="#FFFFFF" />
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="18,9" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="Padding" Value="20,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RoundedFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Grid>
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="10"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <!-- Subtle 1px inner top highlight -->
+                            <Border x:Name="TopHighlight"
+                                    CornerRadius="10"
+                                    BorderThickness="1"
+                                    BorderBrush="#2EFFFFFF"
+                                    IsHitTestVisible="False" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentButtonHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentButtonPressedBrush}" />
+                                <Setter TargetName="TopHighlight" Property="BorderBrush" Value="#14FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                                <Setter TargetName="TopHighlight" Property="Opacity" Value="0.2" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -60,18 +108,28 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Grid>
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="10"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="TopHighlight"
+                                    CornerRadius="10"
+                                    BorderThickness="1"
+                                    BorderBrush="#26FFFFFF"
+                                    IsHitTestVisible="False" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DangerHoverBrush}" />
                             </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DangerPressedBrush}" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -85,10 +143,12 @@
             <Setter Property="Foreground" Value="{DynamicResource FgPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Height" Value="40" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RoundedFocusVisual}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -96,13 +156,17 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
+                                CornerRadius="9"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FgMutedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgPressedBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
@@ -113,14 +177,51 @@
             </Setter>
         </Style>
 
-        <!-- Titlebar Icon Button -->
-        <Style x:Key="CaptionButtonStyle" TargetType="Button">
+        <!-- Subtle Ghost Link Button (Options toggle, Copy error) -->
+        <Style x:Key="GhostLinkButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource FgSecondaryBrush}" />
-            <Setter Property="Width" Value="36" />
-            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Padding" Value="7,4" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource FgPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgPressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Floating Titlebar Icon Button -->
+        <Style x:Key="CaptionButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource FgMutedBrush}" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -132,6 +233,12 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgHoverBrush}" />
                                 <Setter Property="Foreground" Value="{DynamicResource FgPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BgPressedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -151,6 +258,13 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#E81123" />
                                 <Setter Property="Foreground" Value="#FFFFFF" />
                             </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#C50F1F" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -160,31 +274,36 @@
         <!-- Modern CheckBox -->
         <Style x:Key="ModernCheckBoxStyle" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource FgPrimaryBrush}" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border x:Name="Box"
-                                    Width="17"
-                                    Height="17"
-                                    CornerRadius="4.5"
+                                    Width="16"
+                                    Height="16"
+                                    CornerRadius="4"
                                     Background="{DynamicResource BgInputBrush}"
                                     BorderBrush="{DynamicResource BorderDefaultBrush}"
-                                    BorderThickness="1.2"
+                                    BorderThickness="1"
                                     VerticalAlignment="Center">
                                 <Path x:Name="CheckMark"
-                                      Data="M 3.5,8.5 L 7,12 L 13.5,5"
+                                      Width="10"
+                                      Height="8"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Data="M 1.4,4.2 L 3.9,6.7 L 8.6,1.5"
                                       Stroke="#FFFFFF"
-                                      StrokeThickness="2"
+                                      StrokeThickness="1.8"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       StrokeLineJoin="Round"
                                       Visibility="Collapsed" />
                             </Border>
-                            <ContentPresenter Margin="9,0,0,0" VerticalAlignment="Center" />
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
@@ -194,6 +313,55 @@
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Box" Property="Opacity" Value="0.45" />
+                                <Setter Property="Opacity" Value="0.55" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Modern Danger CheckBox (for uninstall delete user data) -->
+        <Style x:Key="DangerCheckBoxStyle" TargetType="CheckBox" BasedOn="{StaticResource ModernCheckBoxStyle}">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="Box"
+                                    Width="16"
+                                    Height="16"
+                                    CornerRadius="4"
+                                    Background="{DynamicResource BgInputBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <Path x:Name="CheckMark"
+                                      Width="10"
+                                      Height="8"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Data="M 1.4,4.2 L 3.9,6.7 L 8.6,1.5"
+                                      Stroke="#FFFFFF"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource DangerBrush}" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -206,10 +374,11 @@
             <Setter Property="Background" Value="{DynamicResource BgInputBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource FgPrimaryBrush}" />
             <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="9,0" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -222,8 +391,11 @@
                             <ScrollViewer x:Name="PART_ContentHost" Margin="2,0" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FgMutedBrush}" />
+                            </Trigger>
                             <Trigger Property="IsFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource BorderFocusBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -232,121 +404,687 @@
         </Style>
     </Window.Resources>
 
-    <!-- Outer window frame -->
-    <Border BorderBrush="{DynamicResource BorderDefaultBrush}"
+    <!-- Outer window frame (DWM draws native Win11 border/shadow when Mica is active) -->
+    <Border x:Name="OuterFrameBorder"
+            BorderBrush="{DynamicResource BorderDefaultBrush}"
             BorderThickness="1"
-            Background="{DynamicResource BgAppBrush}">
+            Background="{DynamicResource WindowBackdropBrush}"
+            ClipToBounds="True">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="44" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
+            <!-- Ambient Layer: Radial Glow + Subtle Git Branch Lines -->
+            <Grid IsHitTestVisible="False" ClipToBounds="True">
+                <Ellipse x:Name="AmbientGlowEllipse"
+                         Width="460"
+                         Height="280"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Top"
+                         Margin="0,-115,0,0"
+                         Fill="{DynamicResource HeroGlowBrush}" />
 
-            <!-- Custom Title Bar -->
-            <Border Grid.Row="0"
-                    Background="{DynamicResource BgSurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="14,0,8,0">
-                <Grid>
+                <!-- Very faint Git branch graph texture -->
+                <Canvas Width="464" Height="210" VerticalAlignment="Top" HorizontalAlignment="Center" Opacity="0.065">
+                    <Path Stroke="{DynamicResource AmbientLineBrush}"
+                          StrokeThickness="1.2"
+                          Fill="Transparent"
+                          Data="M -10,56 C 72,56 96,120 176,120 L 288,120 C 368,120 392,56 474,56" />
+                    <Path Stroke="{DynamicResource AmbientLineBrush}"
+                          StrokeThickness="1.2"
+                          Fill="Transparent"
+                          Data="M -10,152 C 88,152 128,88 232,88 C 336,88 376,152 474,152" />
+                    <Ellipse Canvas.Left="76" Canvas.Top="70" Width="6" Height="6" Stroke="{DynamicResource AmbientLineBrush}" StrokeThickness="1.2" Fill="Transparent" />
+                    <Ellipse Canvas.Left="382" Canvas.Top="70" Width="6" Height="6" Stroke="{DynamicResource AmbientLineBrush}" StrokeThickness="1.2" Fill="Transparent" />
+                    <Ellipse Canvas.Left="118" Canvas.Top="126" Width="5" Height="5" Fill="{DynamicResource AmbientLineBrush}" />
+                    <Ellipse Canvas.Left="341" Canvas.Top="126" Width="5" Height="5" Fill="{DynamicResource AmbientLineBrush}" />
+                </Canvas>
+            </Grid>
+
+            <!-- Layout Rows: Floating Titlebar + Main Stage -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="44" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Floating Seamless Caption Bar -->
+                <Grid Grid.Row="0" Margin="16,0,8,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource AccentBrush}">
-                            <Viewbox Width="13" Height="13">
-                                <Canvas Width="32" Height="32">
-                                    <Path Fill="#FFFFFF" Data="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z" />
-                                    <Path Fill="#FFFFFF" Data="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z" />
-                                    <Path Fill="#FFFFFF" Data="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z" />
-                                </Canvas>
-                            </Viewbox>
-                        </Border>
-                        <TextBlock x:Name="TitleBarText"
-                                   Margin="9,0,0,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="12.5"
+                    <!-- Optional Mode Badge (visible only in Uninstall mode) -->
+                    <Border x:Name="ModeBadgeBorder"
+                            Grid.Column="0"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Padding="8,3"
+                            CornerRadius="6"
+                            Background="{DynamicResource DangerSoftBrush}"
+                            BorderBrush="{DynamicResource DangerBorderBrush}"
+                            BorderThickness="1">
+                        <TextBlock x:Name="ModeBadgeText"
+                                   FontSize="11"
                                    FontWeight="SemiBold"
-                                   Foreground="{DynamicResource FgPrimaryBrush}"
-                                   Text="ClearGit Setup" />
-                    </StackPanel>
+                                   Foreground="{DynamicResource DangerBrush}" />
+                    </Border>
 
+                    <!-- Top-right floating controls -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="LangSwitchBtn"
                                 Style="{StaticResource CaptionButtonStyle}"
-                                Width="38"
-                                FontSize="11.5"
+                                Width="34"
+                                Margin="0,0,2,0"
+                                FontSize="11"
                                 FontWeight="SemiBold"
                                 Content="EN"
                                 Click="LangSwitchBtn_Click" />
                         <Button x:Name="MinBtn"
                                 Style="{StaticResource CaptionButtonStyle}"
                                 Click="MinBtn_Click">
-                            <Line X1="0" Y1="0" X2="10" Y2="0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" />
+                            <Path Width="10"
+                                  Height="10"
+                                  Data="M 0.5,5 L 9.5,5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round" />
                         </Button>
                         <Button x:Name="CloseBtn"
                                 Style="{StaticResource CaptionCloseButtonStyle}"
                                 Click="CloseBtn_Click">
-                            <Canvas Width="10" Height="10">
-                                <Line X1="1" Y1="1" X2="9" Y2="9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" />
-                                <Line X1="9" Y1="1" X2="1" Y2="9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" />
-                            </Canvas>
+                            <Path Width="10"
+                                  Height="10"
+                                  Data="M 1,1 L 9,9 M 9,1 L 1,9"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.25"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round" />
                         </Button>
                     </StackPanel>
                 </Grid>
-            </Border>
 
-            <!-- Main Content Area -->
-            <Grid Grid.Row="1" Margin="24,20,24,20">
+                <!-- Main Stage -->
+                <Grid Grid.Row="1" Margin="32,4,32,26">
 
-                <!-- PANEL 1: INSTALL CONFIGURE -->
-                <Grid x:Name="InstallConfigPanel" Visibility="Visible">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    <!-- PANEL 1: INSTALL CONFIGURE (Minimal Centered Hero) -->
+                    <Grid x:Name="InstallConfigPanel" Visibility="Visible">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <!-- Brand Hero -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,18">
-                        <Border Width="48" Height="48" CornerRadius="12" Background="{DynamicResource AccentBrush}">
-                            <Viewbox Width="28" Height="28">
-                                <Canvas Width="32" Height="32">
-                                    <Path Fill="#FFFFFF" Data="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z" />
-                                    <Path Fill="#FFFFFF" Data="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z" />
-                                    <Path Fill="#FFFFFF" Data="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z" />
-                                </Canvas>
-                            </Viewbox>
-                        </Border>
-                        <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="ClearGit" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource FgPrimaryBrush}" />
-                                <Border Margin="9,2,0,0" Padding="7,2" CornerRadius="6" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
-                                    <TextBlock x:Name="VersionBadgeText" Text="v0.1.0" FontSize="11.5" FontWeight="SemiBold" FontFamily="Consolas, monospace" Foreground="{DynamicResource AccentBrush}" />
+                        <!-- Centered Brand Hero -->
+                        <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,18">
+                            <Grid HorizontalAlignment="Center" Margin="0,0,0,18">
+                                <Border Width="68"
+                                        Height="68"
+                                        CornerRadius="18"
+                                        Background="{DynamicResource AccentGradientBrush}">
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#6C7BF0" BlurRadius="28" ShadowDepth="6" Opacity="0.32" />
+                                    </Border.Effect>
+                                    <Border CornerRadius="18" BorderBrush="#38FFFFFF" BorderThickness="1">
+                                        <Viewbox Width="38" Height="38">
+                                            <Canvas Width="32" Height="32">
+                                                <Path Fill="#FFFFFF" Data="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z" />
+                                                <Path Fill="#FFFFFF" Data="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z" />
+                                                <Path Fill="#FFFFFF" Data="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                </Border>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="ClearGit"
+                                           FontSize="22"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource FgPrimaryBrush}" />
+                                <Border Margin="9,3,0,0"
+                                        Padding="7,2"
+                                        CornerRadius="6"
+                                        Background="{DynamicResource AccentSoftBrush}"
+                                        BorderBrush="{DynamicResource AccentBorderBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="VersionBadgeText"
+                                               Text="v0.1.0"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               FontFamily="Consolas, monospace"
+                                               Foreground="{DynamicResource AccentBrush}" />
                                 </Border>
                             </StackPanel>
-                            <TextBlock x:Name="TaglineText" Margin="0,4,0,0" FontSize="12.5" Foreground="{DynamicResource FgSecondaryBrush}" />
+
+                            <TextBlock x:Name="TaglineText"
+                                       Margin="0,8,0,0"
+                                       FontSize="13"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       MaxWidth="360"
+                                       Foreground="{DynamicResource FgSecondaryBrush}" />
+
+                            <!-- Upgrade / Reinstall Notice Pill (shown when existing version detected) -->
+                            <Border x:Name="UpgradeNoticeBorder"
+                                    Visibility="Collapsed"
+                                    Margin="0,12,0,0"
+                                    Padding="12,5"
+                                    CornerRadius="8"
+                                    HorizontalAlignment="Center"
+                                    Background="{DynamicResource AccentSoftBrush}"
+                                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="UpgradeNoticeText"
+                                           FontSize="12"
+                                           MaxWidth="368"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource AccentBrush}" />
+                            </Border>
                         </StackPanel>
-                    </StackPanel>
 
-                    <!-- Options Card -->
-                    <Border Grid.Row="1"
-                            Background="{DynamicResource BgSurfaceBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="16"
-                            VerticalAlignment="Top">
-                        <StackPanel>
-                            <TextBlock x:Name="InstallLocationLabel"
+                        <!-- Primary Action CTA -->
+                        <Button x:Name="InstallStartBtn"
+                                Grid.Row="1"
+                                IsDefault="True"
+                                Margin="8,0,8,0"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Click="InstallStartBtn_Click" />
+
+                        <!-- Compact Summary Row + Options Toggle -->
+                        <Grid Grid.Row="2" Margin="10,12,10,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <Path Data="M 1,3.5 C 1,2.67 1.67,2 2.5,2 L 5.4,2 L 6.8,3.6 L 11.5,3.6 C 12.33,3.6 13,4.27 13,5.1 L 13,10.5 C 13,11.33 12.33,12 11.5,12 L 2.5,12 C 1.67,12 1,11.33 1,10.5 Z"
+                                      Stroke="{DynamicResource FgMutedBrush}"
+                                      StrokeThickness="1.15"
+                                      Fill="Transparent"
+                                      Width="13"
+                                      Height="13"
+                                      Stretch="Uniform"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,6,0" />
+                                <TextBlock x:Name="CompactPathText"
+                                           FontSize="12"
+                                           MaxWidth="195"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource FgMutedBrush}" />
+                                <TextBlock x:Name="CompactSizeText"
+                                           FontSize="12"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0"
+                                           Foreground="{DynamicResource FgMutedBrush}" />
+                            </StackPanel>
+
+                            <Button x:Name="ToggleOptionsBtn"
+                                    Grid.Column="1"
+                                    Style="{StaticResource GhostLinkButtonStyle}"
+                                    Click="ToggleOptionsBtn_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ToggleOptionsText" VerticalAlignment="Center" />
+                                    <Path Width="8"
+                                          Height="10"
+                                          Data="M 2,1.5 L 5.5,5 L 2,8.5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.3"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Margin="5,0,0,0"
+                                          VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Grid>
+
+                    <!-- PANEL 2: UNINSTALL CONFIRM -->
+                    <Grid x:Name="UninstallConfigPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Centered Warning Hero -->
+                        <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,6,0,18">
+                            <Border Width="54"
+                                    Height="54"
+                                    CornerRadius="15"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,12"
+                                    Background="{DynamicResource DangerSoftBrush}"
+                                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                                    BorderThickness="1">
+                                <Path Width="22"
+                                      Height="23"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Data="M 2,6 L 20,6 M 7,6 L 7,3.5 C 7,2.7 7.7,2 8.5,2 L 13.5,2 C 14.3,2 15,2.7 15,3.5 L 15,6 M 4.5,6 L 5.8,19.5 C 5.9,20.4 6.6,21 7.5,21 L 14.5,21 C 15.4,21 16.1,20.4 16.2,19.5 L 17.5,6 M 9,10 L 9,17 M 13,10 L 13,17"
+                                      Stroke="{DynamicResource DangerBrush}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Fill="Transparent" />
+                            </Border>
+                            <TextBlock x:Name="UninstallTitleText"
+                                       FontSize="19"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource FgPrimaryBrush}" />
+                            <TextBlock x:Name="UninstallDescText"
+                                       Margin="0,6,0,0"
                                        FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource FgPrimaryBrush}"
-                                       Margin="0,0,0,8" />
+                                       MaxWidth="360"
+                                       LineHeight="18"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource FgSecondaryBrush}" />
+                        </StackPanel>
 
-                            <Grid Margin="0,0,0,16">
+                        <!-- Uninstall Info & Opt-in Data Removal Cards -->
+                        <StackPanel Grid.Row="1" VerticalAlignment="Top">
+                            <Border Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,10"
+                                    Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock x:Name="UninstallLocationLabel"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource FgMutedBrush}" />
+                                    <TextBlock x:Name="UninstallLocationValue"
+                                               Margin="0,3,0,0"
+                                               FontSize="12"
+                                               FontFamily="Consolas, monospace"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource FgPrimaryBrush}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="RemoveUserDataCard"
+                                    Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,10">
+                                <StackPanel>
+                                    <CheckBox x:Name="RemoveUserDataCheck"
+                                              IsChecked="False"
+                                              FontWeight="SemiBold"
+                                              Style="{StaticResource DangerCheckBoxStyle}"
+                                              Checked="RemoveUserDataCheck_Changed"
+                                              Unchecked="RemoveUserDataCheck_Changed" />
+                                    <TextBlock x:Name="RemoveUserDataDescText"
+                                               Margin="24,5,0,0"
+                                               FontSize="11"
+                                               LineHeight="16"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource FgMutedBrush}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Dual Action Buttons -->
+                        <Grid Grid.Row="2" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="1.25*" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="UninstallCancelBtn"
+                                    Grid.Column="0"
+                                    Height="42"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="CloseBtn_Click" />
+                            <Button x:Name="UninstallStartBtn"
+                                    Grid.Column="2"
+                                    Height="42"
+                                    Style="{StaticResource DangerButtonStyle}"
+                                    Click="UninstallStartBtn_Click" />
+                        </Grid>
+                    </Grid>
+
+                    <!-- PANEL 3: PROGRESS -->
+                    <Grid x:Name="ProgressPanel" Visibility="Collapsed">
+                        <StackPanel VerticalAlignment="Center">
+                            <!-- Pulsing Icon Halo -->
+                            <Grid Width="92" Height="92" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                <Ellipse x:Name="ProgressGlowEllipse"
+                                         Width="92"
+                                         Height="92"
+                                         Fill="{DynamicResource HeroGlowBrush}"
+                                         Opacity="0.65" />
+                                <Border Width="58"
+                                        Height="58"
+                                        CornerRadius="16"
+                                        Background="{DynamicResource AccentGradientBrush}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center">
+                                    <Border CornerRadius="16" BorderBrush="#38FFFFFF" BorderThickness="1">
+                                        <Viewbox Width="32" Height="32">
+                                            <Canvas Width="32" Height="32">
+                                                <Path Fill="#FFFFFF" Data="M25.5 4.25h-8.75C10.26 4.25 5 9.51 5 16s5.26 11.75 11.75 11.75h8.75v-3.5h-8.75a8.25 8.25 0 0 1 0-16.5h8.75z" />
+                                                <Path Fill="#FFFFFF" Data="M6.3 19.75h2.03c1.74 0 2.43-.48 3.55-1.6l1.27-1.27c1.92-1.92 3.04-2.63 5.75-2.63h2.35v3.5H18.9c-1.5 0-2.02.42-3.28 1.68l-1.27 1.27c-1.87 1.87-3.44 2.55-6.02 2.55H7.7z" />
+                                                <Path Fill="#FFFFFF" Data="M25.5 2.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm-4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5zm4.25 10a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Border>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock x:Name="ProgressTitleText"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource FgPrimaryBrush}"
+                                       Margin="0,0,0,22" />
+
+                            <!-- Progress Card -->
+                            <Border Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="16,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,9">
+                                        <TextBlock x:Name="ProgressStatusText"
+                                                   FontSize="12"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,0,46,0"
+                                                   Foreground="{DynamicResource FgSecondaryBrush}"
+                                                   HorizontalAlignment="Left" />
+                                        <TextBlock x:Name="ProgressPercentText"
+                                                   FontSize="12"
+                                                   FontFamily="Consolas, monospace"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}"
+                                                   HorizontalAlignment="Right"
+                                                   Text="0%" />
+                                    </Grid>
+
+                                    <Border x:Name="ProgressTrack"
+                                            Height="6"
+                                            CornerRadius="3"
+                                            Background="{DynamicResource TrackBrush}"
+                                            ClipToBounds="True">
+                                        <Border x:Name="ProgressBarFill"
+                                                HorizontalAlignment="Left"
+                                                Width="0"
+                                                Height="6"
+                                                CornerRadius="3"
+                                                Background="{DynamicResource AccentGradientBrush}"
+                                                ClipToBounds="True">
+                                            <Rectangle x:Name="ProgressShimmer"
+                                                       Width="90"
+                                                       Height="6"
+                                                       HorizontalAlignment="Left"
+                                                       Opacity="0.55">
+                                                <Rectangle.Fill>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Color="#00FFFFFF" Offset="0" />
+                                                        <GradientStop Color="#99FFFFFF" Offset="0.5" />
+                                                        <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Rectangle.Fill>
+                                                <Rectangle.RenderTransform>
+                                                    <TranslateTransform x:Name="ProgressShimmerTransform" X="-90" />
+                                                </Rectangle.RenderTransform>
+                                            </Rectangle>
+                                        </Border>
+                                    </Border>
+
+                                    <!-- Horizontal Step Indicator -->
+                                    <Grid x:Name="StepIndicatorGrid" Margin="0,14,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel x:Name="Step0Panel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="Step0Dot" Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0" />
+                                            <TextBlock x:Name="Step0Text" FontSize="11" Foreground="{DynamicResource FgPrimaryBrush}" />
+                                        </StackPanel>
+
+                                        <Border x:Name="StepLine0" Grid.Column="1" Height="1" Margin="6,0" Background="{DynamicResource BorderDefaultBrush}" VerticalAlignment="Center" />
+
+                                        <StackPanel x:Name="Step1Panel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="Step1Dot" Width="7" Height="7" Fill="{DynamicResource TrackBrush}" Margin="0,0,5,0" />
+                                            <TextBlock x:Name="Step1Text" FontSize="11" Foreground="{DynamicResource FgMutedBrush}" />
+                                        </StackPanel>
+
+                                        <Border x:Name="StepLine1" Grid.Column="3" Height="1" Margin="6,0" Background="{DynamicResource BorderDefaultBrush}" VerticalAlignment="Center" />
+
+                                        <StackPanel x:Name="Step2Panel" Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="Step2Dot" Width="7" Height="7" Fill="{DynamicResource TrackBrush}" Margin="0,0,5,0" />
+                                            <TextBlock x:Name="Step2Text" FontSize="11" Foreground="{DynamicResource FgMutedBrush}" />
+                                        </StackPanel>
+
+                                        <Border x:Name="StepLine2" Grid.Column="5" Height="1" Margin="6,0" Background="{DynamicResource BorderDefaultBrush}" VerticalAlignment="Center" />
+
+                                        <StackPanel x:Name="Step3Panel" Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Ellipse x:Name="Step3Dot" Width="7" Height="7" Fill="{DynamicResource TrackBrush}" Margin="0,0,5,0" />
+                                            <TextBlock x:Name="Step3Text" FontSize="11" Foreground="{DynamicResource FgMutedBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- PANEL 4: COMPLETE -->
+                    <Grid x:Name="CompletePanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Border Width="64"
+                                    Height="64"
+                                    CornerRadius="32"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,18"
+                                    Background="{DynamicResource SuccessSoftBrush}"
+                                    BorderBrush="{DynamicResource SuccessBorderBrush}"
+                                    BorderThickness="1">
+                                <Path Width="26"
+                                      Height="20"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Data="M 2,10.5 L 9.5,18 L 24,2.5"
+                                      Stroke="{DynamicResource SuccessBrush}"
+                                      StrokeThickness="3"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" />
+                            </Border>
+                            <TextBlock x:Name="CompleteTitleText"
+                                       FontSize="20"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource FgPrimaryBrush}" />
+                            <TextBlock x:Name="CompleteDescText"
+                                       Margin="0,8,0,0"
+                                       FontSize="12"
+                                       MaxWidth="360"
+                                       LineHeight="18"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource FgSecondaryBrush}" />
+                        </StackPanel>
+
+                        <CheckBox x:Name="LaunchAfterFinishCheck"
+                                  Grid.Row="1"
+                                  IsChecked="True"
+                                  HorizontalAlignment="Center"
+                                  Margin="0,0,0,16"
+                                  Style="{StaticResource ModernCheckBoxStyle}"
+                                  Checked="LaunchAfterFinishCheck_Changed"
+                                  Unchecked="LaunchAfterFinishCheck_Changed" />
+
+                        <Button x:Name="FinishBtn"
+                                Grid.Row="2"
+                                IsDefault="True"
+                                Margin="8,0,8,0"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Click="FinishBtn_Click" />
+                    </Grid>
+
+                    <!-- PANEL 5: ERROR -->
+                    <Grid x:Name="ErrorPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                            <Border Width="56"
+                                    Height="56"
+                                    CornerRadius="28"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,14"
+                                    Background="{DynamicResource DangerSoftBrush}"
+                                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                                    BorderThickness="1">
+                                <Path Width="18"
+                                      Height="18"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Data="M 2,2 L 16,16 M 16,2 L 2,16"
+                                      Stroke="{DynamicResource DangerBrush}"
+                                      StrokeThickness="2.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Border>
+
+                            <TextBlock x:Name="ErrorTitleText"
+                                       FontSize="19"
+                                       FontWeight="Bold"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,14"
+                                       Foreground="{DynamicResource FgPrimaryBrush}" />
+
+                            <Border CornerRadius="10"
+                                    Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    Padding="12,10">
+                                <StackPanel>
+                                    <ScrollViewer MaxHeight="104" VerticalScrollBarVisibility="Auto">
+                                        <TextBlock x:Name="ErrorDetailText"
+                                                   FontSize="12"
+                                                   FontFamily="Consolas, monospace"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource DangerBrush}" />
+                                    </ScrollViewer>
+                                    <Button x:Name="CopyErrorBtn"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,8,0,0"
+                                            Style="{StaticResource GhostLinkButtonStyle}"
+                                            Click="CopyErrorBtn_Click" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <Grid Grid.Row="1" Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ErrorRetryBtn"
+                                    Grid.Column="0"
+                                    Height="42"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="ErrorRetryBtn_Click" />
+                            <Button x:Name="ErrorCloseBtn"
+                                    Grid.Column="2"
+                                    Height="42"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Click="CloseBtn_Click" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Floating Bottom Sheet Overlay for Custom Options (zero Win32 window resize) -->
+                <Grid x:Name="OptionsOverlay" Grid.Row="1" Visibility="Collapsed">
+                    <Border x:Name="OptionsScrim"
+                            Background="{DynamicResource ScrimBrush}"
+                            Opacity="0"
+                            MouseLeftButtonDown="OptionsScrim_MouseLeftButtonDown" />
+
+                    <Border x:Name="CustomOptionsSheet"
+                            VerticalAlignment="Bottom"
+                            Margin="16,0,16,16"
+                            Padding="18,16"
+                            CornerRadius="14"
+                            Opacity="0"
+                            Background="{DynamicResource BgSheetBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.18" />
+                        </Border.Effect>
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="OptionsSheetTransform" Y="26" />
+                        </Border.RenderTransform>
+
+                        <StackPanel>
+                            <!-- Sheet Header -->
+                            <Grid Margin="0,0,0,14">
+                                <TextBlock x:Name="CustomOptionsTitleText"
+                                           FontSize="14"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Left"
+                                           Foreground="{DynamicResource FgPrimaryBrush}" />
+                                <Button x:Name="CloseOptionsBtn"
+                                        HorizontalAlignment="Right"
+                                        Width="28"
+                                        Height="28"
+                                        shell:WindowChrome.IsHitTestVisibleInChrome="False"
+                                        Style="{StaticResource CaptionButtonStyle}"
+                                        Click="CloseOptionsBtn_Click">
+                                    <Path Width="10"
+                                          Height="10"
+                                          Data="M 1,1 L 9,9 M 9,1 L 1,9"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.25"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Button>
+                            </Grid>
+
+                            <!-- Install Location & Disk Space -->
+                            <Grid Margin="0,0,0,7">
+                                <TextBlock x:Name="InstallLocationLabel"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Left"
+                                           Foreground="{DynamicResource FgSecondaryBrush}" />
+                                <TextBlock x:Name="DiskSpaceText"
+                                           FontSize="11"
+                                           HorizontalAlignment="Right"
+                                           Foreground="{DynamicResource FgMutedBrush}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="8" />
@@ -354,219 +1092,51 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="InstallDirBox"
                                          Grid.Column="0"
-                                         Height="36"
-                                         Style="{StaticResource ModernTextBoxStyle}" />
+                                         Height="35"
+                                         Style="{StaticResource ModernTextBoxStyle}"
+                                         TextChanged="InstallDirBox_TextChanged" />
                                 <Button x:Name="BrowseBtn"
                                         Grid.Column="2"
-                                        Height="36"
+                                        Height="35"
+                                        Padding="14,0"
+                                        FontSize="12"
                                         Style="{StaticResource SecondaryButtonStyle}"
                                         Click="BrowseBtn_Click" />
                             </Grid>
 
-                            <CheckBox x:Name="DesktopShortcutCheck"
-                                      IsChecked="True"
-                                      Style="{StaticResource ModernCheckBoxStyle}"
-                                      Margin="0,0,0,10" />
+                            <UniformGrid Columns="2">
+                                <CheckBox x:Name="DesktopShortcutCheck"
+                                          IsChecked="True"
+                                          Style="{StaticResource ModernCheckBoxStyle}"
+                                          Margin="0,0,6,0" />
+                                <CheckBox x:Name="StartMenuShortcutCheck"
+                                          IsChecked="True"
+                                          Style="{StaticResource ModernCheckBoxStyle}"
+                                          Margin="6,0,0,0" />
+                            </UniformGrid>
 
-                            <CheckBox x:Name="StartMenuShortcutCheck"
-                                      IsChecked="True"
-                                      Style="{StaticResource ModernCheckBoxStyle}" />
+                            <Border x:Name="ValidationErrorBorder"
+                                    Visibility="Collapsed"
+                                    Margin="0,12,0,0"
+                                    Padding="10,7"
+                                    CornerRadius="8"
+                                    Background="{DynamicResource DangerSoftBrush}"
+                                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                                    BorderThickness="1">
+                                <TextBlock x:Name="ValidationErrorText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource DangerBrush}" />
+                            </Border>
 
-                            <TextBlock x:Name="ValidationErrorText"
-                                       Visibility="Collapsed"
-                                       Margin="0,12,0,0"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource DangerBrush}" />
+                            <Button x:Name="OptionsDoneBtn"
+                                    Height="38"
+                                    FontSize="13"
+                                    Margin="0,16,0,0"
+                                    Style="{StaticResource PrimaryButtonStyle}"
+                                    Click="CloseOptionsBtn_Click" />
                         </StackPanel>
                     </Border>
-
-                    <!-- Footer Actions -->
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <Button x:Name="InstallCancelBtn"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Margin="0,0,10,0"
-                                Click="CloseBtn_Click" />
-                        <Button x:Name="InstallStartBtn"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Click="InstallStartBtn_Click" />
-                    </StackPanel>
-                </Grid>
-
-                <!-- PANEL 2: UNINSTALL CONFIRM -->
-                <Grid x:Name="UninstallConfigPanel" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" Margin="0,0,0,16">
-                        <TextBlock x:Name="UninstallTitleText" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource FgPrimaryBrush}" />
-                        <TextBlock x:Name="UninstallDescText" Margin="0,6,0,0" FontSize="12.5" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource FgSecondaryBrush}" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1">
-                        <Border Background="{DynamicResource BgSurfaceBrush}"
-                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14,11"
-                                Margin="0,0,0,12">
-                            <StackPanel>
-                                <TextBlock x:Name="UninstallLocationLabel" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource FgMutedBrush}" />
-                                <TextBlock x:Name="UninstallLocationValue" Margin="0,4,0,0" FontSize="12" FontFamily="Consolas, monospace" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource FgPrimaryBrush}" />
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Optional Delete User Data Card -->
-                        <Border Background="{DynamicResource BgSurfaceBrush}"
-                                BorderBrush="{DynamicResource BorderDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14,12">
-                            <StackPanel>
-                                <CheckBox x:Name="RemoveUserDataCheck"
-                                          IsChecked="False"
-                                          FontWeight="SemiBold"
-                                          Style="{StaticResource ModernCheckBoxStyle}" />
-                                <TextBlock x:Name="RemoveUserDataDescText"
-                                           Margin="26,6,0,0"
-                                           FontSize="11.5"
-                                           LineHeight="17"
-                                           TextWrapping="Wrap"
-                                           Foreground="{DynamicResource FgMutedBrush}" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <Button x:Name="UninstallCancelBtn"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Margin="0,0,10,0"
-                                Click="CloseBtn_Click" />
-                        <Button x:Name="UninstallStartBtn"
-                                Style="{StaticResource DangerButtonStyle}"
-                                Click="UninstallStartBtn_Click" />
-                    </StackPanel>
-                </Grid>
-
-                <!-- PANEL 3: PROGRESS -->
-                <Grid x:Name="ProgressPanel" Visibility="Collapsed">
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock x:Name="ProgressTitleText"
-                                   FontSize="17"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource FgPrimaryBrush}"
-                                   Margin="0,0,0,14" />
-
-                        <Grid Margin="0,0,0,8">
-                            <TextBlock x:Name="ProgressStatusText"
-                                       FontSize="12.5"
-                                       Foreground="{DynamicResource FgSecondaryBrush}"
-                                       HorizontalAlignment="Left" />
-                            <TextBlock x:Name="ProgressPercentText"
-                                       FontSize="12.5"
-                                       FontFamily="Consolas, monospace"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentBrush}"
-                                       HorizontalAlignment="Right"
-                                       Text="0%" />
-                        </Grid>
-
-                        <Border Height="8" CornerRadius="4" Background="{DynamicResource TrackBrush}" ClipToBounds="True">
-                            <Border x:Name="ProgressBarFill"
-                                    HorizontalAlignment="Left"
-                                    Width="0"
-                                    CornerRadius="4"
-                                    Background="{DynamicResource AccentBrush}" />
-                        </Border>
-                    </StackPanel>
-                </Grid>
-
-                <!-- PANEL 4: COMPLETE -->
-                <Grid x:Name="CompletePanel" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <Border Width="54" Height="54" CornerRadius="27" Background="{DynamicResource SuccessSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,16">
-                            <Path Data="M 16,27 L 23.5,34.5 L 38,20"
-                                  Stroke="{DynamicResource SuccessBrush}"
-                                  StrokeThickness="3.2"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round" />
-                        </Border>
-                        <TextBlock x:Name="CompleteTitleText"
-                                   FontSize="18"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource FgPrimaryBrush}" />
-                        <TextBlock x:Name="CompleteDescText"
-                                   Margin="0,8,0,0"
-                                   FontSize="12.5"
-                                   MaxWidth="440"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource FgSecondaryBrush}" />
-                        <CheckBox x:Name="LaunchAfterFinishCheck"
-                                  IsChecked="True"
-                                  HorizontalAlignment="Center"
-                                  Margin="0,20,0,0"
-                                  Style="{StaticResource ModernCheckBoxStyle}" />
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="FinishBtn"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Click="FinishBtn_Click" />
-                    </StackPanel>
-                </Grid>
-
-                <!-- PANEL 5: ERROR -->
-                <Grid x:Name="ErrorPanel" Visibility="Collapsed">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                        <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource DangerSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
-                            <Canvas Width="48" Height="48">
-                                <Line X1="17" Y1="17" X2="31" Y2="31" Stroke="{DynamicResource DangerBrush}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <Line X1="31" Y1="17" X2="17" Y2="31" Stroke="{DynamicResource DangerBrush}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                            </Canvas>
-                        </Border>
-                        <TextBlock x:Name="ErrorTitleText"
-                                   FontSize="17"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource FgPrimaryBrush}" />
-                        <Border Margin="0,12,0,0"
-                                Padding="12"
-                                CornerRadius="8"
-                                Background="{DynamicResource BgSurfaceBrush}"
-                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                BorderThickness="1">
-                            <TextBlock x:Name="ErrorDetailText"
-                                       FontSize="12"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource DangerBrush}" />
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="ErrorRetryBtn"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Margin="0,0,10,0"
-                                Click="ErrorRetryBtn_Click" />
-                        <Button x:Name="ErrorCloseBtn"
-                                Style="{StaticResource PrimaryButtonStyle}"
-                                Click="CloseBtn_Click" />
-                    </StackPanel>
                 </Grid>
             </Grid>
         </Grid>

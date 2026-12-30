@@ -15,6 +15,7 @@ namespace ClearGitSetup
         public long PayloadOffset { get; set; }
         public long PayloadLength { get; set; }
         public string Version { get; set; }
+        public long UncompressedBytes { get; set; }
     }
 
     public sealed class InstallOptions
@@ -28,6 +29,7 @@ namespace ClearGitSetup
     {
         public double Percent { get; set; }
         public string Message { get; set; }
+        public int StepIndex { get; set; }
     }
 
     public static class InstallerEngine
@@ -62,33 +64,46 @@ namespace ClearGitSetup
                 long length = fs.Length - FooterSize - offset;
                 if (offset <= 0 || length <= 0) return null;
 
-                string version = ReadVersionFromArchive(fs, offset, length);
+                string version = ReadArchiveMetadata(fs, offset, length, out long uncompressedBytes);
                 return new PayloadDescriptor
                 {
                     ExePath = exePath,
                     PayloadOffset = offset,
                     PayloadLength = length,
-                    Version = version
+                    Version = version,
+                    UncompressedBytes = uncompressedBytes
                 };
             }
         }
 
-        private static string ReadVersionFromArchive(Stream baseStream, long offset, long length)
+        private static string ReadArchiveMetadata(Stream baseStream, long offset, long length, out long uncompressedBytes)
         {
+            uncompressedBytes = 0;
             try
             {
                 using (var sub = new ReadOnlySubStream(baseStream, offset, length))
                 using (var archive = new ZipArchive(sub, ZipArchiveMode.Read, true))
                 {
-                    var entry = archive.GetEntry("installer-meta.txt");
-                    if (entry != null)
+                    string version = null;
+                    long totalBytes = 0;
+                    foreach (var entry in archive.Entries)
                     {
-                        using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+                        if (string.Equals(entry.FullName, "installer-meta.txt", StringComparison.OrdinalIgnoreCase))
                         {
-                            var text = reader.ReadToEnd().Trim();
-                            if (!string.IsNullOrEmpty(text)) return text;
+                            using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+                            {
+                                var text = reader.ReadToEnd().Trim();
+                                if (!string.IsNullOrEmpty(text)) version = text;
+                            }
+                        }
+                        else if (!string.IsNullOrEmpty(entry.Name))
+                        {
+                            totalBytes += entry.Length;
                         }
                     }
+
+                    uncompressedBytes = totalBytes;
+                    if (!string.IsNullOrEmpty(version)) return version;
                 }
             }
             catch
@@ -156,10 +171,10 @@ namespace ClearGitSetup
                     installDir = ShellHelpers.EnsureAppSubfolder(installDir);
                 }
 
-                progress?.Report(new ProgressInfo { Percent = 4, Message = strings.StatusClosingRunning });
+                progress?.Report(new ProgressInfo { Percent = 4, Message = strings.StatusClosingRunning, StepIndex = 0 });
                 CloseRunningApp(installDir);
 
-                progress?.Report(new ProgressInfo { Percent = 8, Message = strings.StatusPreparing });
+                progress?.Report(new ProgressInfo { Percent = 8, Message = strings.StatusPreparing, StepIndex = 0 });
                 Directory.CreateDirectory(installDir);
 
                 long totalBytesExtracted = 0;
@@ -209,12 +224,13 @@ namespace ClearGitSetup
                             progress?.Report(new ProgressInfo
                             {
                                 Percent = pct,
-                                Message = string.Format(strings.StatusExtracting, processed, totalEntries)
+                                Message = string.Format(strings.StatusExtracting, processed, totalEntries),
+                                StepIndex = 1
                             });
                         }
                     }
 
-                    progress?.Report(new ProgressInfo { Percent = 92, Message = strings.StatusShortcuts });
+                    progress?.Report(new ProgressInfo { Percent = 92, Message = strings.StatusShortcuts, StepIndex = 2 });
                     WriteUninstallerStub(fs, payload.PayloadOffset, Path.Combine(installDir, "Uninstall ClearGit.exe"));
                 }
 
@@ -232,10 +248,10 @@ namespace ClearGitSetup
                     ShellHelpers.CreateShortcut(ShellHelpers.GetStartMenuShortcutPath(), appExe, installDir, "ClearGit");
                 }
 
-                progress?.Report(new ProgressInfo { Percent = 97, Message = strings.StatusRegistering });
+                progress?.Report(new ProgressInfo { Percent = 97, Message = strings.StatusRegistering, StepIndex = 3 });
                 ShellHelpers.RegisterUninstallEntry(installDir, payload.Version, totalBytesExtracted / 1024);
 
-                progress?.Report(new ProgressInfo { Percent = 100, Message = strings.InstallDoneTitle });
+                progress?.Report(new ProgressInfo { Percent = 100, Message = strings.InstallDoneTitle, StepIndex = 4 });
             });
         }
 
@@ -285,10 +301,10 @@ namespace ClearGitSetup
         {
             return Task.Run(() =>
             {
-                progress?.Report(new ProgressInfo { Percent = 10, Message = strings.StatusClosingRunning });
+                progress?.Report(new ProgressInfo { Percent = 10, Message = strings.StatusClosingRunning, StepIndex = 0 });
                 CloseRunningApp(installDir);
 
-                progress?.Report(new ProgressInfo { Percent = 30, Message = strings.StatusRemovingFiles });
+                progress?.Report(new ProgressInfo { Percent = 30, Message = strings.StatusRemovingFiles, StepIndex = 1 });
                 ShellHelpers.DeleteFileSafe(ShellHelpers.GetDesktopShortcutPath());
 
                 var startMenuShortcut = ShellHelpers.GetStartMenuShortcutPath();
@@ -324,7 +340,7 @@ namespace ClearGitSetup
 
                 if (removeUserData)
                 {
-                    progress?.Report(new ProgressInfo { Percent = 78, Message = strings.StatusRemovingUserData });
+                    progress?.Report(new ProgressInfo { Percent = 78, Message = strings.StatusRemovingUserData, StepIndex = 2 });
                     var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
                     var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                     ShellHelpers.DeleteDirectorySafe(Path.Combine(roaming, "ClearGit"));
@@ -334,7 +350,7 @@ namespace ClearGitSetup
                     ShellHelpers.DeleteDirectorySafe(Path.Combine(local, "cleargit-updater"));
                 }
 
-                progress?.Report(new ProgressInfo { Percent = 100, Message = strings.UninstallDoneTitle });
+                progress?.Report(new ProgressInfo { Percent = 100, Message = strings.UninstallDoneTitle, StepIndex = 3 });
             });
         }
     }

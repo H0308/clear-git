@@ -41,6 +41,28 @@ namespace ClearGitSetup
         public string FolderPickerTitle { get; set; }
         public string PathEmptyError { get; set; }
         public string PathWriteAccessError { get; set; }
+        public string UpgradeButton { get; set; }
+        public string UpgradeNotice { get; set; }
+        public string ReinstallButton { get; set; }
+        public string ReinstallNotice { get; set; }
+        public string CustomOptionsShow { get; set; }
+        public string CustomOptionsHide { get; set; }
+        public string CustomOptionsTitle { get; set; }
+        public string DoneButton { get; set; }
+        public string DiskSpaceRequired { get; set; }
+        public string DiskSpaceSummary { get; set; }
+        public string DiskSpaceInsufficient { get; set; }
+        public string UninstallModeBadge { get; set; }
+        public string StepPrepare { get; set; }
+        public string StepExtract { get; set; }
+        public string StepShortcuts { get; set; }
+        public string StepRegister { get; set; }
+        public string StepUninstallClose { get; set; }
+        public string StepUninstallFiles { get; set; }
+        public string StepUninstallData { get; set; }
+        public string CopyErrorButton { get; set; }
+        public string CopiedErrorButton { get; set; }
+        public string LaunchButton { get; set; }
 
         public static bool IsDefaultChinese()
         {
@@ -90,7 +112,29 @@ namespace ClearGitSetup
                     UninstallDoneDesc = "应用程序已从当前计算机移除。",
                     FolderPickerTitle = "选择 ClearGit 安装目录",
                     PathEmptyError = "请选择有效的安装目录。",
-                    PathWriteAccessError = "当前权限无法写入所选目录，请选择用户目录或以管理员身份运行安装程序。"
+                    PathWriteAccessError = "当前权限无法写入所选目录，请选择用户目录或以管理员身份运行安装程序。",
+                    UpgradeButton = "更新至 v{0}",
+                    UpgradeNotice = "检测到已安装 v{0}，将保留你的配置并直接升级",
+                    ReinstallButton = "重新安装 v{0}",
+                    ReinstallNotice = "检测到已安装 v{0}，重新安装将保留你的配置",
+                    CustomOptionsShow = "自定义选项",
+                    CustomOptionsHide = "收起选项",
+                    CustomOptionsTitle = "自定义安装选项",
+                    DoneButton = "完成",
+                    DiskSpaceRequired = "约需 {0}",
+                    DiskSpaceSummary = "需要 {0} · 可用 {1}",
+                    DiskSpaceInsufficient = "磁盘剩余空间不足（需要 {0}，当前可用 {1}）",
+                    UninstallModeBadge = "卸载程序",
+                    StepPrepare = "准备",
+                    StepExtract = "解压",
+                    StepShortcuts = "快捷方式",
+                    StepRegister = "注册",
+                    StepUninstallClose = "关闭应用",
+                    StepUninstallFiles = "移除文件",
+                    StepUninstallData = "清理完成",
+                    CopyErrorButton = "复制错误",
+                    CopiedErrorButton = "已复制",
+                    LaunchButton = "立即启动"
                 };
             }
 
@@ -132,7 +176,29 @@ namespace ClearGitSetup
                 UninstallDoneDesc = "ClearGit has been removed from this computer.",
                 FolderPickerTitle = "Select ClearGit Installation Folder",
                 PathEmptyError = "Please select a valid installation directory.",
-                PathWriteAccessError = "Cannot write to the selected folder. Choose a user directory or run Setup as administrator."
+                PathWriteAccessError = "Cannot write to the selected folder. Choose a user directory or run Setup as administrator.",
+                UpgradeButton = "Update to v{0}",
+                UpgradeNotice = "Detected v{0}. Your settings will be preserved during upgrade.",
+                ReinstallButton = "Reinstall v{0}",
+                ReinstallNotice = "v{0} is already installed. Reinstalling preserves your settings.",
+                CustomOptionsShow = "Custom options",
+                CustomOptionsHide = "Hide options",
+                CustomOptionsTitle = "Installation Options",
+                DoneButton = "Done",
+                DiskSpaceRequired = "~{0} required",
+                DiskSpaceSummary = "{0} required · {1} free",
+                DiskSpaceInsufficient = "Not enough disk space ({0} required, {1} available)",
+                UninstallModeBadge = "Uninstaller",
+                StepPrepare = "Prepare",
+                StepExtract = "Extract",
+                StepShortcuts = "Shortcuts",
+                StepRegister = "Register",
+                StepUninstallClose = "Close app",
+                StepUninstallFiles = "Remove files",
+                StepUninstallData = "Finalize",
+                CopyErrorButton = "Copy error",
+                CopiedErrorButton = "Copied",
+                LaunchButton = "Launch ClearGit"
             };
         }
     }
