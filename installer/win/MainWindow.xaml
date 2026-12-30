@@ -70,31 +70,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid>
-                            <Border x:Name="Bd"
-                                    Background="{TemplateBinding Background}"
-                                    CornerRadius="10"
-                                    Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <!-- Subtle 1px inner top highlight -->
-                            <Border x:Name="TopHighlight"
-                                    CornerRadius="10"
-                                    BorderThickness="1"
-                                    BorderBrush="#2EFFFFFF"
-                                    IsHitTestVisible="False" />
-                        </Grid>
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentButtonHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentButtonPressedBrush}" />
-                                <Setter TargetName="TopHighlight" Property="BorderBrush" Value="#14FFFFFF" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
-                                <Setter TargetName="TopHighlight" Property="Opacity" Value="0.2" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -108,19 +98,12 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid>
-                            <Border x:Name="Bd"
-                                    Background="{TemplateBinding Background}"
-                                    CornerRadius="10"
-                                    Padding="{TemplateBinding Padding}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <Border x:Name="TopHighlight"
-                                    CornerRadius="10"
-                                    BorderThickness="1"
-                                    BorderBrush="#26FFFFFF"
-                                    IsHitTestVisible="False" />
-                        </Grid>
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="10"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource DangerHoverBrush}" />
@@ -523,7 +506,7 @@
                                         CornerRadius="18"
                                         Background="{DynamicResource AccentGradientBrush}">
                                     <Border.Effect>
-                                        <DropShadowEffect Color="#6C7BF0" BlurRadius="28" ShadowDepth="6" Opacity="0.32" />
+                                        <DropShadowEffect Color="#2383E2" BlurRadius="28" ShadowDepth="6" Opacity="0.32" />
                                     </Border.Effect>
                                     <Border CornerRadius="18" BorderBrush="#38FFFFFF" BorderThickness="1">
                                         <Viewbox Width="38" Height="38">
@@ -822,7 +805,7 @@
                                                 Width="0"
                                                 Height="6"
                                                 CornerRadius="3"
-                                                Background="{DynamicResource AccentGradientBrush}"
+                                                Background="{DynamicResource AccentBrush}"
                                                 ClipToBounds="True">
                                             <Rectangle x:Name="ProgressShimmer"
                                                        Width="90"

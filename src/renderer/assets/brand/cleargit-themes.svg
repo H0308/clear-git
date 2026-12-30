@@ -15,7 +15,7 @@
   <g clip-path="url(#panel)">
     <path fill="#f8f9fb" d="M0 0h320v180H0z"/>
     <path fill="#111318" d="M320 0h320v180H320z"/>
-    <use href="#lockup" transform="translate(63 66)" fill="#4f46e5"/>
-    <use href="#lockup" transform="translate(383 66)" fill="#7d8bf5"/>
+    <use href="#lockup" transform="translate(63 66)" fill="#2383e2"/>
+    <use href="#lockup" transform="translate(383 66)" fill="#58a6f4"/>
   </g>
 </svg>

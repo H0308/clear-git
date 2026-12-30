@@ -16,38 +16,29 @@
             <SolidColorBrush x:Key="BgInputBrush" Color="#4D07080B" />
             <SolidColorBrush x:Key="BorderSubtleBrush" Color="#14FFFFFF" />
             <SolidColorBrush x:Key="BorderDefaultBrush" Color="#21FFFFFF" />
-            <SolidColorBrush x:Key="BorderFocusBrush" Color="#6C7BF0" />
+            <SolidColorBrush x:Key="BorderFocusBrush" Color="#58A6F4" />
             <SolidColorBrush x:Key="FgPrimaryBrush" Color="#ECEEF2" />
             <SolidColorBrush x:Key="FgSecondaryBrush" Color="#A1A7B5" />
             <SolidColorBrush x:Key="FgMutedBrush" Color="#6E7585" />
-            <SolidColorBrush x:Key="AccentBrush" Color="#6C7BF0" />
-            <SolidColorBrush x:Key="AccentHoverBrush" Color="#7D8BF5" />
-            <SolidColorBrush x:Key="AccentPressedBrush" Color="#5A68DC" />
-            <SolidColorBrush x:Key="AccentSoftBrush" Color="#296C7BF0" />
-            <SolidColorBrush x:Key="AccentBorderBrush" Color="#4D6C7BF0" />
-            <Color x:Key="AccentGradientStart">#7D8BF5</Color>
-            <Color x:Key="AccentGradientEnd">#5664D2</Color>
+            <SolidColorBrush x:Key="AccentBrush" Color="#58A6F4" />
+            <SolidColorBrush x:Key="AccentHoverBrush" Color="#74B6F7" />
+            <SolidColorBrush x:Key="AccentPressedBrush" Color="#3B8EE5" />
+            <SolidColorBrush x:Key="AccentSoftBrush" Color="#263B93EC" />
+            <SolidColorBrush x:Key="AccentBorderBrush" Color="#4D58A6F4" />
+            <Color x:Key="AccentGradientStart">#3A94EE</Color>
+            <Color x:Key="AccentGradientEnd">#1668C4</Color>
             <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#7D8BF5" Offset="0" />
-                <GradientStop Color="#5664D2" Offset="1" />
+                <GradientStop Color="#3A94EE" Offset="0" />
+                <GradientStop Color="#1668C4" Offset="1" />
             </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#7786F4" Offset="0" />
-                <GradientStop Color="#5C6BDD" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonHoverBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#8895F8" Offset="0" />
-                <GradientStop Color="#6C7BF0" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonPressedBrush" StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#6170E2" Offset="0" />
-                <GradientStop Color="#505FC9" Offset="1" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="AccentButtonBrush" Color="#2383E2" />
+            <SolidColorBrush x:Key="AccentButtonHoverBrush" Color="#3A91E6" />
+            <SolidColorBrush x:Key="AccentButtonPressedBrush" Color="#1C72C9" />
             <SolidColorBrush x:Key="AmbientLineBrush" Color="#ECEEF2" />
             <RadialGradientBrush x:Key="HeroGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-                <GradientStop Color="#386C7BF0" Offset="0" />
-                <GradientStop Color="#146C7BF0" Offset="0.5" />
-                <GradientStop Color="#006C7BF0" Offset="1" />
+                <GradientStop Color="#383A94EE" Offset="0" />
+                <GradientStop Color="#142383E2" Offset="0.5" />
+                <GradientStop Color="#002383E2" Offset="1" />
             </RadialGradientBrush>
             <RadialGradientBrush x:Key="DangerGlowBrush" Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
                 <GradientStop Color="#32F85149" Offset="0" />

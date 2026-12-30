@@ -13,8 +13,8 @@
 </p>
 
 <p>
-  <a href="https://h0308.github.io/clear-git/"><img src="https://img.shields.io/badge/Website-clear_git-4f46e5?style=flat-square&logo=googlechrome&logoColor=white" alt="Official Website" /></a>
-  <a href="https://github.com/H0308/clear-git/releases"><img src="https://img.shields.io/github/v/release/H0308/clear-git?display_name=tag&style=flat-square&color=4f46e5" alt="Latest Release" /></a>
+  <a href="https://h0308.github.io/clear-git/"><img src="https://img.shields.io/badge/Website-clear_git-2383e2?style=flat-square&logo=googlechrome&logoColor=white" alt="Official Website" /></a>
+  <a href="https://github.com/H0308/clear-git/releases"><img src="https://img.shields.io/github/v/release/H0308/clear-git?display_name=tag&style=flat-square&color=2383e2" alt="Latest Release" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/ci.yml?branch=main&label=CI&style=flat-square" alt="CI Status" /></a>
   <a href="https://github.com/H0308/clear-git/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/H0308/clear-git/release.yml?label=Release&style=flat-square" alt="Release Workflow" /></a>
   <img src="https://img.shields.io/badge/Electron-44-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 44" />
