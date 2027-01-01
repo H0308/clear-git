@@ -6,6 +6,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { Text } from '@codemirror/state'
 import { InlineCodeEditor, type EditorMatchState, type InlineCodeEditorHandle } from './InlineCodeEditor'
 import { EditorFindReplaceBar } from './EditorFindReplaceBar'
+import { FilesSearchPanel } from './FilesSearchPanel'
 import {
   Bot,
   ChevronRight,
@@ -36,7 +37,13 @@ import {
   WrapText,
   X
 } from 'lucide-react'
-import type { FileStatusKind, RepoFileContent, RepoFsEntry } from '@shared/git-types'
+import type {
+  FileStatusKind,
+  RepoFileContent,
+  RepoFsEntry,
+  RepoReplaceFileOutcome,
+  RepoSearchMatch
+} from '@shared/git-types'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
 import { usePanelMinSize } from '@renderer/hooks/usePanelMinSize'
@@ -222,7 +229,25 @@ export function FilesView({ active }: { active: boolean }) {
   const fileTreePane = usePanelMinSize(FILE_TREE_MIN_PX, 18, 100 - FILE_EDITOR_MIN_PERCENT)
   const repoPath = useAppStore((s) => s.settings.activeRepoPath)
   const fileToOpen = useAppStore((s) => s.fileToOpen)
-  const [assistantLineJump, setAssistantLineJump] = useState<{ path: string; line: number; endLine?: number }>()
+  const [assistantLineJump, setAssistantLineJump] = useState<{
+    path: string
+    line: number
+    endLine?: number
+    column?: number
+    length?: number
+    nonce?: number
+  }>()
+  const jumpNonceRef = useRef(0)
+  const [sidebarMode, setSidebarMode] = useState<'explorer' | 'search'>('explorer')
+  const [globalSearchCount, setGlobalSearchCount] = useState(0)
+  const [searchFocusNonce, setSearchFocusNonce] = useState(0)
+  const [searchReplaceFocusNonce, setSearchReplaceFocusNonce] = useState(0)
+  const [searchPrefill, setSearchPrefill] = useState<{ value: string; nonce: number } | undefined>()
+  const [activeSearchMatch, setActiveSearchMatch] = useState<{
+    path: string
+    line: number
+    column: number
+  } | null>(null)
   const isIslands = useAppStore((s) => s.settings.layoutMode === 'islands')
   const defaultWordWrap = useAppStore((s) => s.settings.wordWrap)
   const markdownLoadRemoteImages = useAppStore((s) => s.settings.markdownLoadRemoteImages)
@@ -870,7 +895,17 @@ export function FilesView({ active }: { active: boolean }) {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
-      if (mod && !e.shiftKey && !e.altKey && key === 'f') {
+      if (mod && e.shiftKey && !e.altKey && (key === 'f' || key === 'h')) {
+        e.preventDefault()
+        const selected = editorHandleRef.current?.getSelectedSingleLineText()
+        if (selected) {
+          jumpNonceRef.current += 1
+          setSearchPrefill({ value: selected, nonce: jumpNonceRef.current })
+        }
+        setSidebarMode('search')
+        if (key === 'h') setSearchReplaceFocusNonce((n) => n + 1)
+        else setSearchFocusNonce((n) => n + 1)
+      } else if (mod && !e.shiftKey && !e.altKey && key === 'f') {
         if (!activeFile) return
         e.preventDefault()
         openFindBar(false)
@@ -1022,6 +1057,7 @@ export function FilesView({ active }: { active: boolean }) {
 
   const revealDirPath = useCallback(
     async (dirRelPath: string) => {
+      setSidebarMode('explorer')
       setSearchQuery('')
       setSearchResults(null)
       const parts = dirRelPath.split('/').filter(Boolean)
@@ -1727,6 +1763,51 @@ export function FilesView({ active }: { active: boolean }) {
     }
   }, [pushToast, fmt, t.files.replacedAllToast])
 
+  const handleOpenSearchMatch = useCallback(
+    (relPath: string, match: RepoSearchMatch) => {
+      jumpNonceRef.current += 1
+      setFindOpen(false)
+      setActiveSearchMatch({ path: relPath, line: match.line, column: match.column })
+      setAssistantLineJump({
+        path: relPath,
+        line: match.line,
+        column: match.column,
+        length: match.length,
+        nonce: jumpNonceRef.current
+      })
+      openFileTab(relPath, undefined, true)
+    },
+    [openFileTab]
+  )
+
+  const handleGlobalFilesReplaced = useCallback(
+    (outcomes: RepoReplaceFileOutcome[]) => {
+      const changed = outcomes.filter((o) => o.replacedCount > 0).map((o) => o.relPath)
+      if (changed.length === 0) return
+      const dirtyConflicts: string[] = []
+      for (const relPath of changed) {
+        if (!openTabsRef.current.includes(relPath)) continue
+        if (draftMetadataRef.current[relPath]?.dirty) {
+          dirtyConflicts.push(relPath)
+        } else if (relPath === activeFileRef.current) {
+          staleTabsRef.current.delete(relPath)
+          void loadFile(relPath, true)
+        } else {
+          staleTabsRef.current.add(relPath)
+        }
+      }
+      if (dirtyConflicts.length > 0) {
+        setExternalConflictFiles((prev) => {
+          const next = new Set(prev)
+          for (const p of dirtyConflicts) next.add(p)
+          return next
+        })
+      }
+      void refreshActiveRepo(['status'])
+    },
+    [loadFile, refreshActiveRepo]
+  )
+
   if (!repoPath) return null
 
   const treeActions = [
@@ -1749,7 +1830,7 @@ export function FilesView({ active }: { active: boolean }) {
       className={cn('flex h-full flex-col bg-bg-app', isIslands && 'island-card')}
     >
       <PanelGroup direction="horizontal" autoSaveId="files-explorer-split" className="h-full">
-        {/* Left: Modern Directory Tree Explorer */}
+        {/* Left: Modern Directory Tree Explorer + Global Search */}
         <Panel
           id="files-explorer-tree"
           defaultSize={Math.max(25, fileTreePane.minSize)}
@@ -1757,6 +1838,63 @@ export function FilesView({ active }: { active: boolean }) {
           maxSize={Math.max(46, fileTreePane.minSize)}
           className="files-explorer-pane flex min-w-0 flex-col bg-bg-sidebar/40"
         >
+          {/* Explorer / Global Search Mode Switcher */}
+          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border-subtle px-2">
+            <button
+              type="button"
+              onClick={() => setSidebarMode('explorer')}
+              aria-pressed={sidebarMode === 'explorer'}
+              className={cn(
+                'flex h-6 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                sidebarMode === 'explorer'
+                  ? 'bg-bg-selected text-fg-primary'
+                  : 'text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+              )}
+            >
+              <FolderTree className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.files.tabExplorer}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarMode('search')
+                setSearchFocusNonce((n) => n + 1)
+              }}
+              aria-pressed={sidebarMode === 'search'}
+              className={cn(
+                'flex h-6 flex-1 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
+                sidebarMode === 'search'
+                  ? 'bg-bg-selected text-fg-primary'
+                  : 'text-fg-muted hover:bg-bg-hover hover:text-fg-primary'
+              )}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{t.files.tabSearch}</span>
+              {globalSearchCount > 0 && (
+                <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-mono text-[10px] font-medium text-accent">
+                  {globalSearchCount > 999 ? '999+' : globalSearchCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className={cn(sidebarMode === 'search' ? 'flex min-h-0 flex-1 flex-col' : 'hidden')}>
+            <FilesSearchPanel
+              repoPath={repoPath}
+              active={active && sidebarMode === 'search'}
+              focusRequestNonce={searchFocusNonce}
+              focusReplaceNonce={searchReplaceFocusNonce}
+              prefillQuery={searchPrefill}
+              activeMatch={activeSearchMatch}
+              fileStatusMap={fileStatusMap}
+              isTabDirty={isTabDirty}
+              onOpenMatch={handleOpenSearchMatch}
+              onFilesReplaced={handleGlobalFilesReplaced}
+              onMatchCountChange={setGlobalSearchCount}
+            />
+          </div>
+
+          <div className={cn(sidebarMode === 'explorer' ? 'flex min-h-0 flex-1 flex-col' : 'hidden')}>
           {/* Explorer Header */}
           <div className="files-explorer-header flex h-10 shrink-0 items-center gap-2 border-b border-border-subtle px-3">
             <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-xs font-semibold text-fg-primary">
@@ -2163,6 +2301,7 @@ export function FilesView({ active }: { active: boolean }) {
               )}
             </div>
           )}
+          </div>
         </Panel>
 
         <PanelResizeHandle className="w-[1px]" />

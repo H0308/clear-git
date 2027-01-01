@@ -187,6 +187,10 @@ const api: GitDesktopAPI = {
 
   fsReadDir: (repoPath, relPath) => ipcRenderer.invoke('fs:readDir', repoPath, relPath),
   fsSearchFiles: (repoPath, query) => ipcRenderer.invoke('fs:searchFiles', repoPath, query),
+  fsSearchContent: (repoPath, options) => ipcRenderer.invoke('fs:searchContent', repoPath, options),
+  fsCancelSearch: (searchId) => ipcRenderer.invoke('fs:cancelSearch', searchId),
+  fsReplaceInFiles: (repoPath, request) =>
+    ipcRenderer.invoke('fs:replaceInFiles', repoPath, request),
   fsReadFile: (repoPath, relPath) => ipcRenderer.invoke('fs:readFile', repoPath, relPath),
   fsWriteFile: (repoPath, relPath, content, options) =>
     ipcRenderer.invoke('fs:writeFile', repoPath, relPath, content, options),

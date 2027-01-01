@@ -506,3 +506,93 @@ export interface RepoFileContent {
   encoding?: TextEncodingKind
   displayEncoding?: string
 }
+
+export interface RepoContentSearchOptions {
+  query: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  useRegex?: boolean
+  includeIgnored?: boolean
+  includePattern?: string
+  excludePattern?: string
+  maxFiles?: number
+  maxMatchesPerFile?: number
+  maxTotalMatches?: number
+  searchId?: string
+}
+
+export interface RepoSearchMatch {
+  line: number
+  /** 1-based UTF-16 column offset within the original line */
+  column: number
+  /** Match length in UTF-16 code units */
+  length: number
+  preview: string
+  previewMatchStart: number
+  previewMatchLength: number
+}
+
+export interface RepoSearchFileResult {
+  relPath: string
+  name: string
+  dir: string
+  matches: RepoSearchMatch[]
+  totalMatches: number
+  truncated: boolean
+  readOnly?: boolean
+}
+
+export type RepoSearchTruncatedReason =
+  | 'max-total-matches'
+  | 'max-files'
+  | 'max-per-file'
+  | 'timeout'
+  | 'walk-limit'
+
+export interface RepoContentSearchResult {
+  files: RepoSearchFileResult[]
+  totalFiles: number
+  totalMatches: number
+  truncated: boolean
+  truncatedReasons?: RepoSearchTruncatedReason[]
+  limits?: {
+    maxFiles: number
+    maxMatchesPerFile: number
+    maxTotalMatches: number
+  }
+  durationMs: number
+  canceled?: boolean
+  invalidRegex?: string
+}
+
+export interface RepoReplaceTarget {
+  relPath: string
+  expectedMtimeMs?: number
+  onlyMatch?: { line: number; column: number; length: number }
+}
+
+export interface RepoReplaceRequest {
+  query: string
+  replacement: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  useRegex?: boolean
+  targets: RepoReplaceTarget[]
+}
+
+export interface RepoReplaceFileOutcome {
+  relPath: string
+  replacedCount: number
+  skippedReason?: 'not-found' | 'binary' | 'non-utf8' | 'too-large' | 'conflict' | 'no-match' | 'error'
+  message?: string
+  mtimeMs?: number
+  size?: number
+  lineCount?: number
+}
+
+export interface RepoReplaceResult {
+  files: RepoReplaceFileOutcome[]
+  totalFilesChanged: number
+  totalReplacements: number
+  skippedFiles: number
+}

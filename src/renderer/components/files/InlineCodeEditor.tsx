@@ -246,7 +246,7 @@ interface InlineCodeEditorProps {
   activeMatchIdx: number
   findScrollNonce: number
   filePath: string
-  jump?: { path: string; line: number; endLine?: number }
+  jump?: { path: string; line: number; endLine?: number; column?: number; length?: number; nonce?: number }
   attachTriggerRef: React.MutableRefObject<(() => void) | null>
   editorHandleRef: React.MutableRefObject<InlineCodeEditorHandle | null>
   onChange: (doc: Text) => void
@@ -422,9 +422,13 @@ export const InlineCodeEditor = React.memo(function InlineCodeEditor(props: Inli
     const doc = view.state.doc
     const start = doc.line(Math.min(Math.max(1, jump.line), doc.lines))
     const end = doc.line(Math.min(Math.max(start.number, jump.endLine ?? start.number), doc.lines))
+    const hasColumn =
+      jump.column !== undefined && jump.column >= 1 && jump.length !== undefined && jump.length > 0
+    const anchor = hasColumn ? Math.min(start.from + jump.column! - 1, start.to) : start.from
+    const head = hasColumn ? Math.min(anchor + jump.length!, start.to) : end.to
     view.dispatch({
-      selection: { anchor: start.from, head: end.to },
-      effects: EditorView.scrollIntoView(start.from, { y: 'center' })
+      selection: { anchor, head },
+      effects: EditorView.scrollIntoView(anchor, { y: 'center' })
     })
     view.focus()
   }, [filePath, jump])

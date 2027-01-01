@@ -13,6 +13,8 @@ import type {
   PullOptions,
   PushOptions,
   RemoteInfo,
+  RepoContentSearchOptions,
+  RepoReplaceRequest,
   ResetMode,
   SaveConflictResolutionOptions,
   TerminalProfileId,
@@ -43,6 +45,7 @@ import { IntegratedTerminalManager } from '../terminal/manager'
 import { AvatarService } from '../avatar/service'
 import { ForgeService } from '../forge/service'
 import { RepoFsService } from '../fs/service'
+import { RepoSearchService } from '../fs/search'
 import { sampleBackdropLuma } from '../window/backdrop-luma'
 import { UpdaterService } from '../updater/service'
 import { encodeCommitGraph } from '@shared/commit-graph-codec'
@@ -193,6 +196,7 @@ export function registerIpcHandlers(
   avatarService: AvatarService,
   forgeService: ForgeService,
   repoFsService: RepoFsService,
+  repoSearchService: RepoSearchService,
   updaterService: UpdaterService,
   settingsStore: SettingsStore,
   aiService: AiService,
@@ -766,6 +770,22 @@ export function registerIpcHandlers(
 
   ipcMain.handle('fs:searchFiles', (_e, repoPath: string, query: string) =>
     wrapIpc(() => repoFsService.searchFiles(repoPath, query))
+  )
+
+  ipcMain.handle(
+    'fs:searchContent',
+    (_e, repoPath: string, options: RepoContentSearchOptions) =>
+      wrapIpc(() => repoSearchService.searchContent(repoPath, options))
+  )
+
+  ipcMain.handle('fs:cancelSearch', (_e, searchId: string) => {
+    repoSearchService.cancelSearch(searchId)
+  })
+
+  ipcMain.handle(
+    'fs:replaceInFiles',
+    (_e, repoPath: string, request: RepoReplaceRequest) =>
+      wrapIpc(() => repoSearchService.replaceInFiles(repoPath, request))
   )
 
   ipcMain.handle('fs:readFile', (_e, repoPath: string, relPath: string) =>

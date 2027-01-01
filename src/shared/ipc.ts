@@ -22,8 +22,12 @@ import type {
   RemoteInfo,
   RepoAddResolution,
   RepoChangeEvent,
+  RepoContentSearchOptions,
+  RepoContentSearchResult,
   RepoFileContent,
   RepoFsEntry,
+  RepoReplaceRequest,
+  RepoReplaceResult,
   RepoRefs,
   RepoStatus,
   RepoSummary,
@@ -346,6 +350,15 @@ export interface GitDesktopAPI {
   // Repository file explorer
   fsReadDir: (repoPath: string, relPath?: string) => Promise<IpcResult<RepoFsEntry[]>>
   fsSearchFiles: (repoPath: string, query: string) => Promise<IpcResult<RepoFsEntry[]>>
+  fsSearchContent: (
+    repoPath: string,
+    options: RepoContentSearchOptions
+  ) => Promise<IpcResult<RepoContentSearchResult>>
+  fsCancelSearch: (searchId: string) => Promise<void>
+  fsReplaceInFiles: (
+    repoPath: string,
+    request: RepoReplaceRequest
+  ) => Promise<IpcResult<RepoReplaceResult>>
   fsReadFile: (repoPath: string, relPath: string) => Promise<IpcResult<RepoFileContent>>
   fsWriteFile: (
     repoPath: string,

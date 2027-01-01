@@ -37,6 +37,7 @@ export interface GitExecOptions {
   maxTimeoutMs?: number
   skipLog?: boolean
   cloneAuth?: GitCloneAuth
+  signal?: AbortSignal
 }
 
 export interface GitExecResult {
@@ -48,6 +49,23 @@ export interface GitExecResult {
   exitCode: number
   durationMs: number
   command: string
+}
+
+export interface GitStreamOptions {
+  cwd: string
+  args: string[]
+  timeoutMs?: number
+  signal?: AbortSignal
+  onStdoutChunk: (chunk: Buffer, stop: () => void) => void
+}
+
+export interface GitStreamResult {
+  exitCode: number
+  stderr: string
+  stoppedEarly: boolean
+  canceled: boolean
+  timedOut: boolean
+  durationMs: number
 }
 
 export class GitCommandError extends Error {
@@ -268,7 +286,8 @@ export class GitExecutor {
       timeoutMs,
       maxTimeoutMs,
       skipLog = false,
-      cloneAuth
+      cloneAuth,
+      signal
     } = options
 
     const prefixArgs = ['-c', 'core.quotepath=false', '-c', 'i18n.logOutputEncoding=utf-8']
@@ -358,6 +377,9 @@ export class GitExecutor {
     }
     const displayArgs = finalArgs.map(redactSecrets)
     const displayCommand = `git ${displayArgs.map(formatArgForDisplay).join(' ')}`
+    if (signal?.aborted) {
+      return Promise.reject(new GitReadCanceledError(displayCommand))
+    }
     const startedAt = Date.now()
     const id = randomUUID()
 
@@ -401,8 +423,49 @@ export class GitExecutor {
       let stdoutTruncated = false
       let stderrTruncated = false
       let settled = false
+      let abortedBySignal = false
       let inactivityTimer: NodeJS.Timeout | null = null
       let ceilingTimer: NodeJS.Timeout | null = null
+
+      const onAbort = (): void => {
+        if (settled) return
+        abortedBySignal = true
+        settled = true
+        clearTimer()
+        stopLive()
+        if (tracked) this.foregroundChildren.delete(tracked)
+        killChildTree(child, useDetached)
+        if (!skipLog) {
+          this.emitLog({
+            id,
+            repoPath: cwd,
+            command: displayCommand,
+            args: displayArgs,
+            cwd,
+            startedAt,
+            durationMs: Date.now() - startedAt,
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            isWrite,
+            status: 'canceled'
+          })
+        }
+        reject(new GitReadCanceledError(displayCommand))
+      }
+      const detachAbort = (): void => {
+        if (signal) signal.removeEventListener('abort', onAbort)
+      }
+      if (signal) {
+        if (signal.aborted) {
+          abortedBySignal = true
+          settled = true
+          killChildTree(child, useDetached)
+          reject(new GitReadCanceledError(displayCommand))
+          return
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+      }
 
       const refreshWriteTimer = (): void => {
         if (isWrite && !settled) {
@@ -515,6 +578,7 @@ export class GitExecutor {
       const failTimeout = (reason: 'inactivity' | 'ceiling', limitMs: number): void => {
         if (settled) return
         settled = true
+        detachAbort()
         clearTimer()
         stopLive()
         if (tracked) this.foregroundChildren.delete(tracked)
@@ -555,9 +619,11 @@ export class GitExecutor {
 
       // A killed read must settle as "canceled" (quietly logged), never as a git failure
       const settleCanceled = (): boolean => {
+        if (abortedBySignal) return true
         if (!tracked) return false
         this.foregroundChildren.delete(tracked)
         if (!tracked.canceled) return false
+        detachAbort()
         clearTimer()
         stopLive()
         // `error` and `close` can both fire for a killed child: settle once
@@ -589,6 +655,7 @@ export class GitExecutor {
         if (settleCanceled()) return
         if (settled) return
         settled = true
+        detachAbort()
         clearTimer()
         stopLive()
         const durationMs = Date.now() - startedAt
@@ -616,6 +683,7 @@ export class GitExecutor {
         if (settleCanceled()) return
         if (settled) return
         settled = true
+        detachAbort()
         clearTimer()
         stopLive()
         const exitCode = code ?? -1
@@ -678,6 +746,120 @@ export class GitExecutor {
         }
       }
       child.stdin.end()
+    })
+  }
+
+  async execStream(options: GitStreamOptions): Promise<GitStreamResult> {
+    const { cwd, args, timeoutMs = DEFAULT_READ_TIMEOUT_MS, signal, onStdoutChunk } = options
+    const startedAt = Date.now()
+    if (signal?.aborted) {
+      return { exitCode: -1, stderr: '', stoppedEarly: false, canceled: true, timedOut: false, durationMs: 0 }
+    }
+
+    const finalArgs = [
+      '--no-optional-locks',
+      '-c',
+      'core.quotepath=false',
+      '-c',
+      'i18n.logOutputEncoding=utf-8',
+      ...args
+    ]
+
+    return new Promise<GitStreamResult>((resolve, reject) => {
+      const child = spawn('git', finalArgs, {
+        cwd,
+        windowsHide: true,
+        env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
+      })
+
+      let settled = false
+      let stoppedEarly = false
+      let canceled = false
+      let timedOut = false
+      let stderrSize = 0
+      const stderrChunks: Buffer[] = []
+      const MAX_STREAM_STDERR = 8 * 1024
+      let timer: NodeJS.Timeout | null = null
+
+      const finish = (exitCode: number): void => {
+        if (settled) return
+        settled = true
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        if (signal) signal.removeEventListener('abort', onAbort)
+        resolve({
+          exitCode,
+          stderr: redactSecrets(Buffer.concat(stderrChunks).toString('utf-8')),
+          stoppedEarly,
+          canceled,
+          timedOut,
+          durationMs: Date.now() - startedAt
+        })
+      }
+
+      const stop = (): void => {
+        if (settled) return
+        stoppedEarly = true
+        killChildTree(child, false)
+        finish(0)
+      }
+
+      const onAbort = (): void => {
+        if (settled) return
+        canceled = true
+        killChildTree(child, false)
+        finish(-1)
+      }
+
+      if (signal) {
+        if (signal.aborted) {
+          onAbort()
+          return
+        }
+        signal.addEventListener('abort', onAbort, { once: true })
+      }
+
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (settled) return
+          timedOut = true
+          killChildTree(child, false)
+          finish(-1)
+        }, timeoutMs)
+      }
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (settled) return
+        onStdoutChunk(chunk, stop)
+      })
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderrSize >= MAX_STREAM_STDERR) return
+        const remain = MAX_STREAM_STDERR - stderrSize
+        const slice = chunk.length <= remain ? chunk : chunk.subarray(0, remain)
+        stderrChunks.push(slice)
+        stderrSize += slice.length
+      })
+
+      child.stdin.on('error', () => {})
+      child.stdin.end()
+
+      child.on('error', (err) => {
+        if (settled) return
+        settled = true
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        if (signal) signal.removeEventListener('abort', onAbort)
+        reject(new Error(redactSecrets(err.message)))
+      })
+
+      child.on('close', (code) => {
+        finish(code ?? -1)
+      })
     })
   }
 

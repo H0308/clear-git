@@ -13,6 +13,7 @@ import { ForgeService } from './forge/service'
 import { ForgeSecretStore } from './forge/secrets'
 import { migrateLegacyForgeTokens } from './forge/migrate'
 import { RepoFsService } from './fs/service'
+import { RepoSearchService } from './fs/search'
 import { registerRepoAssetProtocol, registerRepoAssetScheme } from './fs/asset-protocol'
 import { UpdaterService } from './updater/service'
 import { StorageService } from './storage/service'
@@ -354,6 +355,7 @@ if (!singleInstanceLock) {
   const repoFsService = new RepoFsService({
     trashItem: (targetPath) => shell.trashItem(targetPath)
   })
+  const repoSearchService = new RepoSearchService(gitExecutor)
   const updaterService = new UpdaterService({
     onBeforeInstall: () => {
       if (
@@ -447,6 +449,7 @@ if (!singleInstanceLock) {
       avatarService,
       forgeService,
       repoFsService,
+      repoSearchService,
       updaterService,
       settingsStore,
       aiService,
