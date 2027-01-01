@@ -85,7 +85,7 @@
 | **直观提交与安全回退** | 支持提交并推送下拉模式切换、Amend 修改上次提交、撤回上次提交（含初始提交安全撤回并自动回填提交说明）、按仓库持久化的草稿保护，以及完整 Reflog 操作历史找回；撤回前校验 HEAD、强制推送前校验远端提交，支持配置拉取策略（`--ff-only` / `--no-rebase` / `--rebase`）、`--autostash` 与手动 Fetch `--prune`，新增脏子模块丢弃保护、`index.lock` 诊断与确认清理、Git 命令超时控制、日志凭据自动脱敏，以及顶部工具栏按类别或逐文件丢弃更改（保留已暂存和冲突文件，未跟踪文件默认不勾选并移入系统回收站） |
 | **高性能提交图谱** | 虚拟滚动与分批加载渲染万级提交、多分支彩色拓扑线、作者真实头像解析、全部分支 / 当前分支切换、按提交信息 / 作者 / Hash 实时检索，以及右键签出、合并、变基、Cherry-pick、Revert、Reset 与单文件历史 |
 | **多仓库与工作区目录** | 仓库可显示在左侧仓库栏或顶部标签栏，支持独立仓库与父目录多级子仓库自动扫描折叠展示、五套渐变配色风格（典雅 / 鲜艳 / 柔彩 / 海韵 / 极简）或关闭项目图标仅显示名称，支持自定义分支、标签、储藏（Stash）、远端与 Worktree 管理 |
-| **内置文件浏览器与编辑器** | 懒加载虚拟化目录树、Git 状态角标、快速搜索文件、新建文件或文件夹、重命名与移入系统回收站，以及基于 CodeMirror 的多标签编辑。编辑器保留 CRLF/LF 与 UTF-8 BOM，切库、关窗和破坏性 Git 操作前保护未保存草稿，保存前检查外部改动，非 UTF-8 文件只读预览，并支持 Markdown（含 GitHub 警示块、本地与外链图片隐私控制、交互式 Mermaid 图表及目录锚点导航）、SVG 和图片预览。可从变更文件右键菜单或差异视图顶部直接打开工作区文件 |
+| **内置文件浏览器与编辑器** | 懒加载虚拟化目录树、Git 状态角标、快速搜索文件、仓库级内容搜索与替换（区分大小写、全字匹配、正则、路径筛选与可选被忽略文件）、新建文件或文件夹、重命名与移入系统回收站，以及基于 CodeMirror 的多标签编辑（含支持正则捕获组的编辑器内查找与替换）。编辑器保留 CRLF/LF 与 UTF-8 BOM，切库、关窗和破坏性 Git 操作前保护未保存草稿，保存前检查外部改动，非 UTF-8 文件只读预览，并支持 Markdown（含 GitHub 警示块、本地与外链图片隐私控制、交互式 Mermaid 图表及目录锚点导航）、SVG 和图片预览。可从变更文件右键菜单或差异视图顶部直接打开工作区文件 |
 | **原生集成终端与命令日志** | 基于 `node-pty` 与 `xterm.js` 的真实多标签集成终端，支持在界面内即时切换 PowerShell 7 / Git Bash / CMD / WSL 等 Shell；同步保留实时透明的 Git 命令执行日志抽屉 |
 | **托管仓库与 PR / Issue 协作** | 浏览并克隆 GitHub（含 GitHub Enterprise）、Gitee 与 GitLab（含自建实例）中有权访问的仓库。每个平台支持多账号档案与系统钥匙串加密令牌，按 SSH 别名、组织范围或用户名自动路由，并支持按仓库切换账号。平台返回分支保护状态时显示标记，支持浏览和筛选 PR / Issue、检出 PR 分支、管理条目和评论，以及 `@成员` / `#引用` 补全 |
 | **CI/CD 运行与日志** | 查看 GitHub Actions 与 GitLab 流水线运行记录，按状态和分支筛选，查看任务与日志（运行中自动刷新）、复制日志，支持重新运行、重跑失败任务与取消运行；Gitee Go 提供网页端流水线入口 |
@@ -103,7 +103,7 @@
 
 前往 [Releases 页面](https://github.com/H0308/clear-git/releases) 下载对应平台的安装程序或免安装版本：
 
-- **Windows**：`ClearGit-Setup-<version>-win-x64.exe`（安装程序，支持自动更新）或 `ClearGit-Portable-<version>-win-x64.exe`（便携版）
+- **Windows**：`ClearGit-Setup-<version>-win-x64.exe`（安装程序，支持 Mica 界面、保留配置升级/重装与自动更新）或 `ClearGit-Portable-<version>-win-x64.exe`（便携版）
 - **macOS**：`ClearGit-<version>-mac-arm64.dmg`（Apple Silicon） / `ClearGit-<version>-mac-x64.dmg`（Intel）
 - **Linux（x64）**：`ClearGit-<version>-linux-x86_64.AppImage` 或 `ClearGit-<version>-linux-amd64.deb`
 
@@ -151,16 +151,16 @@ pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
 - **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
 
 ```bash
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.4.1
+git push origin v0.4.1
 ```
 
 本地发布说明按以下优先级自动匹配（支持完整 GitHub Markdown 与警示块语法，发布前可执行 `node scripts/sync-release-notes.mjs preview` 预览识别结果）：
 
-1. 按版本归档的独立文件：`release-notes/v0.4.0.md`（或 `release-notes/0.4.0.md`，推荐）
+1. 按版本归档的独立文件：`release-notes/v0.4.1.md`（或 `release-notes/0.4.1.md`，推荐）
 2. 仓库根目录单文件：`RELEASE_NOTES.md`
-3. `CHANGELOG.md` 中对应的 `## [v0.4.0]` 或 `## 0.4.0` 章节
-4. 附注标签正文（`git tag -a v0.4.0 -m "..."`）
+3. `CHANGELOG.md` 中对应的 `## [v0.4.1]` 或 `## 0.4.1` 章节
+4. 附注标签正文（`git tag -a v0.4.1 -m "..."`）
 5. 若以上均不存在或为空，则自动使用 GitHub 自动生成的 Release Notes
 
 也可以在 GitHub Actions 页面手动触发 `Release` 工作流，指定自定义 `notes_file` 路径，并选择直接发布为 Release 或仅保留工作流构建产物。
@@ -172,6 +172,8 @@ git push origin v0.4.0
 | `Ctrl / Cmd + K` | 打开全局命令面板 |
 | `Ctrl / Cmd + ,` | 打开偏好设置 |
 | `Ctrl / Cmd + 1 / 2 / 3 / 4` | 快速切换「工作区变更 / 提交历史 / 操作历史 / 项目文件」 |
+| `Ctrl / Cmd + F` / `Ctrl / Cmd + H`（macOS 下亦支持 `Cmd + Alt + F`） | 在当前文件编辑器中查找 / 替换 |
+| `Ctrl / Cmd + Shift + F / H` | 在项目文件中全局搜索 / 替换内容 |
 | `Ctrl / Cmd + B` | 展开 / 收起仓库导航侧栏 |
 | `` Ctrl / Cmd + ` `` | 展开 / 收起内置集成终端 |
 | `Ctrl / Cmd + J` | 展开 / 收起底部 Git 命令日志抽屉 |

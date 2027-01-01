@@ -85,7 +85,7 @@ For the full interactive showcase, layout previews and direct downloads, visit t
 | **Safe Commits & Undo** | Commit and Commit & Push split button, Amend last commit, safe Undo Last Commit (including initial/root commits, auto-filling the previous commit message back into the form), per-repo draft persistence, and full Reflog recovery; HEAD checks before undo, remote checks before force push, configurable Pull strategy (`--ff-only` / `--no-rebase` / `--rebase`), `--autostash`, manual Fetch `--prune`, dirty-submodule discard protection, `index.lock` diagnosis and confirmed removal, Git command timeouts, credential redaction in logs, and a customizable toolbar Discard dialog to revert selected unstaged files or move selected untracked files to the system trash while keeping staged and conflicted files |
 | **High-Performance Commit Graph** | Virtualized rendering and incremental loading for large repositories, color-coded multi-branch lanes, author avatar resolution, All / Current branch scope switching, instant search by message / author / hash, plus Checkout, Merge, Rebase, Cherry-pick, Revert, Reset, and File History |
 | **Multi-Repo & Nested Folder Workspace** | Repositories shown in the left rail or as top tabs, standalone repos and multi-level sub-repo auto-discovery under parent folders, five gradient color palettes (Elegant / Vibrant / Soft / Ocean / Minimal) or name-only lists with icons turned off, and sidebar management for branches, tags, stashes, remotes, and worktrees |
-| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick file search, create file/folder, rename, move to system Trash, and multi-tab editing with CodeMirror. Preserves CRLF/LF and UTF-8 BOM, guards unsaved drafts across repo switches, window close, and destructive Git actions, checks for external edits before saving, previews non-UTF-8 files read-only, and renders Markdown (GitHub Alerts, local/remote image privacy controls, interactive Mermaid diagrams, and heading outline navigation), SVG, and images. Open the working copy directly from a changed file's context menu or a diff header |
+| **Built-In File Explorer & Editor** | Lazy-loaded virtualized file tree with Git badges, quick file search, repository-wide content search & replace (case, whole word, regex, path globs, optional ignored files), create file/folder, rename, move to system Trash, and multi-tab editing with CodeMirror (including in-editor find & replace with regex capture groups). Preserves CRLF/LF and UTF-8 BOM, guards unsaved drafts across repo switches, window close, and destructive Git actions, checks for external edits before saving, previews non-UTF-8 files read-only, and renders Markdown (GitHub Alerts, local/remote image privacy controls, interactive Mermaid diagrams, and heading outline navigation), SVG, and images. Open the working copy directly from a changed file's context menu or a diff header |
 | **Integrated PTY Terminal & Command Log** | Real multi-tab terminal built on `node-pty` and `xterm.js` with instant switching across PowerShell 7 / Git Bash / CMD / WSL; transparent real-time Git command log drawer |
 | **Hosted Repositories & PR / Issue Workflow** | Browse and clone accessible repositories on GitHub (including GitHub Enterprise), Gitee, and GitLab (including self-hosted instances). Configure multiple accounts per platform with OS keychain-encrypted tokens, automatic routing by SSH alias, org scope, or username, and per-repo account switching. See protected branch indicators when available, browse and filter PRs and Issues, check out PR branches, and manage items and comments with `@member` and `#reference` autocomplete |
 | **CI/CD Runs & Logs** | Browse GitHub Actions and GitLab pipeline runs filtered by status and branch, inspect jobs and logs with auto-refresh while running, copy logs, and rerun, rerun failed jobs, or cancel runs; Gitee Go links to its web pipeline page |
@@ -103,7 +103,7 @@ For the full interactive showcase, layout previews and direct downloads, visit t
 
 Download the installer or portable package for your platform from the [GitHub Releases](https://github.com/H0308/clear-git/releases) page:
 
-- **Windows (x64)**: `ClearGit-Setup-<version>-win-x64.exe` (recommended installer with in-app auto-updates) or `ClearGit-Portable-<version>-win-x64.exe` (portable)
+- **Windows (x64)**: `ClearGit-Setup-<version>-win-x64.exe` (recommended installer with Mica UI, in-place upgrade/reinstall detection, and in-app auto-updates) or `ClearGit-Portable-<version>-win-x64.exe` (portable)
 - **macOS**: `ClearGit-<version>-mac-arm64.dmg` (Apple Silicon) or `ClearGit-<version>-mac-x64.dmg` (Intel)
 - **Linux (x64)**: `ClearGit-<version>-linux-x86_64.AppImage` or `ClearGit-<version>-linux-amd64.deb`
 
@@ -149,16 +149,16 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash
-git tag v0.4.0
-git push origin v0.4.0
+git tag v0.4.1
+git push origin v0.4.1
 ```
 
 The release pipeline automatically reads your local release notes in the following priority order (preview locally anytime with `node scripts/sync-release-notes.mjs preview`), creates a draft release, builds and uploads installers plus `latest*.yml` manifests for Windows / macOS / Linux, and publishes the release atomically once all platforms finish:
 
-1. Per-version archive file: `release-notes/v0.4.0.md` (or `release-notes/0.4.0.md`)
+1. Per-version archive file: `release-notes/v0.4.1.md` (or `release-notes/0.4.1.md`)
 2. Repository root file: `RELEASE_NOTES.md`
-3. Matching `## [v0.4.0]` or `## 0.4.0` section in `CHANGELOG.md`
-4. Annotated tag body (`git tag -a v0.4.0 -m "..."`)
+3. Matching `## [v0.4.1]` or `## 0.4.1` section in `CHANGELOG.md`
+4. Annotated tag body (`git tag -a v0.4.1 -m "..."`)
 5. Fallback to GitHub auto-generated release notes
 
 You can also trigger the `Release` workflow manually via `workflow_dispatch`, optionally passing a custom `notes_file` path and choosing whether to publish a GitHub Release or keep workflow artifacts only.
@@ -170,6 +170,8 @@ You can also trigger the `Release` workflow manually via `workflow_dispatch`, op
 | `Ctrl / Cmd + K` | Open Command Palette |
 | `Ctrl / Cmd + ,` | Open Preferences |
 | `Ctrl / Cmd + 1 / 2 / 3 / 4` | Switch between Changes / History / Reflog / File Explorer |
+| `Ctrl / Cmd + F` / `Ctrl / Cmd + H` (`Cmd + Alt + F` on macOS) | Find / Replace in Active File Editor |
+| `Ctrl / Cmd + Shift + F / H` | Global Content Search / Replace in Project Files |
 | `Ctrl / Cmd + B` | Toggle Repository Sidebar |
 | `` Ctrl / Cmd + ` `` | Toggle Integrated Terminal |
 | `Ctrl / Cmd + J` | Toggle Git Command Log Drawer |

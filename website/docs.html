@@ -200,7 +200,7 @@
           <table>
             <thead><tr><th>平台</th><th>安装包文件名</th><th>说明</th></tr></thead>
             <tbody>
-              <tr><td>Windows x64</td><td><code>ClearGit-Setup-&lt;版本&gt;-win-x64.exe</code></td><td>安装程序，支持应用内一键自动更新</td></tr>
+              <tr><td>Windows x64</td><td><code>ClearGit-Setup-&lt;版本&gt;-win-x64.exe</code></td><td>安装程序（支持 Mica 界面、分步进度、磁盘空间检查与保留配置升级/重装），支持应用内自动更新</td></tr>
               <tr><td>Windows x64 便携版</td><td><code>ClearGit-Portable-&lt;版本&gt;-win-x64.exe</code></td><td>免安装直接运行，更新时需手动替换</td></tr>
               <tr><td>macOS (Apple Silicon)</td><td><code>ClearGit-&lt;版本&gt;-mac-arm64.dmg</code></td><td>M1 / M2 / M3 / M4 等 Apple 芯片机型</td></tr>
               <tr><td>macOS (Intel)</td><td><code>ClearGit-&lt;版本&gt;-mac-x64.dmg</code></td><td>Intel 芯片 Mac</td></tr>
@@ -271,7 +271,8 @@
         <p>顶部工具栏提供「丢弃更改」入口（可在「设置 → 外观与字体 → 自定义顶部导航栏」控制显隐）。点击后会打开确认弹窗，支持按类别快捷切换或逐个勾选要处理的文件，并提供「全选」与「清空」按钮。弹窗默认勾选已跟踪的未暂存更改；未跟踪新文件默认不勾选，手动勾选后会移至系统回收站，若回收站不可用则中止操作。已暂存与冲突文件会被保留，执行前会重新校验工作区状态是否变化。若子模块内部存在未提交改动或未跟踪文件，ClearGit 会阻止从父仓库直接强丢弃并提示将其作为独立仓库打开处理。遇到残留 <code>index.lock</code> 锁文件时，会先诊断状态并在你确认且文件未发生变化后才移除。</p>
 
         <h3>文件浏览器、多标签编辑与终端</h3>
-        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」。虚拟化目录树显示 Git 状态，支持新建文件与文件夹（含多级目录）、重命名和移入系统回收站（禁止操作 <code>.git/</code> 目录并校验非法名称）。基于 CodeMirror 的多标签编辑器支持语法高亮与文件内查找，保留原有 CRLF / LF 与 UTF-8 BOM；检测到非 UTF-8 编码时启用只读预览，防止字符集转换损坏原文件。切换或移除仓库、关闭或退出窗口（不打断最小化到托盘）及执行破坏性 Git 操作前会保护内置编辑器与三方合并器中的未保存草稿；后台干净标签页在外部变更后自动重载、磁盘删除后自动关闭，脏标签则保留并提示恢复选项。Markdown 预览支持 GitHub 警示块、仓库内相对路径图片与链接、隐私优先的外链图片默认拦截（可在预览顶栏单次放行）、随明暗主题适配且支持滚轮缩放与拖动的交互式 Mermaid 图表，以及可折叠目录与锚点导航；同时支持 SVG 与图片预览。</p>
+        <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>4</kbd> 打开「项目文件」。虚拟化目录树显示 Git 状态，支持新建文件与文件夹（含多级目录）、重命名和移入系统回收站（禁止操作 <code>.git/</code> 目录并校验非法名称）。左侧可切换「搜索」标签页执行仓库级内容搜索与替换（<kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>H</kbd>）：基于流式 <code>git grep</code>，支持区分大小写、全字匹配、正则表达式（不兼容时自动回退 Node 并发扫描）、包含/排除路径筛选及可选包含被忽略文件（<code>node_modules</code>、<code>dist</code>、<code>out</code> 等重型目录默认跳过，除非在「包含文件」中显式指定）；可随时取消搜索、预览并跳转至编辑器位置、执行单处/单文件/全部替换（跳过非 UTF-8 只读、二进制与超过 2 MB 的文件并保留 <code>utf-8-bom</code>；含未保存草稿时先提示冲突）。达到默认上限（10,000 处 / 1,000 个文件 / 单文件 40 处）时保留已有结果并显示截断原因，可放宽至 30,000 处。</p>
+        <p>基于 CodeMirror 的多标签编辑器支持语法高亮以及文件内查找与替换（<kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>F</kbd> 查找，<kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>H</kbd> 或 macOS 下 <kbd>Cmd</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> 替换）：支持区分大小写、全字匹配、正则表达式（实时提示无效正则及捕获组替换）、<kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd> 与 <kbd>F3</kbd> / <kbd>Shift</kbd> + <kbd>F3</kbd> 跳转以及全部替换（<kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>Alt</kbd> + <kbd>Enter</kbd>）。编辑器保留原有 CRLF / LF 与 UTF-8 BOM；检测到非 UTF-8 编码时启用只读预览，防止字符集转换损坏原文件。切换或移除仓库、关闭或退出窗口（不打断最小化到托盘）及执行破坏性 Git 操作前会保护内置编辑器与三方合并器中的未保存草稿；后台干净标签页在外部变更后自动重载、磁盘删除后自动关闭，脏标签则保留并提示恢复选项。Markdown 预览支持 GitHub 警示块、仓库内相对路径图片与链接、隐私优先的外链图片默认拦截（可在预览顶栏单次放行）、随明暗主题适配且支持滚轮缩放与拖动的交互式 Mermaid 图表，以及可折叠目录与锚点导航；同时支持 SVG 与图片预览。</p>
         <p>在工作区变更列表中右键文件，选择「在项目文件中打开」，即可直接切换到对应的编辑器标签。也可选择「用系统默认应用打开」。提交历史、文件历史、储藏和 PR 的差异视图顶部也提供应用内入口，打开的是当前工作区版本。本地文件不存在时会显示提示，并留在原视图。</p>
         <p>拖动分隔线可调整文件树宽度。在空间较窄时，文件树保留可用宽度，工具栏会收起部分操作。文件标签放不下时，可在标签栏上滚动鼠标滚轮横向浏览，切换文件后当前标签会自动滚入视野。</p>
         <p>按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>`</kbd> 呼出集成终端，基于 <code>node-pty</code> 与 <code>xterm.js</code> 提供真实多标签终端体验，支持在 PowerShell 7、Git Bash、CMD、WSL 等 Shell 之间切换。按 <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + <kbd>J</kbd> 可展开底部 Git 命令日志抽屉，所有命令执行过程透明可查（凭据自动脱敏）。</p>
@@ -419,6 +420,8 @@
               <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>打开全局命令面板（模糊搜索执行所有核心操作）</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>,</kbd></td><td>打开偏好设置</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd> / <kbd>4</kbd></td><td>切换到「工作区变更 / 提交历史 / 操作历史 (Reflog) / 项目文件」</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>Ctrl</kbd> + <kbd>H</kbd></td><td>在当前文件编辑器中查找 / 替换（macOS 亦支持 <kbd>Cmd</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd>）</td></tr>
+              <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> / <kbd>H</kbd></td><td>在项目文件中全局搜索 / 替换内容</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>B</kbd></td><td>展开 / 收起左侧仓库导航侧栏</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>`</kbd></td><td>展开 / 收起底部内置集成终端</td></tr>
               <tr><td><kbd>Ctrl</kbd> + <kbd>J</kbd></td><td>展开 / 收起底部 Git 命令日志抽屉</td></tr>
@@ -550,7 +553,7 @@ pnpm run sandbox:create
 # 启动 Electron + Vite 热更新开发环境
 pnpm run dev</code></pre>
         </div>
-        <p>首次启动且未配置仓库时，客户端会自动载入本地沙盒仓库，不会触碰你电脑上的正式项目仓库。注意：修改 <code>src/main/</code> 或 <code>src/preload/</code> 后需要重启 <code>pnpm run dev</code>，只有渲染层支持热更新（HMR）。</p>
+        <p>首次启动且未配置仓库时，客户端会自动载入本地沙盒仓库，不会触碰你电脑上的正式项目仓库。开发版与正式版已完全隔离（独立数据目录、更新缓存、图标、窗口标题、托盘名称与 Windows 应用标识），并跳过旧版设置迁移。注意：修改 <code>src/main/</code> 或 <code>src/preload/</code> 后需要重启 <code>pnpm run dev</code>，只有渲染层支持热更新（HMR）。</p>
 
         <h3>类型检查、引擎校验与打包</h3>
         <div class="doc-code-block">
