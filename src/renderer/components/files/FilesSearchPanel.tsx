@@ -149,7 +149,7 @@ export const FilesSearchPanel = React.memo(function FilesSearchPanel({
   onFilesReplaced,
   onMatchCountChange
 }: FilesSearchPanelProps) {
-  const { t, fmt } = useI18n()
+  const { t, locale, fmt } = useI18n()
   const openConfirm = useAppStore((s) => s.openConfirm)
   const pushToast = useAppStore((s) => s.pushToast)
   const handleGitResult = useAppStore((s) => s.handleGitResult)
@@ -328,7 +328,12 @@ export const FilesSearchPanel = React.memo(function FilesSearchPanel({
         })
         if (seq !== requestSeqRef.current) return
         if (!res.ok) {
-          setSearchError(res.error?.summary || res.error?.rawMessage || 'Search failed')
+          const title = res.error ? (locale === 'zh-CN' ? res.error.titleZh : res.error.titleEn) : ''
+          setSearchError(
+            (res.error?.code === 'UNKNOWN' ? res.error.rawMessage : title) ||
+              res.error?.rawMessage ||
+              'Search failed'
+          )
           setResults(null)
           return
         }
@@ -357,6 +362,7 @@ export const FilesSearchPanel = React.memo(function FilesSearchPanel({
       includeIgnored,
       includePattern,
       excludePattern,
+      locale,
       t.files.globalSearchBridgeRestartHint
     ]
   )
