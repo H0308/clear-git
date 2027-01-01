@@ -91,6 +91,30 @@ function withLiteralPathspecs(args: string[]): string[] {
   return ['--literal-pathspecs', ...args]
 }
 
+const MAX_CMDLINE_PATH_CHARS = 16_000
+
+/**
+ * Splits file paths into chunks safe for Windows CreateProcess (~32,767 UTF-16 char limit)
+ * with generous headroom for git flags, quoting, and the executable path.
+ */
+function chunkPathsForCommandLine(paths: string[], maxChars = MAX_CMDLINE_PATH_CHARS): string[][] {
+  const chunks: string[][] = []
+  let current: string[] = []
+  let len = 0
+  for (const p of paths) {
+    const cost = p.length + 3
+    if (current.length > 0 && len + cost > maxChars) {
+      chunks.push(current)
+      current = []
+      len = 0
+    }
+    current.push(p)
+    len += cost
+  }
+  if (current.length > 0) chunks.push(current)
+  return chunks
+}
+
 function assertValidRefToken(value: string, kind: string): string {
   const trimmed = value.trim()
   if (!trimmed) {
@@ -1217,11 +1241,13 @@ export class GitService {
   async stageFiles(repoPath: string, paths: string[]): Promise<void> {
     if (paths.length === 0) return
     await this.scheduler.runWrite(repoPath, '暂存文件', async () => {
-      await this.executor.exec({
-        cwd: repoPath,
-        args: withLiteralPathspecs(['add', '--', ...paths]),
-        isWrite: true
-      })
+      for (const chunk of chunkPathsForCommandLine(paths)) {
+        await this.executor.exec({
+          cwd: repoPath,
+          args: withLiteralPathspecs(['add', '--', ...chunk]),
+          isWrite: true
+        })
+      }
     })
   }
 
@@ -1232,16 +1258,11 @@ export class GitService {
     await this.scheduler.runWrite(repoPath, '取消暂存', async () => {
       // Works even on initial commit (unborn HEAD) by falling back to rm --cached
       const hasHead = await this.hasHeadCommit(repoPath)
-      if (hasHead) {
+      const baseArgs = hasHead ? ['reset', 'HEAD', '--'] : ['rm', '--cached', '--']
+      for (const chunk of chunkPathsForCommandLine(uniquePaths)) {
         await this.executor.exec({
           cwd: repoPath,
-          args: withLiteralPathspecs(['reset', 'HEAD', '--', ...uniquePaths]),
-          isWrite: true
-        })
-      } else {
-        await this.executor.exec({
-          cwd: repoPath,
-          args: withLiteralPathspecs(['rm', '--cached', '--', ...uniquePaths]),
+          args: withLiteralPathspecs([...baseArgs, ...chunk]),
           isWrite: true
         })
       }
@@ -1399,18 +1420,22 @@ export class GitService {
         }
 
         if (regularTracked.length > 0) {
-          await this.executor.exec({
-            cwd: repoPath,
-            args: withLiteralPathspecs(['restore', '--worktree', '--', ...regularTracked]),
-            isWrite: true
-          })
+          for (const chunk of chunkPathsForCommandLine(regularTracked)) {
+            await this.executor.exec({
+              cwd: repoPath,
+              args: withLiteralPathspecs(['restore', '--worktree', '--', ...chunk]),
+              isWrite: true
+            })
+          }
         }
         if (submodulePaths.length > 0) {
-          await this.executor.exec({
-            cwd: repoPath,
-            args: ['submodule', 'update', '--checkout', '--progress', '--', ...submodulePaths],
-            isWrite: true
-          })
+          for (const chunk of chunkPathsForCommandLine(submodulePaths)) {
+            await this.executor.exec({
+              cwd: repoPath,
+              args: ['submodule', 'update', '--checkout', '--progress', '--', ...chunk],
+              isWrite: true
+            })
+          }
         }
       }
 
@@ -1587,13 +1612,15 @@ export class GitService {
         throw new Error('Commit summary is required')
       }
       const message = options.body?.trim() ? `${subject}\n\n${options.body.trim()}` : subject
-      const args = ['commit', '-m', message]
+      // Use stdin (`-F -`) with `--cleanup=whitespace` to match `-m` semantics (preserving `#` lines) without argv length limits
+      const args = ['commit', '-F', '-', '--cleanup=whitespace']
       if (options.amend) {
         args.push('--amend')
       }
       await this.executor.exec({
         cwd: repoPath,
         args,
+        stdin: message,
         isWrite: true
       })
       const oidRes = await this.executor.exec({
@@ -1990,12 +2017,17 @@ export class GitService {
       if (options.includeUntracked) args.push('-u')
       if (options.keepIndex) args.push('--keep-index')
       if (options.message?.trim()) args.push('-m', options.message.trim())
-      if (options.paths && options.paths.length > 0) {
-        args.push('--', ...options.paths)
+      const hasPaths = Boolean(options.paths && options.paths.length > 0)
+      let stdin: string | undefined
+      if (hasPaths && options.paths) {
+        // Pass paths via NUL-delimited stdin so large selections stay in a single stash and never hit argv limits
+        args.push('--pathspec-from-file=-', '--pathspec-file-nul')
+        stdin = options.paths.map((p) => `:(top,literal)${p}`).join('\0') + '\0'
       }
       await this.executor.exec({
         cwd: repoPath,
-        args: options.paths && options.paths.length > 0 ? withLiteralPathspecs(args) : args,
+        args,
+        stdin,
         isWrite: true
       })
     })

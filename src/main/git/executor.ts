@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import type { CommandLogEntry } from '@shared/git-types'
@@ -402,12 +402,37 @@ export class GitExecutor {
 
     return new Promise<GitExecResult>((resolve, reject) => {
       const useDetached = isWrite && process.platform !== 'win32'
-      const child = spawn('git', finalArgs, {
-        cwd,
-        windowsHide: true,
-        detached: useDetached,
-        env: childEnv
-      })
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn('git', finalArgs, {
+          cwd,
+          windowsHide: true,
+          detached: useDetached,
+          env: childEnv
+        })
+      } catch (err) {
+        const durationMs = Date.now() - startedAt
+        const rawMsg = err instanceof Error ? err.message : String(err)
+        const safeMsg = redactSecrets(rawMsg)
+        if (!skipLog) {
+          this.emitLog({
+            id,
+            repoPath: cwd,
+            command: displayCommand,
+            args: displayArgs,
+            cwd,
+            startedAt,
+            durationMs,
+            exitCode: -1,
+            stdout: '',
+            stderr: safeMsg,
+            isWrite,
+            status: 'error'
+          })
+        }
+        reject(new GitCommandError(safeMsg, -1, '', safeMsg, displayCommand))
+        return
+      }
 
       // Foreground reads of the active repo can be killed by a switch to another repository
       const scope = isWrite ? undefined : this.foregroundScope.getStore()
@@ -766,11 +791,17 @@ export class GitExecutor {
     ]
 
     return new Promise<GitStreamResult>((resolve, reject) => {
-      const child = spawn('git', finalArgs, {
-        cwd,
-        windowsHide: true,
-        env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
-      })
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn('git', finalArgs, {
+          cwd,
+          windowsHide: true,
+          env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
+        })
+      } catch (err) {
+        reject(new Error(redactSecrets(err instanceof Error ? err.message : String(err))))
+        return
+      }
 
       let settled = false
       let stoppedEarly = false
@@ -866,11 +897,17 @@ export class GitExecutor {
   async execBuffer(cwd: string, args: string[]): Promise<Buffer | null> {
     const finalArgs = ['--no-optional-locks', '-c', 'core.quotepath=false', ...args]
     return new Promise((resolve, reject) => {
-      const child = spawn('git', finalArgs, {
-        cwd,
-        windowsHide: true,
-        env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
-      })
+      let child: ChildProcessWithoutNullStreams
+      try {
+        child = spawn('git', finalArgs, {
+          cwd,
+          windowsHide: true,
+          env: { ...process.env, GIT_PAGER: 'cat', GIT_TERMINAL_PROMPT: '0' }
+        })
+      } catch {
+        resolve(null)
+        return
+      }
       const scope = this.foregroundScope.getStore()
       const tracked: ForegroundChild | null = scope
         ? { repoKey: scope.repoKey, child, canceled: false }
