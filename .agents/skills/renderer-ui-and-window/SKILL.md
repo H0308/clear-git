@@ -4,7 +4,7 @@ description: >-
   ClearGit 渲染层 UI、Tailwind v3 样式令牌、动效与防文字偏移、Radix 浮层层级、字体回退、双语 i18n、
   最小窗口布局（1140×680）、输入性能隔离，以及 Electron Windows 无边框窗口与材质约束。
   当修改 src/renderer/ 组件/样式/动效/词典、tailwind.config.ts、src/renderer/styles/globals.css、
-  或 src/main/index.ts 的窗口边框/材质配置时使用此 Skill。
+  或 src/main/index.ts、src/main/window/ 的窗口边框/材质/亮度采样配置时使用此 Skill。
 ---
 
 # UI、样式与 Electron Windows 约束
@@ -29,9 +29,13 @@ description: >-
 
 虚拟列表和自定义坐标右键菜单统一复用 `FixedContextMenu`（`src/renderer/components/ui/FixedContextMenu.tsx`），通过 Portal 渲染并在绘制前按未缩放尺寸钳制在视口内，避免在各视图中重复硬编码边界偏移。
 
-## Windows 无边框窗口与材质
+## 无边框窗口、缩放与材质
 
-Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `titleBarStyle: 'hiddenInset'`），并将 Electron 维持在 `>= 39.2.6`（当前为 `44.x`），以保证 Windows 实时缩放窗口时不会出现黑色 swapchain 边框空隙。禁止重新启用搭配 `#00000000` 的 Windows `setBackgroundMaterial('acrylic')`（会导致 DWM 缩放残影），也禁止在 `.island-card` 容器上使用全屏 `backdrop-filter`。
+Windows 端使用 `frame: false` 搭配 `thickFrame: true`，并将 Electron 维持在 `>= 39.2.6`（当前为 `44.x`），以保证 Windows 实时缩放窗口时不会出现黑色 swapchain 边框空隙。禁止重新启用搭配 `#00000000` 的 Windows `setBackgroundMaterial('acrylic')`（会导致 DWM 缩放残影），也禁止在 `.island-card` 容器上使用全屏 `backdrop-filter`。
+
+macOS 端使用 `titleBarStyle: 'hiddenInset'`，`src/main/index.ts` 按 `zoomFactor` 在 `44px` 工具栏内动态计算 `trafficLightPosition` / `setWindowButtonPosition` 使窗口按钮垂直居中；`TopToolbar` 须同步全屏状态（`windowIsFullScreen` / `onWindowFullScreenChange`），非全屏时按 `Math.ceil(82 / zoomFactor)` 补偿左侧内边距，退出全屏后重新定位窗口按钮。
+
+未打包开发版（`IS_DEV_INSTANCE = !app.isPackaged`）须保持专用图标（`resources/icon-dev.png`）、标题（`ClearGit (Dev)`）、`AppUserModelId` 与独立数据目录，避免覆盖或混淆正式版窗口与设置。
 
 ### 三种材质模式兼容约束（无磨砂 / 普通磨砂 / 液态玻璃）
 
@@ -43,6 +47,14 @@ Windows 端使用 `frame: false` 搭配 `thickFrame: true`（macOS 端使用 `ti
 
 对话框、弹出面板和上下文菜单保留 `ui-dialog-anim`、`ui-popover-anim` 或 `ui-context-anim` 作为浮层入口，内层常规控件继续使用语义背景色，半透底色由 `globals.css` 统一处理。
 
+### 玻璃弹出层自适应对比度
+
+普通磨砂与液态玻璃开启且系统未要求降低透明度或提高对比度时，`GlassAdaptiveContrast` 会请求主进程 `src/main/window/backdrop-luma.ts` 对浮层后方区域进行低分辨率采样；主进程仅回传感知亮度网格（`0..255`），原始截屏像素不得离开主进程。
+
+- 首次挂载采样使用 `data-glass-sampling='1'`，已打开浮层的背景变化重采样使用 `data-glass-sampling='resample'`（后者不得设置 `animation: none`，以免重置并重放弹层入场动画）。
+- `data-theme` 切换时须立即移除过期的 `data-glass-tone`，再经 `waitForActiveThemeTransition()` 等待 View Transition 结束后重采；非主题引起的背景令牌变化按 `100ms` 防抖重采。
+- `data-glass-tone` 触发反色前景后，内部实色表面（`.surface-solid-app`、`.surface-solid-elevated` 等及普通磨砂下浅/暗反色输入框）须在 `globals.css` 中同步重置 `--fg-*` 与 `text-shadow: none`。
+
 ## 动画与防文字偏移约束
 
 Windows 端在系统非整数缩放（如 125%、150%）或应用内缩放下，Chromium（Skia）对独立 GPU 合成层与主文档层的文本/SVG 光栅化对齐方式不同。新增或调整任何动画时，必须遵守以下约束以避免文字与图标出现 0.5–1px 偏移或发虚跳动：
@@ -50,7 +62,7 @@ Windows 端在系统非整数缩放（如 125%、150%）或应用内缩放下，
 - **禁止对含文本与小图标的浮层/菜单使用 `scale` 缩放动画**：`scale(0.96) → none` 在动画结束切回 1:1 重光栅化时会导致文字与图标明显跳动。下拉面板（`.ui-popover-anim`）、右键菜单（`.ui-context-anim`）与悬停提示（`.ui-tooltip-anim`）统一使用 `uiFloatIn`（仅 `opacity` 与整数像素短距离 `translateY`），对话框使用 `uiDialogIn` / `uiDialogOut`。
 - **侧边栏与底部抽屉仅用外层尺寸裁切展开收起**：左右侧边栏（`RepoSidebar`、AI 助手侧边栏）和底部日志/终端抽屉使用外层 `width` / `height` 过渡（`.ui-assistant-shell`、`.ui-drawer-shell`）配合 `overflow-x-clip` / `overflow-y-clip`，**禁止在内层内容容器上叠加 `transform` 或 `opacity` 过渡**，让正文、分支列表与代码块全程留在主文档层，避免临时提层与撤层引起的文字偏移。过渡期间锁定内层固定像素尺寸防止文本挤压换行，拖拽调宽/调高时禁用过渡，首次挂载展开须在 `useLayoutEffect` 强制回流（读取 `offsetWidth`/`offsetHeight`）后再于下一帧切换展开态以确保每次都稳定触发。
 - **高频主工作区视图切换不加整屏入场动画**：变更、历史、文件、PR、Issue、CI 等主视图切换直接渲染，禁止对 Diff、提交图、文件树等大面积高密度文本区域套用 `transform` / `opacity` 入场动画。
-- **深浅主题切换使用 View Transitions API**：主题切换在 `src/renderer/utils/appearance.ts` 中通过 `document.startViewTransition` 配合 `globals.css` 中的 `::view-transition-old(root)` / `::view-transition-new(root)` 完成整窗快照交叉淡入淡出，禁止使用通配符 CSS 颜色过渡造成大视图掉帧与变色不同步。
+- **深浅主题切换使用 View Transitions API**：主题切换在 `src/renderer/utils/appearance.ts` 中通过 `document.startViewTransition` 配合 `globals.css` 中的 `::view-transition-old(root)` / `::view-transition-new(root)` 完成整窗快照交叉淡入淡出，禁止使用通配符 CSS 颜色过渡造成大视图掉帧与变色不同步。依赖解析后 `'dark' | 'light'` 值的组件（如 `IntegratedTerminal`、`OnboardingModal`、`SettingsModal`）必须使用 `useResolvedTheme`（`src/renderer/hooks/useResolvedTheme.ts`）而非直接调用 `resolveTheme`，确保 `mode === 'system'` 时随系统配色变化同步更新；依赖主进程截屏或 DOM 重采样的异步逻辑须经 `waitForActiveThemeTransition()` 等待过渡完成。
 - **统一适配 `prefers-reduced-motion: reduce`**：新增任何 CSS 动画、过渡或 JS 延迟卸载逻辑，都必须在 `globals.css` 及对应组件中同步提供减弱动态效果降级，且复用既有曲线令牌（`--ease-out`、`--ease-drawer`），严禁使用 `transition: all`。
 
 ## 悬停提示
@@ -69,6 +81,8 @@ Windows 端在系统非整数缩放（如 125%、150%）或应用内缩放下，
 ## 双语 i18n 键一致性
 
 `src/renderer/i18n/zh-CN.ts` 定义 `TranslationSchema`（schema 唯一来源）。`src/renderer/i18n/en-US.ts` 必须与 `zh-CN.ts` 保持精确的键一致。CI 会通过 `pnpm run typecheck` 校验两份词典（本地执行仍须遵守根 `AGENTS.md` 中的用户授权规则）。
+
+渲染层展示 IPC 返回的 `res.error` 时，应按当前 `locale` 读取 `titleZh` / `titleEn`（需要补充说明时配 `hintZh` / `hintEn`），仅在 `code === 'UNKNOWN'` 或缺少本地化标题时回退到 `rawMessage`，避免直接展示硬编码英文提示或 `summary`。
 
 ## 图标与文字的视觉对齐
 

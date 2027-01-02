@@ -8,11 +8,11 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 
 ## 目录索引
 
-- `src/main/`：主进程（`index.ts` 窗口/托盘/缩放/nativeTheme、`timeout.ts` 进度超时控制、`ipc/register.ts` 全部 `ipcMain.handle` 注册、`network/` `NetworkProxyService`/`NetworkProxySecretStore` 代理会话协调与加密凭据、`git/` `GitExecutor`/`RepoWatcher`/解析器/`GitService`、`fs/service.ts` 沙箱读写与条目管理、`fs/search.ts` 流式全文检索与安全替换、`fs/asset-protocol.ts` 受限只读仓库图片协议（`cleargit-asset://`）、`forge/` github/gitee/gitlab 适配、`ai/` 供应商/加密凭据/助手工具/聊天存储/`acp/`、`storage/` 应用存储与缓存清理、`terminal/` node-pty `IntegratedTerminalManager` 与 Shell 配置、`avatar/` GitHub/Gravatar/回退头像解析、`updater/` 自动更新与发布元数据、`store/` `cleargit-settings.json`）
+- `src/main/`：主进程（`index.ts` 窗口/托盘/缩放/nativeTheme、`window/backdrop-luma.ts` 玻璃弹层背景亮度采样、`timeout.ts` 进度超时控制、`ipc/register.ts` 全部 `ipcMain.handle` 注册、`network/` `NetworkProxyService`/`NetworkProxySecretStore` 代理会话协调与加密凭据、`git/` `GitExecutor`/`RepoWatcher`/解析器/`GitService`、`fs/service.ts` 沙箱读写与条目管理、`fs/search.ts` 流式全文检索与安全替换、`fs/asset-protocol.ts` 受限只读仓库图片协议（`cleargit-asset://`）、`forge/` github/gitee/gitlab 适配、`ai/` 供应商/加密凭据/助手工具/聊天存储/`acp/`、`storage/` 应用存储与缓存清理、`terminal/` node-pty `IntegratedTerminalManager` 与 Shell 配置、`avatar/` GitHub/Gravatar/回退头像解析、`updater/` 自动更新与发布元数据、`store/` `cleargit-settings.json`）
 - `src/preload/index.ts`：`contextBridge.exposeInMainWorld('gitDesktop', api)`
-- `src/shared/`：共享契约（`ipc.ts`、`git-types.ts`、`forge-types.ts`、`ai-types.ts`、`network-types.ts`、`settings-types.ts`、`repo-asset.ts`、`storage-types.ts`、`themes.ts`、`updater-types.ts`、`error-codes.ts`）
-- `src/renderer/`：`App.tsx` 工作区/可调栏/全局快捷键、`stores/` Zustand `appStore`/`aiAssistantStore`、`components/`（`ai/` `changes/` `diff/` `files/` `forge/` `history/` `layout/` `modals/` `ui/`）、`i18n/`（`zh-CN.ts` 为 `TranslationSchema` 源、`en-US.ts`）、`styles/globals.css`（主题令牌、Islands、毛玻璃、动画）、`utils/`（`appearance.ts`、`gitActions.ts`、`aiTask.ts`、`cn.ts`）
-- 工程与交付：`.github/workflows/`（CI/发布/Pages）、`installer/win/`（WPF 安装器与资源）、`resources/`（`icon.ico`/`icon.png`）、`scripts/`（沙箱/验证/Windows 打包/发布说明）、`website/`（GitHub Pages 官网）、`electron-builder.yml`、`electron.vite.config.ts`
+- `src/shared/`：共享契约（`ipc.ts`、`git-types.ts`、`forge-types.ts`、`ai-types.ts`、`network-types.ts`、`settings-types.ts`、`repo-asset.ts`、`storage-types.ts`、`themes.ts`、`three-way-merge.ts`、`ci-log.ts`、`commit-graph-codec.ts`、`updater-types.ts`、`error-codes.ts`）
+- `src/renderer/`：`App.tsx` 工作区/可调栏/全局快捷键、`stores/` Zustand `appStore`/`aiAssistantStore`、`hooks/`（`useResolvedTheme.ts`、`useI18n.ts`、`useAiTask.ts`、`useAiModelCatalog.ts`、`usePanelMinSize.ts`）、`components/`（`ai/` `changes/` `diff/` `files/` `forge/` `history/` `layout/` `modals/` `ui/`）、`i18n/`（`zh-CN.ts` 为 `TranslationSchema` 源、`en-US.ts`）、`styles/globals.css`（主题令牌、Islands、毛玻璃、动画）、`utils/`（`appearance.ts`、`gitActions.ts`、`aiTask.ts`、`unsavedGuard.ts`、`cn.ts`）
+- 工程与交付：`.github/workflows/`（CI/发布/Pages）、`installer/win/`（WPF 安装器与资源）、`resources/`（`icon.ico`/`icon.png`/`icon-dev.png`）、`scripts/`（沙箱/验证/Windows 打包/发布说明）、`website/`（GitHub Pages 官网）、`electron-builder.yml`、`electron.vite.config.ts`
 
 ## 全局架构红线
 
@@ -21,6 +21,7 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 - 渲染层动效与防偏移：严禁对含文本或图标的菜单、浮层与工作区面板使用 `scale` 缩放动画；侧边栏与底部抽屉仅通过外层 `width`/`height` 裁切展开收起，禁止在内层叠加 `transform`/`opacity` 过渡以免触发 Chromium 合成层提层/撤层导致 Windows 下文字与图标偏移；高频主视图切换不加整屏入场动画，深浅主题切换统一经 `document.startViewTransition` 处理（完整规范见 `renderer-ui-and-window` Skill）。
 - 渲染层控件一致性与防遮挡/防溢出/防截断：在工具栏、卡片或表单中新增按钮、徽章、切换器或分栏输入项时，必须核算所在行与槽位的实际可用宽度并复用既有控件原语（如 `Button` 尺寸/变体与统一输入框高度），严禁使用风格割裂的裸文本按钮、弹性区反向溢出遮挡相邻控件或半宽输入框 `placeholder` 截断；空间收紧时优先由可折叠控件（如搜索栏）按自身命名容器槽位宽度退化，避免过早隐藏仍有价值的状态信息（完整规范见 `renderer-ui-and-window` Skill）。
 - 主进程重载：Vite HMR 仅热重载 `src/renderer/`；修改 `src/main/` 或 `src/preload/` 后须重启 `pnpm dev` 重新编译 `out/main/` 与 `out/preload/`。
+- 开发版与正式版隔离：未打包实例（`IS_DEV_INSTANCE = !app.isPackaged`）必须与正式版隔离，使用独立 `userData`/`sessionData`（`ClearGit-Dev`）、更新缓存目录（`cleargit-dev-updater`）、Windows 应用标识（`com.cleargit.app.dev`）、窗口标题与托盘名称（`ClearGit (Dev)`）及开发图标（`resources/icon-dev.png`），并在 `SettingsStore` 中跳过旧版设置迁移。
 - Git 命令执行：所有 Git CLI 调用必须经 `GitExecutor`（`src/main/git/executor.ts`）以 `spawn` 参数数组执行；读操作带 `--no-optional-locks`，`RepoTaskScheduler` 按仓库串行化写操作。`spawn` 同步抛错（如 Windows `ENAMETOOLONG`）必须捕获并将已发出的 `running` 日志收口为 `error`，避免残留永久 `0ms` 转圈日志；流式检索复用 `execStream` 支持上限提前终止。为规避 Windows ~32 KB 命令行长度限制，批量文件路径与长文本必须经 `chunkPathsForCommandLine` 分批（`stageFiles`、`unstageFiles`、`discardFiles`）或经 `stdin` 传递（`stageAll` / `stashPush` 使用 `--pathspec-from-file=- --pathspec-file-nul`，`commit` 使用 `-F - --cleanup=whitespace` 以保留 `#` 开头行）。
 - Git 操作保护：全部暂存从最新状态中选取非冲突路径；撤回历史仅允许当前分支的第一父提交链；强推须绑定用户审阅的远端提交和明确的目标引用；子模块含内部未提交改动或未跟踪文件时禁止从父仓库强制丢弃（仅允许对纯指针变化执行不带 `--force` 的 `git submodule update`）。
 - 写命令超时与锁文件恢复：`GitExecutor` 对写命令采用基于活跃 `stdout` / `stderr` 输出续期的空闲超时与最大总时长上限，超时后回收子进程树（Windows 使用无窗口 `taskkill /T /F`）；严禁后台静默删除 `index.lock`，须经 `inspectIndexLock` 诊断、用户确认且 `mtimeMs` 乐观校验一致后方可手动移除。
@@ -57,7 +58,7 @@ ClearGit 桌面 Git 客户端（`https://github.com/H0308/clear-git`），技术
 
 | Skill | 路径 | 触发场景 |
 | --- | --- | --- |
-| `renderer-ui-and-window` | `.agents/skills/renderer-ui-and-window/SKILL.md` | 修改渲染层 UI/CSS/Tailwind、动效/过渡、Radix 浮层、字体、`i18n`、窄窗/输入性能，或主进程窗口/材质配置 |
+| `renderer-ui-and-window` | `.agents/skills/renderer-ui-and-window/SKILL.md` | 修改渲染层 UI/CSS/Tailwind、动效/过渡、Radix 浮层、字体、`i18n`、窄窗/输入性能，或主进程窗口/材质/亮度采样配置 |
 | `ai-assistant-and-acp` | `.agents/skills/ai-assistant-and-acp/SKILL.md` | 修改 AI 助手、上下文引用/用量压缩、流式任务或本地 ACP Agent 与 MCP 桥接逻辑 |
 | `branch-push-controls` | `.agents/skills/branch-push-controls/SKILL.md` | 修改分支保护、分支选择器、强制推送或 `src/main/forge/` 保护状态适配 |
 | `ci-and-release` | `.agents/skills/ci-and-release/SKILL.md` | 修改 GitHub Actions 工作流、跨平台打包、`node-pty` 配置、版本号递增或发布流程 |
