@@ -2,23 +2,20 @@
 
 ## English
 
-ClearGit **v0.4.1** adds repository-wide content search and replace, in-editor find and replace, a redesigned Windows installer with upgrade and uninstall flows, dev/production isolation, and Windows command-line length safeguards for batch Git operations.
+ClearGit **v0.4.2** is a maintenance release that fixes theme-switching display issues in popups and several workspace surfaces, resolves a PTY input race condition in the engine verification script, and updates internal contributor documentation.
 
-### Global Content Search and In-Editor Find & Replace
+### Theme Switching and Glass Contrast Fixes
 
-- Added a **Search** tab inside **Project Files** (`Ctrl / Cmd + Shift + F` to search, `Ctrl / Cmd + Shift + H` to replace) powered by streaming `git grep`. Supports match case, whole word, regular expressions (falling back automatically to concurrent Node scanning when unsupported), include/exclude path patterns, and an optional **Include ignored files** toggle (heavy directories such as `node_modules`, `dist`, and `out` remain skipped unless explicitly named in **Files to include**). Preview matches, jump directly to the editor location, cancel searches at any time, and replace a single match, a single file, or all matches. Non-UTF-8 read-only files, binary files, and files over 2 MB are skipped automatically while `utf-8-bom` headers are preserved; files with unsaved editor drafts display a conflict notice. When default limits (10,000 matches / 1,000 files / 40 per file) are reached, partial results and truncation reasons are shown with an option to expand up to 30,000 matches.
-- Upgraded the built-in file editor with **Find and Replace** (`Ctrl / Cmd + F` to find, `Ctrl / Cmd + H` on Windows/Linux or `Cmd + Alt + F` on macOS to replace). Supports match case, whole word, and regular expressions with inline syntax validation, match highlighting, `Enter` / `Shift + Enter` and `F3` / `Shift + F3` navigation, pre-filling from a single-line selection, and replacing the current match (`Enter`) or all matches (`Ctrl / Cmd + Alt + Enter`) with regex capture group support.
+- Fixed `Settings`, `Onboarding`, and the `Integrated Terminal` not updating promptly when the OS color scheme changes while **Theme** is set to **System** by subscribing to `prefers-color-scheme` changes via `useResolvedTheme`.
+- Improved adaptive contrast sampling for frosted and liquid glass popups during theme and backdrop color changes:
+  - Immediately clears stale contrast tone on theme switches and waits for the active View Transition animation to finish before re-sampling backdrop luminance.
+  - Debounces re-sampling when backdrop CSS color variables change, and uses a dedicated `resample` state so already-open popups do not replay their entrance animation.
+  - Re-tracks popups that were already open when glass mode is turned on, and clears stale tone attributes on opaque popup surfaces.
 
-### Redesigned Windows Installer and Brand Refresh
+### Developer Tooling and Maintenance
 
-- Redesigned the Windows installer and uninstaller with Mica backdrop support and step-by-step progress indicators (**Prepare**, **Extract**, **Shortcuts**, **Register** / **Close App**, **Remove Files**, **Cleanup**).
-- Automatically detects existing ClearGit installations and offers in-place **Update** or **Reinstall** flows that preserve user configuration, alongside disk space checks, native folder selection, and one-click error detail copying.
-- Unified the blue brand palette across application icons, brand marks, site favicon, README badges, and the Windows installer's light and dark themes.
-
-### Reliability and Developer Experience
-
-- Fixed batch Git operations (`stage`, `unstage`, `discard`, and `submodule update`) to chunk file paths and pass commit messages and stash pathspecs via `stdin`, avoiding Windows ~32 KB command-line length limits while preserving single-stash behavior. Synchronous Git spawn failures (such as `ENAMETOOLONG`) are now caught so command log entries finalize cleanly instead of staying in a running state.
-- Isolated ClearGit development builds from production builds with separate user data directories, update caches, icons, window titles, tray labels, and Windows app IDs, skipping legacy settings migration in dev mode.
+- Fixed a race condition in `scripts/verify-engine.ts` where writing `git --version` immediately after spawning the interactive shell could race with zsh/ZLE tty setup on macOS: the script now waits for shell output to settle before writing, splits startup (5s) and command output (10s) timeouts, and prints the full PTY buffer as JSON on failure.
+- Synchronized `AGENTS.md` and local skill documentation with the latest architecture and implementation constraints.
 
 ### Download and upgrade
 
@@ -26,12 +23,12 @@ Windows users with an installed copy can update from **Settings → About & Upda
 
 | Platform | Package |
 | --- | --- |
-| Windows x64 | `ClearGit-Setup-0.4.1-win-x64.exe` or `ClearGit-Portable-0.4.1-win-x64.exe` |
-| macOS Apple Silicon | `ClearGit-0.4.1-mac-arm64.dmg` |
-| macOS Intel | `ClearGit-0.4.1-mac-x64.dmg` |
-| Linux x64 | `ClearGit-0.4.1-linux-x86_64.AppImage` or `ClearGit-0.4.1-linux-amd64.deb` |
+| Windows x64 | `ClearGit-Setup-0.4.2-win-x64.exe` or `ClearGit-Portable-0.4.2-win-x64.exe` |
+| macOS Apple Silicon | `ClearGit-0.4.2-mac-arm64.dmg` |
+| macOS Intel | `ClearGit-0.4.2-mac-x64.dmg` |
+| Linux x64 | `ClearGit-0.4.2-linux-x86_64.AppImage` or `ClearGit-0.4.2-linux-amd64.deb` |
 
-See the [changes since v0.4.0](https://github.com/H0308/clear-git/compare/v0.4.0...v0.4.1).
+See the [changes since v0.4.1](https://github.com/H0308/clear-git/compare/v0.4.1...v0.4.2).
 
 ---
 
@@ -39,23 +36,20 @@ See the [changes since v0.4.0](https://github.com/H0308/clear-git/compare/v0.4.0
 
 [返回 English](#english)
 
-ClearGit **v0.4.1** 新增仓库级内容搜索与替换、内置编辑器查找与替换、重设计的 Windows 安装与卸载器、开发版与正式版隔离，并修复 Windows 下批量 Git 操作的命令行长度限制问题。
+ClearGit **v0.4.2** 为维护版本，修复了弹出层与部分窗口在切换深浅模式时的显示异常、引擎验证脚本中的终端输入竞态问题，并同步了仓库内部工程文档。
 
-### 全局内容搜索与编辑器查找替换
+### 深浅模式切换与玻璃对比度修复
 
-- 在 **项目文件** 侧栏新增 **搜索** 标签页（`Ctrl / Cmd + Shift + F` 搜索、`Ctrl / Cmd + Shift + H` 替换），基于流式 `git grep` 实现。支持区分大小写、全字匹配、正则表达式（不支持或不兼容时自动回退至 Node 并发扫描）、包含/排除文件筛选，以及可选的 **包含被忽略文件**（默认仍跳过 `node_modules`、`dist`、`out` 等重型目录，除非在「包含文件」中显式指定）。支持在结果面板预览匹配并跳转至编辑器对应位置、随时取消搜索，以及单处、单文件或全部替换；替换自动跳过非 UTF-8 只读文件、二进制文件与超过 2 MB 的文件并保留 `utf-8-bom` 文件头，目标文件存在未保存草稿时会提示冲突。达到默认上限（10,000 处 / 1,000 个文件 / 单文件 40 处）时保留已有结果并显示截断原因，可放宽至 30,000 处。
-- 内置文件编辑器新增 **查找与替换**（`Ctrl / Cmd + F` 查找，`Ctrl / Cmd + H` 或 macOS 下 `Cmd + Alt + F` 打开替换）。支持区分大小写、全字匹配与正则表达式（实时提示无效正则）、匹配高亮、`Enter` / `Shift + Enter` 与 `F3` / `Shift + F3` 跳转、自动填入单行选中文本，以及替换当前匹配项（`Enter`）或全部匹配项（`Ctrl / Cmd + Alt + Enter`，正则替换支持引用捕获组）。
+- 新增 `useResolvedTheme` 钩子以监听系统 `prefers-color-scheme` 变化，修复 **偏好设置**、**新手引导** 与 **集成终端** 在「跟随系统」外观模式下未即时同步深浅色切换的问题。
+- 优化磨砂与液态玻璃弹出层在切换主题或背景配色时的自适应对比度采样：
+  - 切换主题时立即清除过期的对比度极性标记，并等待 View Transition 过渡动画完成后再重新采样背景亮度。
+  - 背景配色变量变化时通过防抖重新采样，并使用独立的 `resample` 状态避免已打开的弹出层重播入场动画。
+  - 开启弹层磨砂时补充追踪已打开的弹出层，并对不透明弹出层清除过期的极性标记。
 
-### Windows 安装器重设计与品牌配色统一
+### 验证脚本与内部维护
 
-- 重设计 Windows 安装与卸载界面，支持 Mica 背景与分步进度展示（**准备**、**解压**、**快捷方式**、**注册** / **关闭应用**、**移除文件**、**清理完成**）。
-- 自动检测已安装版本，提供保留用户配置的升级与重装入口，并新增磁盘空间检查、原生目录选择与错误信息一键复制。
-- 统一应用图标、品牌标识、站点图标、README 徽章与 Windows 安装器深浅主题的蓝色配色。
-
-### 可靠性修复与开发体验
-
-- 修复批量 Git 操作（暂存、取消暂存、工作区还原与子模块更新）在 Windows 下可能超出 ~32 KB 命令行长度限制的问题：改为分批执行路径参数，并通过标准输入（`stdin`）传入提交消息与贮藏路径（保留单次贮藏行为）；同时捕获 Git 进程启动时的同步异常（如 `ENAMETOOLONG`），确保命令日志状态正常收口。
-- 隔离 ClearGit 开发版与正式版：开发版使用独立的数据目录与更新缓存并跳过旧版设置迁移，同时配置专用图标、窗口标题、托盘名称与 Windows 应用标识。
+- 修复 `scripts/verify-engine.ts` 中启动交互式 Shell 后立即写入 `git --version` 可能与 macOS zsh/ZLE tty 初始化竞争的问题：写入前先等待终端输出静默稳定，拆分启动等待（5 秒）与命令输出等待（10 秒）超时，并在断言失败时以 JSON 格式输出完整 PTY 内容以便排查。
+- 同步 `AGENTS.md` 与本地 Skill 文档至最新架构与实现约束。
 
 ### 下载与升级
 
@@ -63,9 +57,9 @@ Windows 安装版用户可在「设置 → 关于与更新」中升级。首次�
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows x64 | `ClearGit-Setup-0.4.1-win-x64.exe` 或便携版 `ClearGit-Portable-0.4.1-win-x64.exe` |
-| macOS Apple Silicon | `ClearGit-0.4.1-mac-arm64.dmg` |
-| macOS Intel | `ClearGit-0.4.1-mac-x64.dmg` |
-| Linux x64 | `ClearGit-0.4.1-linux-x86_64.AppImage` 或 `ClearGit-0.4.1-linux-amd64.deb` |
+| Windows x64 | `ClearGit-Setup-0.4.2-win-x64.exe` 或便携版 `ClearGit-Portable-0.4.2-win-x64.exe` |
+| macOS Apple Silicon | `ClearGit-0.4.2-mac-arm64.dmg` |
+| macOS Intel | `ClearGit-0.4.2-mac-x64.dmg` |
+| Linux x64 | `ClearGit-0.4.2-linux-x86_64.AppImage` 或 `ClearGit-0.4.2-linux-amd64.deb` |
 
-[查看自 v0.4.0 以来的完整变更](https://github.com/H0308/clear-git/compare/v0.4.0...v0.4.1)。
+[查看自 v0.4.1 以来的完整变更](https://github.com/H0308/clear-git/compare/v0.4.1...v0.4.2)。

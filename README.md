@@ -149,16 +149,16 @@ pnpm run dist:linux       # Package Linux AppImage / DEB into release/
 - **Automated Releases** (`.github/workflows/release.yml`): Update `version` in `package.json`, write your local release notes, commit and push, then push a matching `vX.Y.Z` tag:
 
 ```bash
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.4.2
+git push origin v0.4.2
 ```
 
 The release pipeline automatically reads your local release notes in the following priority order (preview locally anytime with `node scripts/sync-release-notes.mjs preview`), creates a draft release, builds and uploads installers plus `latest*.yml` manifests for Windows / macOS / Linux, and publishes the release atomically once all platforms finish:
 
-1. Per-version archive file: `release-notes/v0.4.1.md` (or `release-notes/0.4.1.md`)
+1. Per-version archive file: `release-notes/v0.4.2.md` (or `release-notes/0.4.2.md`)
 2. Repository root file: `RELEASE_NOTES.md`
-3. Matching `## [v0.4.1]` or `## 0.4.1` section in `CHANGELOG.md`
-4. Annotated tag body (`git tag -a v0.4.1 -m "..."`)
+3. Matching `## [v0.4.2]` or `## 0.4.2` section in `CHANGELOG.md`
+4. Annotated tag body (`git tag -a v0.4.2 -m "..."`)
 5. Fallback to GitHub auto-generated release notes
 
 You can also trigger the `Release` workflow manually via `workflow_dispatch`, optionally passing a custom `notes_file` path and choosing whether to publish a GitHub Release or keep workflow artifacts only.

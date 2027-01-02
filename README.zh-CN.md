@@ -151,16 +151,16 @@ pnpm run dist:linux       # 本地打包 Linux AppImage / DEB 至 release/
 - **自动发版**（`.github/workflows/release.yml`）：更新 `package.json` 版本号、在本地编写好发布说明并推送语义化标签后，流水线会自动读取本地发布内容创建草稿 Release，待 Windows / macOS / Linux 三端安装包与自动更新清单（`latest*.yml`）全部上传完毕后再正式发布：
 
 ```bash
-git tag v0.4.1
-git push origin v0.4.1
+git tag v0.4.2
+git push origin v0.4.2
 ```
 
 本地发布说明按以下优先级自动匹配（支持完整 GitHub Markdown 与警示块语法，发布前可执行 `node scripts/sync-release-notes.mjs preview` 预览识别结果）：
 
-1. 按版本归档的独立文件：`release-notes/v0.4.1.md`（或 `release-notes/0.4.1.md`，推荐）
+1. 按版本归档的独立文件：`release-notes/v0.4.2.md`（或 `release-notes/0.4.2.md`，推荐）
 2. 仓库根目录单文件：`RELEASE_NOTES.md`
-3. `CHANGELOG.md` 中对应的 `## [v0.4.1]` 或 `## 0.4.1` 章节
-4. 附注标签正文（`git tag -a v0.4.1 -m "..."`）
+3. `CHANGELOG.md` 中对应的 `## [v0.4.2]` 或 `## 0.4.2` 章节
+4. 附注标签正文（`git tag -a v0.4.2 -m "..."`）
 5. 若以上均不存在或为空，则自动使用 GitHub 自动生成的 Release Notes
 
 也可以在 GitHub Actions 页面手动触发 `Release` 工作流，指定自定义 `notes_file` 路径，并选择直接发布为 Release 或仅保留工作流构建产物。
