@@ -69,9 +69,9 @@ import {
   applyAppearanceToDocument,
   resolveMonoFontFamily,
   resolveSettingsMonoFontFamily,
-  resolveTheme,
   resolveUiFontFamily
 } from '@renderer/utils/appearance'
+import { useResolvedTheme } from '@renderer/hooks/useResolvedTheme'
 import { cn, REPO_AVATAR_PALETTES } from '@renderer/utils/cn'
 import {
   COLOR_THEME_IDS,
@@ -422,7 +422,7 @@ export function SettingsModal() {
     pushToast({ kind: 'info', title: t.toast.appearanceReset })
   }
 
-  const resolvedTheme = resolveTheme(settings.theme)
+  const resolvedTheme = useResolvedTheme(settings.theme)
   const isDarkMode = resolvedTheme === 'dark'
   const themePalette = getThemePalette(settings.colorTheme, isDarkMode)
   const accentOptions: Array<{ id: AccentChoice; label: string; swatch: string; checkColor?: string }> = [

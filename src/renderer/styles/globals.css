@@ -579,6 +579,14 @@ html[data-glass] .glass-pane-tint {
   pointer-events: none !important;
 }
 
+/* Re-sampling an already open popup must not reset and replay its entrance animation. */
+[data-glass-sampling='resample'] {
+  opacity: 0 !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+}
+
 @media not ((prefers-reduced-transparency: reduce) or (prefers-contrast: more)) {
   html[data-glass][data-theme='light'] [data-glass-tone='dark'] {
     --fg-primary: #f8fafc;

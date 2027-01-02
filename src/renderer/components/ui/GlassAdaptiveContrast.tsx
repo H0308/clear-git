@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
 import type { BackdropLumaGrid } from '@shared/ipc'
+import { waitForActiveThemeTransition } from '@renderer/utils/appearance'
 
 const POPUP_SURFACE_SELECTOR =
   '.ui-popover-anim, .ui-context-anim, .ui-dialog-anim, .ui-tooltip-anim, .ui-toast-anim'
 
 const CAPTURE_TIMEOUT_MS = 120
+const BACKDROP_RESAMPLE_DEBOUNCE_MS = 100
 const GRID_CELL_SIZE_PX = 10
 const OPAQUE_ALPHA_THRESHOLD = 0.92
 
@@ -17,6 +19,21 @@ const DARK_THEME_TO_DEFAULT_LUMA = 0.45
 interface TrackedSurface {
   medianBgLuma: number | null
   cancelled: boolean
+  sampling: boolean
+  runId: number
+  timer: ReturnType<typeof setTimeout> | null
+}
+
+function getBackdropKey(): string {
+  const root = document.documentElement
+  const style = root.style
+  return [
+    root.getAttribute('data-theme') ?? '',
+    style.getPropertyValue('--bg-app'),
+    style.getPropertyValue('--bg-canvas'),
+    style.getPropertyValue('--bg-sidebar'),
+    style.getPropertyValue('--bg-elevated')
+  ].join('|')
 }
 
 function isMediaReduced(): boolean {
@@ -179,12 +196,13 @@ function isRectVisibleInViewport(rect: DOMRect): boolean {
 function waitForSettledRect(
   surface: HTMLElement,
   state: TrackedSurface,
+  runId: number,
   maxFrames = 3
 ): Promise<DOMRect | null> {
   return new Promise((resolve) => {
     let attempts = 0
     const step = () => {
-      if (state.cancelled || !surface.isConnected) {
+      if (state.cancelled || state.runId !== runId || !surface.isConnected) {
         resolve(null)
         return
       }
@@ -236,10 +254,18 @@ export function GlassAdaptiveContrast() {
   useEffect(() => {
     const tracked = new Map<HTMLElement, TrackedSurface>()
 
+    let lastTheme = document.documentElement.getAttribute('data-theme')
+    let lastBackdropKey = getBackdropKey()
+
     const cleanupSurface = (surface: HTMLElement, clearTone: boolean) => {
       const state = tracked.get(surface)
       if (!state) return
       state.cancelled = true
+      state.sampling = false
+      if (state.timer !== null) {
+        clearTimeout(state.timer)
+        state.timer = null
+      }
       surface.removeAttribute('data-glass-sampling')
       if (clearTone) surface.removeAttribute('data-glass-tone')
       tracked.delete(surface)
@@ -251,29 +277,47 @@ export function GlassAdaptiveContrast() {
       }
     }
 
-    const trackSurface = (surface: HTMLElement) => {
-      if (!isAdaptiveGlassActive()) return
-      if (tracked.has(surface)) return
-      if (surface.getAttribute('data-glass-adaptive') === 'off') return
-      if (surface.getAttribute('data-state') === 'closed') return
-
-      const state: TrackedSurface = {
-        medianBgLuma: null,
-        cancelled: false
+    const scheduleSample = (
+      surface: HTMLElement,
+      state: TrackedSurface,
+      options: { initialMount: boolean; delayMs?: number }
+    ) => {
+      if (state.timer !== null) {
+        clearTimeout(state.timer)
+        state.timer = null
       }
-      tracked.set(surface, state)
-      surface.setAttribute('data-glass-sampling', '1')
+      const runId = ++state.runId
+      state.sampling = true
 
-      void (async () => {
+      const execute = async () => {
         try {
-          const rect = await waitForSettledRect(surface, state)
-          if (!rect || state.cancelled || !surface.isConnected) return
+          if (!options.initialMount) {
+            await waitForActiveThemeTransition()
+            if (
+              state.cancelled ||
+              state.runId !== runId ||
+              !surface.isConnected ||
+              !isAdaptiveGlassActive()
+            ) {
+              return
+            }
+          }
 
           const { alpha } = readSurfaceTint(surface)
-          if (alpha >= OPAQUE_ALPHA_THRESHOLD) return
+          if (alpha >= OPAQUE_ALPHA_THRESHOLD) {
+            surface.removeAttribute('data-glass-tone')
+            return
+          }
+
+          if (!options.initialMount) {
+            surface.setAttribute('data-glass-sampling', 'resample')
+          }
+
+          const rect = await waitForSettledRect(surface, state, runId)
+          if (!rect || state.cancelled || state.runId !== runId || !surface.isConnected) return
 
           const grid = await sampleWithTimeout(rect)
-          if (!grid || state.cancelled || !surface.isConnected) return
+          if (!grid || state.cancelled || state.runId !== runId || !surface.isConnected) return
 
           const median = computeMedianLuma(grid.luma)
           if (median === null) return
@@ -281,9 +325,51 @@ export function GlassAdaptiveContrast() {
           state.medianBgLuma = median
           applySurfaceTone(surface, median)
         } finally {
-          surface.removeAttribute('data-glass-sampling')
+          if (state.runId === runId) {
+            state.sampling = false
+            surface.removeAttribute('data-glass-sampling')
+          }
         }
-      })()
+      }
+
+      if (options.initialMount) {
+        surface.setAttribute('data-glass-sampling', '1')
+      }
+
+      if (options.delayMs && options.delayMs > 0) {
+        state.timer = setTimeout(() => {
+          state.timer = null
+          if (
+            state.cancelled ||
+            state.runId !== runId ||
+            !surface.isConnected ||
+            !isAdaptiveGlassActive()
+          ) {
+            if (state.runId === runId) state.sampling = false
+            return
+          }
+          void execute()
+        }, options.delayMs)
+      } else {
+        void execute()
+      }
+    }
+
+    const trackSurface = (surface: HTMLElement, initialMount: boolean) => {
+      if (!isAdaptiveGlassActive()) return
+      if (tracked.has(surface)) return
+      if (surface.getAttribute('data-glass-adaptive') === 'off') return
+      if (surface.getAttribute('data-state') === 'closed') return
+
+      const state: TrackedSurface = {
+        medianBgLuma: null,
+        cancelled: false,
+        sampling: false,
+        runId: 0,
+        timer: null
+      }
+      tracked.set(surface, state)
+      scheduleSample(surface, state, { initialMount })
     }
 
     const collectMatchingSurfaces = (node: Node): HTMLElement[] => {
@@ -308,7 +394,7 @@ export function GlassAdaptiveContrast() {
         if (active && mutation.addedNodes.length > 0) {
           for (const node of mutation.addedNodes) {
             for (const surface of collectMatchingSurfaces(node)) {
-              trackSurface(surface)
+              trackSurface(surface, true)
             }
           }
         }
@@ -318,17 +404,47 @@ export function GlassAdaptiveContrast() {
     domObserver.observe(document.body, { childList: true, subtree: true })
 
     const rootObserver = new MutationObserver(() => {
+      const nextTheme = document.documentElement.getAttribute('data-theme')
+      const nextBackdropKey = getBackdropKey()
+      const themeChanged = nextTheme !== lastTheme
+      const backdropChanged = themeChanged || nextBackdropKey !== lastBackdropKey
+      lastTheme = nextTheme
+      lastBackdropKey = nextBackdropKey
+
       if (!isAdaptiveGlassActive()) {
         cleanupAll(true)
         return
       }
+
       for (const [surface, state] of tracked) {
         if (!surface.isConnected) {
           cleanupSurface(surface, false)
           continue
         }
-        if (state.medianBgLuma !== null) {
+        if (surface.getAttribute('data-state') === 'closed') continue
+
+        if (backdropChanged) {
+          state.medianBgLuma = null
+          // Drop stale polarity immediately on theme switch so the view transition snapshot is clean.
+          if (themeChanged) {
+            surface.removeAttribute('data-glass-tone')
+          }
+          scheduleSample(surface, state, {
+            initialMount: false,
+            delayMs: themeChanged ? 0 : BACKDROP_RESAMPLE_DEBOUNCE_MS
+          })
+        } else if (state.medianBgLuma !== null) {
           applySurfaceTone(surface, state.medianBgLuma)
+        } else if (!state.sampling && readSurfaceTint(surface).alpha < OPAQUE_ALPHA_THRESHOLD) {
+          scheduleSample(surface, state, { initialMount: false })
+        }
+      }
+
+      // Re-track any popups that were already open when glass was turned on.
+      const connectedSurfaces = document.body.querySelectorAll<HTMLElement>(POPUP_SURFACE_SELECTOR)
+      for (const surface of connectedSurfaces) {
+        if (!tracked.has(surface)) {
+          trackSurface(surface, false)
         }
       }
     })

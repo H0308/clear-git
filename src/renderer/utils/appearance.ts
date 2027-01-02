@@ -81,6 +81,12 @@ export function resolveSettingsMonoFontFamily(
 }
 
 let lastAppliedTheme: ResolvedTheme | null = null
+let activeThemeTransition: Promise<void> | null = null
+
+/** Resolves once any in-flight theme view transition has finished painting. */
+export function waitForActiveThemeTransition(): Promise<void> {
+  return activeThemeTransition ?? Promise.resolve()
+}
 
 export function applyAppearanceToDocument(settings: AppSettings): void {
   const root = document.documentElement
@@ -128,7 +134,12 @@ export function applyAppearanceToDocument(settings: AppSettings): void {
 
   if (themeChanged && !reducedMotion && typeof document.startViewTransition === 'function') {
     const transition = document.startViewTransition(apply)
-    void transition.finished.catch(() => {})
+    const done = transition.finished
+      .catch(() => {})
+      .finally(() => {
+        if (activeThemeTransition === done) activeThemeTransition = null
+      })
+    activeThemeTransition = done
     return
   }
 

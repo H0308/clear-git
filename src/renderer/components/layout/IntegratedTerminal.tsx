@@ -28,7 +28,8 @@ import {
 } from '@renderer/components/ai/TerminalAi'
 import { useAppStore } from '@renderer/stores/appStore'
 import { useI18n } from '@renderer/hooks/useI18n'
-import { resolveSettingsMonoFontFamily, resolveTheme } from '@renderer/utils/appearance'
+import { resolveSettingsMonoFontFamily } from '@renderer/utils/appearance'
+import { useResolvedTheme } from '@renderer/hooks/useResolvedTheme'
 import { fade, resolveThemeColors, type ResolvedThemeColors } from '@shared/themes'
 import { cn } from '@renderer/utils/cn'
 
@@ -114,7 +115,7 @@ export function IntegratedTerminal({ visible }: { visible: boolean }) {
     command: () => {}
   })
 
-  const resolvedTheme = resolveTheme(settings.theme)
+  const resolvedTheme = useResolvedTheme(settings.theme)
   const fontFamily = resolveSettingsMonoFontFamily(settings)
   const fontSize = Math.max(11, settings.codeFontSize)
 

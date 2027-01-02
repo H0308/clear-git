@@ -33,7 +33,8 @@ import { useI18n } from '@renderer/hooks/useI18n'
 import { ClearGitMark } from '@renderer/components/ui/BrandLogo'
 import { Button } from '@renderer/components/ui/primitives'
 import { DialogCloseButton } from '@renderer/components/modals/DialogCloseButton'
-import { ACCENT_PALETTES, resolveTheme } from '@renderer/utils/appearance'
+import { ACCENT_PALETTES } from '@renderer/utils/appearance'
+import { useResolvedTheme } from '@renderer/hooks/useResolvedTheme'
 import { cn } from '@renderer/utils/cn'
 
 const TOTAL_STEPS = 6
@@ -78,7 +79,7 @@ export function OnboardingModal() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open])
 
-  const resolvedTheme = resolveTheme(settings.theme)
+  const resolvedTheme = useResolvedTheme(settings.theme)
   const themePalette = getThemePalette(settings.colorTheme, resolvedTheme === 'dark')
   const accentOptions: Array<{ id: AccentChoice; label: string; swatch: string; checkColor?: string }> = [
     { id: 'theme', label: t.settings.accentTheme, swatch: themePalette.accent, checkColor: themePalette.accentFg },
