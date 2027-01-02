@@ -380,25 +380,44 @@ async function run(): Promise<void> {
       `Expected >=${minProfiles} detected shell profiles, got ${profiles.length}`
     )
     let termOut = ''
+    let lastTermDataAt = 0
     term.subscribe((ev) => {
-      if (ev.kind === 'data') termOut += ev.data
+      if (ev.kind === 'data') {
+        termOut += ev.data
+        lastTermDataAt = Date.now()
+      }
     })
     const sess = await term.createSession(TEST_WORK, 'auto', { cols: 80, rows: 20 })
-    term.write(sess.sessionId, 'git --version\r')
+    // Wait for the interactive shell to finish startup and settle on its prompt before writing,
+    // so early input does not race with zsh/ZLE tty setup on macOS.
     await new Promise<void>((res) => {
+      const start = Date.now()
       const check = setInterval(() => {
-        if (termOut.includes('git version')) {
+        const now = Date.now()
+        const settled = termOut.length > 0 && now - lastTermDataAt >= 300
+        if (settled || now - start >= 5000) {
           clearInterval(check)
           res()
         }
-      }, 100)
-      setTimeout(() => {
+      }, 50)
+    })
+    term.write(sess.sessionId, 'git --version\r')
+    await new Promise<void>((res) => {
+      let check: ReturnType<typeof setInterval>
+      const deadline = setTimeout(() => {
         clearInterval(check)
         res()
-      }, 4000)
+      }, 10000)
+      check = setInterval(() => {
+        if (termOut.includes('git version')) {
+          clearInterval(check)
+          clearTimeout(deadline)
+          res()
+        }
+      }, 100)
     })
     term.closeAll()
-    assert.ok(termOut.includes('git version'), `ConPTY git output missing: ${termOut}`)
+    assert.ok(termOut.includes('git version'), `PTY git output missing: ${JSON.stringify(termOut)}`)
 
     // 16. Security & Stability Negative Regression Checks (CG-01..CG-17)
     // 16a. Secret redaction
